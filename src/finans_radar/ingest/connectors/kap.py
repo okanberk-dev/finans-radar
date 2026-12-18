@@ -28,6 +28,8 @@ log = logging.getLogger(__name__)
 SEARCH_URL = "https://www.kap.org.tr/tr/api/disclosure/members/byCriteria"
 DISCLOSURE_URL = "https://www.kap.org.tr/tr/Bildirim/{index}"
 FINANCIAL_REPORT_SUBJECT = "4028328c594bfdca01594c0af9aa0057"
+WINDOW_DAYS = 31
+SEARCH_SPLIT_AT = 1000
 
 COMPANIES_URL = "https://www.kap.org.tr/tr/api/company/generic/excel/IGS/A"
 COMPANY_SCHEMA = {"symbol": "string", "name": "string", "city": "string", "auditor": "string"}
@@ -153,7 +155,7 @@ class KAP(Connector):
             "Finansal rapor bildirimlerinden bilanço, gelir tablosu ve nakit akışı kalemleri",
             "daily",
             lookback_days=21,
-            backfill_start=date(2023, 1, 1),
+            backfill_start=date(2014, 1, 1),
         ),
     }
 
@@ -164,25 +166,34 @@ class KAP(Connector):
         df = parse_companies_excel(self.http.get(COMPANIES_URL).content)
         yield Batch(df, f"snapshot={date.today().isoformat()}")
 
+    def _search(self, start: date, end: date) -> list[dict]:
+        payload = {
+            "fromDate": start.isoformat(),
+            "toDate": end.isoformat(),
+            "disclosureClass": "FR",
+            "subjectList": [FINANCIAL_REPORT_SUBJECT],
+            "mkkMemberOidList": [],
+            "inactiveMkkMemberOidList": [],
+            "bdkMemberOidList": [],
+            "fromSrc": False,
+            "disclosureIndexList": [],
+        }
+        found = self.http.post(SEARCH_URL, json=payload).json() or []
+        if len(found) >= SEARCH_SPLIT_AT and start < end:
+            # Olası sonuç sınırına karşı pencereyi ikiye böl
+            mid = start + (end - start) // 2
+            return self._search(mid + timedelta(days=1), end) + self._search(start, mid)
+        return found
+
     def iter_financial_reports(self, start: date, end: date) -> Iterator[dict]:
-        """Yeniden eskiye 7 günlük pencerelerle finansal rapor bildirimleri."""
+        """Yeniden eskiye aylık pencerelerle finansal rapor bildirimleri (fonlar hariç)."""
         window_end = end
         while window_end >= start:
-            window_start = max(start, window_end - timedelta(days=6))
-            payload = {
-                "fromDate": window_start.isoformat(),
-                "toDate": window_end.isoformat(),
-                "disclosureClass": "FR",
-                "subjectList": [FINANCIAL_REPORT_SUBJECT],
-                "mkkMemberOidList": [],
-                "inactiveMkkMemberOidList": [],
-                "bdkMemberOidList": [],
-                "fromSrc": False,
-                "disclosureIndexList": [],
-            }
-            resp = self.http.post(SEARCH_URL, json=payload)
+            window_start = max(start, window_end - timedelta(days=WINDOW_DAYS - 1))
             items = [
-                d for d in (resp.json() or []) if d.get("stockCodes") and not d.get("fundCode")
+                d
+                for d in self._search(window_start, window_end)
+                if d.get("stockCodes") and not d.get("fundCode")
             ]
             items.sort(key=lambda d: d.get("disclosureIndex", 0), reverse=True)
             yield from items

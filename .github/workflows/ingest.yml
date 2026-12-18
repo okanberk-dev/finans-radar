@@ -78,7 +78,7 @@ jobs:
             "30 5 * * 2-6")  CMD="schedule daily --sources massive" ;;
             "0 5 * * 0")     CMD="schedule weekly" ;;
             "0 6 4 * *")     CMD="schedule monthly" ;;
-            "15 21 * * *")   CMD="run kap.financial_reports --backfill"; echo "KAP_MAX_REPORTS=300" >> "$GITHUB_ENV" ;;
+            "15 21 * * *")   CMD="run kap.financial_reports --backfill"; echo "KAP_MAX_REPORTS=800" >> "$GITHUB_ENV" ;;
             *)
               if [ -n "$TARGETS" ]; then
                 CMD="run $TARGETS"

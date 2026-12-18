@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import zipfile
 from collections.abc import Iterator
 from datetime import date
@@ -154,6 +155,118 @@ def parse_equity_bulletin(raw_csv: bytes) -> pd.DataFrame:
     return conform(df, EQUITY_SCHEMA)
 
 
+# 1998-12 ile 2015-11 arası bültenler: iki seans, her seans ayrı zip içinde .xls
+# (thb{tarih}1.zip -> 1. seans, thb{tarih}2.zip -> 2. seans). Her pazar ayrı sayfada
+# ("N1- 1", "L2- 3" gibi), başlık satırında "...KODU" hücresi bulunur.
+LEGACY_SHEET = re.compile(r"^[A-Z]\d-\s*\d+$")
+LEGACY_CODE = re.compile(r"^[A-Z0-9]+\.[A-Z]+$")
+LEGACY_COLUMNS = {
+    "onceki_kapanis_fiyati": "prev_close",
+    "acilis_fiyati": "open",
+    "en_dusuk_fiyat": "low",
+    "en_yuksek_fiyat": "high",
+    "kapanis_fiyati": "close",
+    "toplam_islem_hacmi": "traded_value",
+    "toplam_islem_adedi": "traded_volume",
+    "toplam_sozlesme_sayisi": "num_trades",
+}
+LEGACY_GROUPS = {"E": "EQT", "F": "ETF"}
+# 1 Ocak 2005 YTL geçişi: eski bültenlerde fiyat 1.000 TL nominal pay başına eski TL,
+# hacim eski TL. Yeni birime: fiyat / 1.000, tutar / 1.000.000, adet / 1.000.
+REDENOMINATION_DAY = date(2005, 1, 1)
+
+
+def parse_legacy_session(sheets: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Bir seans dosyasının tüm pazar sayfalarındaki pay satırları."""
+    frames = []
+    for sheet_name, raw in sheets.items():
+        if not LEGACY_SHEET.match(sheet_name.strip()):
+            continue
+        header_idx = next(
+            (
+                i
+                for i, row in raw.iterrows()
+                if any(isinstance(v, str) and "KODU" in v.upper() for v in row.tolist())
+            ),
+            None,
+        )
+        if header_idx is None:
+            continue
+        title = next(
+            (
+                v.strip()
+                for v in raw.iloc[:header_idx, 0].tolist()
+                if isinstance(v, str) and "PİYASA" in v.upper()
+            ),
+            None,
+        )
+        cols = [snake(v) if isinstance(v, str) else f"_c{j}" for j, v in enumerate(raw.loc[header_idx])]
+        body = raw.loc[header_idx + 1 :].copy()
+        body.columns = cols
+        code_col = next(c for c in cols if c.endswith("kodu"))
+        name_col = next((c for c in cols if c.endswith("adi")), None)
+        body = body[body[code_col].map(lambda v: isinstance(v, str) and bool(LEGACY_CODE.match(v.strip())))]
+        if body.empty:
+            continue
+        out = pd.DataFrame({"code": body[code_col].str.strip()})
+        out["name"] = body[name_col].astype(str).str.strip() if name_col else None
+        for src, dst in LEGACY_COLUMNS.items():
+            out[dst] = pd.to_numeric(body[src], errors="coerce") if src in body.columns else None
+        out["market"] = title
+        out["market_sub"] = sheet_name.strip()[0]
+        frames.append(out)
+    if not frames:
+        return pd.DataFrame(columns=["code", "name", *LEGACY_COLUMNS.values(), "market", "market_sub"])
+    return pd.concat(frames, ignore_index=True).drop_duplicates("code")
+
+
+def combine_legacy_sessions(
+    s1: pd.DataFrame | None, s2: pd.DataFrame | None, day: date
+) -> pd.DataFrame:
+    """İki seansı tek gün sonu satırına indirger (açılış 1. seans, kapanış son işlem gören seans)."""
+    text_cols = ["name", "market", "market_sub"]
+    empty = pd.DataFrame(columns=["code", *text_cols, *LEGACY_COLUMNS.values()])
+    a = (s1 if s1 is not None else empty).set_index("code")
+    b = (s2 if s2 is not None else empty).set_index("code")
+    codes = a.index.union(b.index)
+    a, b = a.reindex(codes), b.reindex(codes)
+
+    def col(df: pd.DataFrame, name: str) -> pd.Series:
+        s = df[name] if name in df.columns else pd.Series(index=codes, dtype="float64")
+        s = pd.to_numeric(s, errors="coerce")
+        return s.where(s > 0)  # 0 = o seansta işlem yok
+
+    out = pd.DataFrame(index=codes)
+    for name in text_cols:
+        out[name] = a[name].combine_first(b[name]) if name in a and name in b else None
+    out["prev_close"] = col(a, "prev_close").fillna(col(b, "prev_close"))
+    out["open"] = col(a, "open").fillna(col(b, "open"))
+    out["low"] = pd.concat([col(a, "low"), col(b, "low")], axis=1).min(axis=1)
+    out["high"] = pd.concat([col(a, "high"), col(b, "high")], axis=1).max(axis=1)
+    out["close"] = col(b, "close").fillna(col(a, "close"))
+    for name in ("traded_value", "traded_volume", "num_trades"):
+        out[name] = col(a, name).fillna(0) + col(b, name).fillna(0)
+    out = out.reset_index().rename(columns={"index": "code"})
+    if day < REDENOMINATION_DAY:
+        for name in ("prev_close", "open", "low", "high", "close"):
+            out[name] = out[name] / 1_000
+        out["traded_value"] = out["traded_value"] / 1_000_000
+        out["traded_volume"] = out["traded_volume"] / 1_000
+    out["vwap"] = (out["traded_value"] / out["traded_volume"]).where(out["traded_volume"] > 0)
+    out["change_pct"] = (out["close"] / out["prev_close"] - 1) * 100
+    out["trade_date"] = pd.Timestamp(day)
+    suffix = out["code"].str.split(".").str[1]
+    out["instrument_group"] = suffix.map(LEGACY_GROUPS)
+    out = out[out["instrument_group"].notna() & out["close"].notna()]
+    out["symbol"] = out["code"].str.split(".").str[0]
+    return conform(out, EQUITY_SCHEMA)
+
+
+def parse_legacy_zip(content: bytes) -> pd.DataFrame:
+    _, xls = _unzip_first(content, (".xls",))
+    return parse_legacy_session(pd.read_excel(io.BytesIO(xls), sheet_name=None, header=None))
+
+
 def parse_index_csv(raw: bytes, kind: str) -> pd.DataFrame:
     df = pd.read_csv(io.BytesIO(raw), sep=";", skiprows=[1], encoding="cp1254", dtype=str)
     df.columns = [snake(c) for c in df.columns]
@@ -253,7 +366,7 @@ class BorsaIstanbul(Connector):
             "Pay piyasası günlük bülteni: tüm hisse ve ETF'lerin gün sonu verisi",
             "daily",
             lookback_days=10,
-            backfill_start=date(2016, 1, 1),
+            backfill_start=date(1998, 12, 1),
         ),
         "indices_daily": Dataset(
             "indices_daily", "Tüm BIST pay endekslerinin günlük kapanışı (fiyat ve getiri)", "daily"
@@ -290,11 +403,18 @@ class BorsaIstanbul(Connector):
                 yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
 
     def _fetch_equity_daily(self, ctx: FetchContext) -> Iterator[Batch]:
-        def url(day: date) -> str:
-            return f"{BASE}/data/thb/{day:%Y}/{day:%m}/thb{day:%Y%m%d}1.zip"
+        def url(day: date, session: int = 1) -> str:
+            return f"{BASE}/data/thb/{day:%Y}/{day:%m}/thb{day:%Y%m%d}{session}.zip"
 
         def parse(content: bytes, day: date) -> pd.DataFrame:
-            return parse_equity_bulletin(_unzip_first(content, (".csv",))[1])
+            with zipfile.ZipFile(io.BytesIO(content)) as zf:
+                is_csv = any(n.lower().endswith(".csv") for n in zf.namelist())
+            if is_csv:  # 2015-12'den beri tek seans, CSV
+                return parse_equity_bulletin(_unzip_first(content, (".csv",))[1])
+            s2 = self.http.get(url(day, 2), allow_404=True)
+            return combine_legacy_sessions(
+                parse_legacy_zip(content), parse_legacy_zip(s2.content) if s2 else None, day
+            )
 
         yield from self._daily_files(ctx, url, parse)
 

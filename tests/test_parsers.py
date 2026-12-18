@@ -302,3 +302,50 @@ def test_redact_hides_keys():
     )
     out = redact(text)
     assert "SECRET123" not in out and "abc.def" not in out
+
+
+def _legacy_sheet(rows: list[list], with_open: bool) -> pd.DataFrame:
+    header = [None, "HİSSE\nSENEDİNİN\nKODU", "HİSSE SENEDİNİN ADI", "ÖNCEKİ\nKAPANIŞ\nFİYATI"]
+    header += ["AÇILIŞ\nFİYATI"] if with_open else []
+    header += ["EN DÜŞÜK\nFİYAT", "EN YÜKSEK\nFİYAT", "KAPANIŞ\nFİYATI", "AĞIRLIKLI\nORTALAMA\nFİYAT"]
+    header += ["TOPLAM\nİŞLEM\nHACMİ", "TOPLAM\nİŞLEM \nADEDİ", "TOPLAM\nSÖZLEŞME\nSAYISI"]
+    top = [[None] * len(header) for _ in range(9)]
+    top[8][0] = "HİSSE SENETLERİ PİYASASI - ULUSAL PAZAR"
+    return pd.DataFrame([*top, header, [None] * len(header), *rows])
+
+
+def test_legacy_two_sessions_and_redenomination():
+    from finans_radar.ingest.connectors.bist import combine_legacy_sessions, parse_legacy_session
+
+    s1 = parse_legacy_session(
+        {
+            "N1- 1": _legacy_sheet(
+                [
+                    [None, "AAAAA.E", "A ŞİRKETİ", 8300, 8200, 8400, 8350, 8300, 830e6, 100_000, 10],
+                    [None, "BBBBB.V", "VARANT", 10, 10, 10, 10, 10, 1e6, 100, 1],
+                ],
+                with_open=False,
+            ),
+            "Endeksler": pd.DataFrame([[1, 2]]),
+        }
+    )
+    s2 = parse_legacy_session(
+        {
+            "N2- 1": _legacy_sheet(
+                [[None, "AAAAA.E", "A ŞİRKETİ", 8350, 8300, 8500, 8450, 8400, 1680e6, 200_000, 20]],
+                with_open=False,
+            )
+        }
+    )
+    df = combine_legacy_sessions(s1, s2, date(2004, 12, 29))
+    assert list(df["symbol"]) == ["AAAAA"]  # varant elendi
+    row = df.iloc[0]
+    assert row["prev_close"] == 8.3 and row["close"] == 8.45  # 2. seans kapanışı, /1000
+    assert row["low"] == 8.2 and row["high"] == 8.5
+    assert row["traded_value"] == 2510.0  # (830e6 + 1680e6) / 1e6
+    assert row["traded_volume"] == 300.0
+    assert row["num_trades"] == 30
+    assert row["market"] == "HİSSE SENETLERİ PİYASASI - ULUSAL PAZAR"
+
+    only_s1 = combine_legacy_sessions(s1, None, date(2010, 1, 4))
+    assert only_s1.iloc[0]["close"] == 8350  # 2005 sonrası ölçek değişmez
