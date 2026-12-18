@@ -34,6 +34,14 @@ def to_date_safe(col: str | Column, fmt: str) -> Column:
     return F.call_function("try_to_date", c, F.lit(fmt))
 
 
+def file_date(col: Column) -> Column:
+    """Boş tarihi bronze dosya anahtarından (``date=YYYY-MM-DD``) tamamlar."""
+    from_key = to_date_safe(
+        F.regexp_extract(F.col("_partition_key"), r"date=(\d{4}-\d{2}-\d{2})", 1), "yyyy-MM-dd"
+    )
+    return F.coalesce(col, from_key)
+
+
 def div(a: str | Column, b: str | Column) -> Column:
     """Sıfıra bölmede hata yerine null (ANSI modu)."""
     return F.try_divide(
@@ -96,7 +104,12 @@ def bist_equity_daily(read: Reader) -> DataFrame:
     sonraki günlere doğru çarpımı geçmiş fiyatları düzeltir.
     """
     df = read("bronze.bist_equity_daily").where(F.col("instrument_group") == "EQT")
-    df = drop_meta(latest(df, ["trade_date", "code"])).where(F.col("close") > 0)
+    # Bazı bültenlerde tarih sütunu boş: dosya anahtarındaki günden (date=YYYY-MM-DD) doldur
+    if "_partition_key" in df.columns:
+        df = df.withColumn("trade_date", file_date(F.col("trade_date")))
+    df = drop_meta(latest(df, ["trade_date", "code"])).where(
+        (F.col("close") > 0) & F.col("trade_date").isNotNull()
+    )
     # Aynı gün aynı sembolün birden çok satırı olabiliyor (farklı işlem yöntemi/kod, ör. toptan
     # işlem). Asıl satır en yüksek işlem hacimli olandır; diğerleri düzeltme oranını bozuyordu.
     main = Window.partitionBy("symbol", "trade_date").orderBy(

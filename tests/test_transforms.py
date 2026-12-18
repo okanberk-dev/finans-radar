@@ -600,3 +600,39 @@ def test_kap_disclosures_explode(spark):
     )
     out = sorted(r["symbol"] for r in L.kap_disclosures(df).collect())
     assert out == ["AKBNK", "AKGRT"]
+
+
+def test_bist_missing_trade_date_from_file_key(spark):
+    cols = (
+        "trade_date date, code string, symbol string, name string, market string, market_group string, "
+        "instrument_group string, open double, high double, low double, close double, prev_close double, "
+        "vwap double, traded_value double, traded_volume double, num_trades double, in_bist100 long, "
+        "in_bist30 long, in_participation_all long, _partition_key string, _ingested_at timestamp"
+    )
+    base = (
+        "X.E",
+        "X",
+        "X AS",
+        "Z",
+        None,
+        "EQT",
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        10.0,
+        1e6,
+        1e4,
+        10.0,
+        0,
+        0,
+        0,
+    )
+    rows = [
+        (date(2025, 5, 5), *base, "date=2025-05-05", ts(1)),
+        (None, *base, "date=2025-05-06", ts(1)),
+    ]
+    df = spark.createDataFrame(rows, cols)
+    out = L.bist_equity_daily(lambda name: df).orderBy("trade_date").collect()
+    assert [r["trade_date"] for r in out] == [date(2025, 5, 5), date(2025, 5, 6)]

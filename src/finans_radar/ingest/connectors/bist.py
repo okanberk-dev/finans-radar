@@ -416,7 +416,10 @@ class BorsaIstanbul(Connector):
             with zipfile.ZipFile(io.BytesIO(content)) as zf:
                 is_csv = any(n.lower().endswith(".csv") for n in zf.namelist())
             if is_csv:  # 2015-12'den beri tek seans, CSV
-                return parse_equity_bulletin(_unzip_first(content, (".csv",))[1])
+                df = parse_equity_bulletin(_unzip_first(content, (".csv",))[1])
+                # Bazı bültenlerde tarih sütunu boş geliyor: dosyanın gününden doldur
+                df["trade_date"] = df["trade_date"].fillna(pd.Timestamp(day))
+                return df
             s2 = self.http.get(url(day, 2), allow_404=True)
             return combine_legacy_sessions(
                 parse_legacy_zip(content), parse_legacy_zip(s2.content) if s2 else None, day
