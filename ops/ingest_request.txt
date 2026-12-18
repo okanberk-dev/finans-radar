@@ -1,3 +1,4 @@
 # Her satır ayrı paralel iş olarak çalışır; main'e push edilince tetiklenir.
 # Biçim: finans-ingest alt komutu (run ... / schedule ...). Var olan dosyalar atlanır.
-run evds.catalog evds.datagroups --backfill
+run massive.us_daily --backfill
+run massive.us_splits massive.us_dividends --backfill
