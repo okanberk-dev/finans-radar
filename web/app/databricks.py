@@ -71,18 +71,32 @@ def query_arrow(sql: str, max_wait_s: int = 900) -> pa.Table:
         manifest = body.get("manifest", {})
         schema = manifest.get("schema", {})
         total = manifest.get("total_chunk_count", 0) or 0
+        expected_rows = manifest.get("total_row_count")
         batches: list[pa.RecordBatch] = []
         links = (body.get("result") or {}).get("external_links") or []
         for link in links:
             batches.extend(_read_chunk(link["external_link"]))
-        next_index = links[-1].get("next_chunk_index") if links else (0 if total else None)
+        next_link = links[-1].get("next_chunk_internal_link") if links else None
+        next_index = links[-1].get("next_chunk_index") if links else None
         while next_index is not None and next_index < total:
-            chunk = c.get(f"/api/2.0/sql/statements/{sid}/result/chunks/{next_index}").json()
+            path = next_link or f"/api/2.0/sql/statements/{sid}/result/chunks/{next_index}"
+            resp = c.get(path)
+            if resp.status_code >= 400:
+                raise DatabricksError(
+                    f"Parça {next_index}: HTTP {resp.status_code}: {resp.text[:300]}"
+                )
+            chunk = resp.json()
             chunk_links = chunk.get("external_links") or []
+            if not chunk_links:
+                raise DatabricksError(f"Parça {next_index} boş döndü: {str(chunk)[:300]}")
             for link in chunk_links:
                 batches.extend(_read_chunk(link["external_link"]))
-            next_index = chunk_links[-1].get("next_chunk_index") if chunk_links else None
+            next_link = chunk_links[-1].get("next_chunk_internal_link")
+            next_index = chunk_links[-1].get("next_chunk_index")
 
+    got = sum(b.num_rows for b in batches)
+    if expected_rows is not None and got != expected_rows:
+        raise DatabricksError(f"Eksik sonuç: {got} / {expected_rows} satır")
     if batches:
         return pa.Table.from_batches(batches)
     # Boş sonuç: şemadan boş tablo
