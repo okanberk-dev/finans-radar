@@ -7,14 +7,18 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 DATABRICKS_HOST = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
-DATABRICKS_TOKEN = os.environ.get("DATABRICKS_TOKEN", "").strip()  # yapıştırmada kalan boşluk/satır sonu
+DATABRICKS_TOKEN = os.environ.get(
+    "DATABRICKS_TOKEN", ""
+).strip()  # yapıştırmada kalan boşluk/satır sonu
 DATABRICKS_WAREHOUSE_ID = os.environ.get("DATABRICKS_WAREHOUSE_ID", "").strip()
 CATALOG = os.environ.get("FINANS_CATALOG", "finans")
 SYNC_INTERVAL_HOURS = float(os.environ.get("SYNC_INTERVAL_HOURS", "6"))
 
 # Site kişisel kullanım içindir (BIST verisi yeniden dağıtılamaz): parola zorunlu
-SITE_USER = os.environ.get("SITE_USER", "okan")
+SITE_USER = os.environ.get("SITE_USER", "").strip()
 SITE_PASSWORD = os.environ.get("SITE_PASSWORD", "")
+# İsteğe bağlı: oturum imza sırrı (yoksa /data/.session_secret içinde üretilir)
+SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
 
 DISCLAIMER = "Tarama ve analiz aracıdır, yatırım tavsiyesi değildir."
 

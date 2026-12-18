@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import math
-import secrets
 import threading
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -19,7 +18,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Undefined
 from markupsafe import Markup
 
-from . import config, db, sync
+from . import auth, config, db, sync
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
@@ -97,35 +96,102 @@ templates.env.globals.update(DISCLAIMER=config.DISCLAIMER)
 def render(request: Request, template: str, /, **ctx: Any) -> HTMLResponse:
     meta = sync.read_meta()
     return templates.TemplateResponse(
-        request, template, {"sync_meta": meta, "active": template.split(".")[0], **ctx}
+        request,
+        template,
+        {
+            "sync_meta": meta,
+            "active": template.split(".")[0],
+            "user": getattr(request.state, "user", None),
+            **ctx,
+        },
     )
 
 
 # ------------------------------------------------------------------ erişim
+PUBLIC_PATHS = ("/healthz", "/robots.txt", "/giris", "/static/")
+
+
+def client_ip(request: Request) -> str:
+    return (
+        request.headers.get("cf-connecting-ip")
+        or request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or (request.client.host if request.client else "?")
+    )
+
+
 @app.middleware("http")
-async def basic_auth(request: Request, call_next):  # type: ignore[no-untyped-def]
-    if request.url.path in ("/healthz", "/robots.txt"):
+async def require_login(request: Request, call_next):  # type: ignore[no-untyped-def]
+    path = request.url.path
+    if path.startswith(PUBLIC_PATHS):
         return await call_next(request)
-    if not config.SITE_PASSWORD:
+    if not config.SITE_PASSWORD or not config.SITE_USER:
         return PlainTextResponse(
-            "Site parolası tanımlı değil (SITE_PASSWORD). Coolify ortam değişkenlerinden ekleyin.",
+            "Site kullanıcı adı veya parolası tanımlı değil (SITE_USER, SITE_PASSWORD).",
             status_code=503,
         )
-    header = request.headers.get("authorization", "")
-    if header.startswith("Basic "):
-        try:
-            user, _, pwd = base64.b64decode(header[6:]).decode("utf-8").partition(":")
-        except ValueError:
-            user, pwd = "", ""
-        if secrets.compare_digest(user, config.SITE_USER) and secrets.compare_digest(
-            pwd, config.SITE_PASSWORD
-        ):
-            return await call_next(request)
-    return Response(
-        "Giriş gerekli",
-        status_code=401,
-        headers={"WWW-Authenticate": 'Basic realm="Finans Radari", charset="UTF-8"'},
+    user = auth.read_token(request.cookies.get(auth.COOKIE))
+    if user is None:
+        target = path + (f"?{request.url.query}" if request.url.query else "")
+        return RedirectResponse(f"/giris?next={quote(target)}", status_code=303)
+    request.state.user = user
+    return await call_next(request)
+
+
+def _safe_next(value: str | None) -> str:
+    # Yalnızca site içi göreli adresler (açık yönlendirme yok)
+    if value and value.startswith("/") and not value.startswith("//"):
+        return value
+    return "/"
+
+
+@app.get("/giris", response_class=HTMLResponse)
+def login_page(request: Request, next: str = "/") -> HTMLResponse:
+    if auth.read_token(request.cookies.get(auth.COOKIE)):
+        return RedirectResponse(_safe_next(next), status_code=303)  # type: ignore[return-value]
+    return templates.TemplateResponse(
+        request, "login.html", {"next": _safe_next(next), "error": None, "email": ""}
     )
+
+
+@app.post("/giris", response_class=HTMLResponse)
+async def login_submit(request: Request) -> Response:
+    form = await request.form()
+    email = str(form.get("email", ""))
+    password = str(form.get("password", ""))
+    nxt = _safe_next(str(form.get("next", "/")))
+    ip = client_ip(request)
+    error = None
+    if auth.too_many_attempts(ip):
+        error = "Çok fazla hatalı deneme. Lütfen 15 dakika sonra tekrar deneyin."
+    elif auth.check_credentials(email, password):
+        auth.clear_failures(ip)
+        resp = RedirectResponse(nxt, status_code=303)
+        resp.set_cookie(
+            auth.COOKIE,
+            auth.make_token(config.SITE_USER),
+            max_age=auth.SESSION_DAYS * 86400,
+            httponly=True,
+            secure=request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto") == "https",
+            samesite="lax",
+        )
+        return resp
+    else:
+        auth.record_failure(ip)
+        error = "E-posta veya parola hatalı."
+    return templates.TemplateResponse(
+        request,
+        "login.html",
+        {"next": nxt, "error": error, "email": email},
+        status_code=401 if error else 200,
+    )
+
+
+@app.get("/cikis")
+def logout() -> RedirectResponse:
+    resp = RedirectResponse("/giris", status_code=303)
+    resp.delete_cookie(auth.COOKIE)
+    return resp
 
 
 @app.middleware("http")

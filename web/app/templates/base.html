@@ -24,6 +24,7 @@
   <form class="search" action="/ara" method="get">
     <input name="q" placeholder="Sembol (THYAO, AAPL)" autocomplete="off" aria-label="Sembol ara">
   </form>
+  {% if user %}<a class="logout" href="/cikis" title="{{ user }}">Çıkış</a>{% endif %}
 </header>
 <main>
 {% block content %}{% endblock %}

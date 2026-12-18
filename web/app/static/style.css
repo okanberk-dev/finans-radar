@@ -27,6 +27,8 @@ nav { display: flex; gap: 4px; flex-wrap: wrap; }
 nav a { color: var(--muted); padding: 6px 10px; border-radius: 6px; font-weight: 500; }
 nav a.on, nav a:hover { color: var(--ink); background: var(--bg); text-decoration: none; }
 .search { margin-left: auto; }
+.logout { color: var(--muted); font-weight: 500; padding: 6px 10px; border-radius: 6px; }
+.logout:hover { color: var(--ink); background: var(--bg); text-decoration: none; }
 .search input, .toolbar input[type=text], .toolbar input:not([type]) , .toolbar input[name] {
   border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px;
   padding: 7px 10px; min-width: 220px; font: inherit; }
