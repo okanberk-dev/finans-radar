@@ -17,7 +17,7 @@ from pyspark.sql import functions as F
 
 Reader = Callable[[str], DataFrame]
 
-HORIZONS = (1, 3, 6, 12, 36, 60)
+HORIZONS = (1, 3, 6, 12, 36, 60, 120, 240)
 TRADING_DAYS = {"1m": 21, "3m": 63, "6m": 126, "12m": 252}
 
 
@@ -180,13 +180,35 @@ def fx_daily(read: Reader) -> DataFrame:
     return df.withColumn("mid", mid).where(F.col("mid") > 0)
 
 
-def cpi_monthly(read: Reader) -> DataFrame:
-    """Aylık % değişimlerden zincirlenmiş endeks (ilk ay = 100). Baz yılı değişse de tutarlı."""
+OECD_TR_CPI = "TURCPIALLMINMEI"
+
+
+def cpi_monthly(read: Reader, fred: DataFrame | None = None) -> DataFrame:
+    """Aylık % değişimlerden zincirlenmiş endeks (ilk ay = 100). Baz yılı değişse de tutarlı.
+
+    TCMB tablosu 2005'ten başlar; daha önceki TÜFE aylık değişimleri OECD serisinden
+    (FRED TURCPIALLMINMEI) alınıp zincirin başına eklenir (source = 'oecd').
+    """
     df = drop_meta(latest(read("bronze.tcmb_inflation_monthly"), ["date", "index_type"]))
+    df = df.where(F.col("mom_pct").isNotNull()).withColumn("source", F.lit("tcmb"))
+    if fred is not None:
+        first = df.where(F.col("index_type") == "tufe").agg(F.min("date").alias("first"))
+        o = fred.where(F.col("series_id") == OECD_TR_CPI).select("date", "value")
+        ow = Window.orderBy("date")
+        o = (
+            o.withColumn("mom_pct", (div("value", F.lag("value").over(ow)) - 1) * 100)
+            .crossJoin(first)
+            .where((F.col("date") < F.col("first")) & F.col("mom_pct").isNotNull())
+            .select(
+                "date", F.lit("tufe").alias("index_type"), "mom_pct", F.lit("oecd").alias("source")
+            )
+        )
+        for c in df.columns:
+            if c not in o.columns:
+                o = o.withColumn(c, F.lit(None).cast(df.schema[c].dataType))
+        df = df.unionByName(o.select(*df.columns))
     w = Window.partitionBy("index_type").orderBy("date").rowsBetween(Window.unboundedPreceding, 0)
-    return df.where(F.col("mom_pct").isNotNull()).withColumn(
-        "index_level", 100 * F.exp(F.sum(F.log1p(F.col("mom_pct") / 100)).over(w))
-    )
+    return df.withColumn("index_level", 100 * F.exp(F.sum(F.log1p(F.col("mom_pct") / 100)).over(w)))
 
 
 def policy_rates(read: Reader) -> DataFrame:

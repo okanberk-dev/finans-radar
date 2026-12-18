@@ -437,3 +437,28 @@ def test_sdmx_period_start(spark):
         date(2026, 11, 30),
         None,
     ]
+
+
+def test_cpi_chain_with_oecd_prefix(spark):
+    tcmb = spark.createDataFrame(
+        [
+            (date(2005, 1, 1), "tufe", 9.0, 10.0, ts(1)),
+            (date(2005, 2, 1), "tufe", 9.0, 10.0, ts(1)),
+        ],
+        "date date, index_type string, yoy_pct double, mom_pct double, _ingested_at timestamp",
+    )
+    fred = spark.createDataFrame(
+        [
+            ("TURCPIALLMINMEI", date(2004, 11, 1), 50.0),
+            ("TURCPIALLMINMEI", date(2004, 12, 1), 100.0),  # +%100
+            ("TURCPIALLMINMEI", date(2005, 1, 1), 999.0),  # TCMB varken kullanılmaz
+        ],
+        "series_id string, date date, value double",
+    )
+    out = {
+        r["date"]: (r["index_level"], r["source"])
+        for r in L.cpi_monthly({"bronze.tcmb_inflation_monthly": tcmb}.get, fred).collect()
+    }
+    assert out[date(2004, 12, 1)] == (pytest.approx(200.0), "oecd")
+    assert out[date(2005, 1, 1)] == (pytest.approx(220.0), "tcmb")
+    assert date(2004, 11, 1) not in out  # ilk OECD ayının değişimi bilinmiyor

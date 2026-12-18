@@ -41,6 +41,7 @@ SERIES: dict[str, str] = {
     "MORTGAGE30US": "30 yıllık konut kredisi faizi",
     "CSUSHPINSA": "Case-Shiller ABD konut fiyat endeksi",
     "M2SL": "M2 para arzı",
+    "TURCPIALLMINMEI": "Türkiye TÜFE (OECD, 1955-2025; 2005 öncesi reel hesap için)",
 }
 
 SCHEMA = {"series_id": "string", "date": "date", "value": "double"}

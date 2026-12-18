@@ -1,3 +1,4 @@
 # Her satır ayrı paralel iş olarak çalışır; main'e push edilince tetiklenir.
 # Biçim: finans-ingest alt komutu (run ... / schedule ...). Var olan dosyalar atlanır.
-run nasdaqtrader.us_listings wikipedia.de_universe wikipedia.dax_annual wikipedia.us_universe
+run tcmb.fx_daily --start 1997-01-01 --end 2015-12-31
+run fred.series --backfill

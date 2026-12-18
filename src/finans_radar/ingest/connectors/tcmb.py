@@ -123,6 +123,9 @@ def parse_rate_html(html: str, rate_type: str) -> pd.DataFrame:
     return conform(df, RATE_SCHEMA)
 
 
+REDENOMINATION_DAY = date(2005, 1, 1)
+
+
 def parse_fx_xml(raw: bytes) -> pd.DataFrame:
     root = ET.fromstring(raw)
     day = datetime.strptime(root.attrib["Tarih"], "%d.%m.%Y").date()
@@ -146,7 +149,11 @@ def parse_fx_xml(raw: bytes) -> pd.DataFrame:
                 "cross_rate_usd": text("CrossRateUSD"),
             }
         )
-    return conform(pd.DataFrame(rows), FX_SCHEMA)
+    df = conform(pd.DataFrame(rows), FX_SCHEMA)
+    if day < REDENOMINATION_DAY:  # 2005 öncesi eski TL: 1 YTL = 1.000.000 TL
+        for col in ("forex_buying", "forex_selling", "banknote_buying", "banknote_selling"):
+            df[col] = df[col] / 1_000_000
+    return df
 
 
 @register
@@ -159,7 +166,7 @@ class TCMB(Connector):
             "TCMB günlük gösterge döviz kurları (tüm para birimleri)",
             "daily",
             lookback_days=10,
-            backfill_start=date(2016, 1, 1),
+            backfill_start=date(1997, 1, 1),
         ),
         "inflation_monthly": Dataset(
             "inflation_monthly", "TÜFE ve Yİ-ÜFE yıllık/aylık değişim (%)", "weekly"

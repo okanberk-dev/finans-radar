@@ -464,3 +464,15 @@ def test_tuik_dataflows_and_csv():
     row = df.iloc[0]
     assert row["series_key"] == "M.TR100._T" and row["value"] == 25000
     assert row["dimensions"] == "FREQ=M;REF_AREA=TR100;SATIS_TUR=_T"
+
+
+def test_tcmb_fx_old_lira_is_redenominated():
+    xml = (
+        '<?xml version="1.0" encoding="ISO-8859-9"?>'
+        '<Tarih_Date Date="12/01/1998" Tarih="01.12.1998">'
+        '<Currency CurrencyCode="USD" Kod="USD"><Unit>1</Unit><CurrencyName>US DOLLAR</CurrencyName>'
+        "<ForexBuying>301320</ForexBuying><ForexSelling>302770</ForexSelling></Currency>"
+        "</Tarih_Date>"
+    ).encode("iso-8859-9")
+    df = tcmb.parse_fx_xml(xml)
+    assert df.iloc[0]["forex_buying"] == pytest.approx(0.30132)

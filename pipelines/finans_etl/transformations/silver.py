@@ -59,7 +59,8 @@ if has(("tcmb", "inflation_monthly")):
 
     @mv("cpi_monthly", "TÜFE ve Yİ-ÜFE: aylık değişim ve zincirlenmiş endeks")
     def cpi_monthly():
-        return L.cpi_monthly(read)
+        fred = L.fred_series(read) if has(("fred", "series")) else None
+        return L.cpi_monthly(read, fred)
 
 
 if has(("tcmb", "policy_rates")):
