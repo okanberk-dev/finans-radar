@@ -133,12 +133,17 @@ def _due() -> bool:
 
 def start_background() -> None:
     def loop() -> None:
+        first = True
         while True:
             try:
-                if _due():
+                meta = read_meta()
+                failed = any(t.get("error") for t in meta.get("tables", {}).values())
+                # Açılışta önceki senkron hatalıysa (ör. ortam değişkeni düzeltildi) hemen dene
+                if _due() or (first and failed):
                     sync_all()
             except Exception:
                 log.exception("senkron döngüsü")
+            first = False
             time.sleep(300)
 
     threading.Thread(target=loop, name="sync", daemon=True).start()
