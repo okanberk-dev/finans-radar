@@ -1,0 +1,6 @@
+resources:
+  dashboards:
+    finans_radar:
+      display_name: Finans Radarı
+      file_path: ../dashboards/finans_radar.lvdash.json
+      warehouse_id: ${var.warehouse_id}

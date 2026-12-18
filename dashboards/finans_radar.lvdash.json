@@ -142,8 +142,9 @@
             "name": "radar_header",
             "multilineTextboxSpec": {
               "lines": [
-                "## Fırsat Radarı",
-                "Likit hisseler arasında kompozit skoru en yüksek olanlar. *Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.*"
+                "## Fırsat Radarı\n",
+                "\n",
+                "Likit hisseler arasında kompozit skoru en yüksek olanlar. *Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.*\n"
               ]
             }
           },
@@ -539,8 +540,9 @@
             "name": "assets_header",
             "multilineTextboxSpec": {
               "lines": [
-                "## Hangi varlık enflasyonu yendi?",
-                "Nominal TL, TÜFE ile reel TL ve USD bazında getiriler. TÜFE bir ay gecikmeli yayımlanır."
+                "## Hangi varlık enflasyonu yendi?\n",
+                "\n",
+                "Nominal TL, TÜFE ile reel TL ve USD bazında getiriler. TÜFE bir ay gecikmeli yayımlanır.\n"
               ]
             }
           },
@@ -819,8 +821,9 @@
             "name": "bist_header",
             "multilineTextboxSpec": {
               "lines": [
-                "## BIST tarama",
-                "Skorlar likit hisseler arasında yüzdeliktir (0-1). Değer %25, kalite %25, reel büyüme %15, momentum %25, risk %10. *Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.*"
+                "## BIST tarama\n",
+                "\n",
+                "Skorlar likit hisseler arasında yüzdeliktir (0-1). Değer %25, kalite %25, reel büyüme %15, momentum %25, risk %10. *Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.*\n"
               ]
             }
           },
@@ -1030,8 +1033,9 @@
             "name": "auto_header",
             "multilineTextboxSpec": {
               "lines": [
-                "## Otomobil fiyatları (TSB kasko değer listesi)",
-                "Aynı model ve model yılı için aylık değişimden zincirlenmiş endeks; reel değer TÜFE ile."
+                "## Otomobil fiyatları (TSB kasko değer listesi)\n",
+                "\n",
+                "Aynı model ve model yılı için aylık değişimden zincirlenmiş endeks; reel değer TÜFE ile.\n"
               ]
             }
           },

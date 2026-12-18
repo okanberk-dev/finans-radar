@@ -13,6 +13,10 @@ variables:
   manual_volume_path:
     description: Elle yüklenen CSV/Excel dosyaları
     default: /Volumes/finans/bronze/manual
+  warehouse_id:
+    description: Dashboard sorgularını çalıştıran SQL warehouse (Free Edition'da tek warehouse)
+    lookup:
+      warehouse: Serverless Starter Warehouse
 
 # Job, pipeline ve dashboard tanımları resources/ altına eklenecek
 include:
