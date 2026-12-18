@@ -470,12 +470,26 @@ def kap_fundamentals(items: DataFrame) -> DataFrame:
 
 
 # ---------------------------------------------------------------- fiyat özellikleri
+LOOKBACK_DAYS = 430  # 252 + 21 işlem günü ve tatiller için pay
+
+
 def price_features(
     prices: DataFrame, key: str, date_col: str, price_col: str, value_col: str | None = None
 ) -> DataFrame:
-    """Her sembolün son günü için getiri, momentum, oynaklık, düşüş ve likidite özellikleri."""
+    """Her sembolün son günü için getiri, momentum, oynaklık, düşüş ve likidite özellikleri.
+
+    En uzun pencere 252 işlem günü (+21) olduğundan yalnızca son LOOKBACK_DAYS takvim günü
+    işlenir; tüm geçmiş üzerinde pencere hesaplamak serverless sürücüsünü belleksiz bırakıyordu.
+    """
     w = Window.partitionBy(key).orderBy(date_col)
-    df = prices.where(F.col(price_col) > 0).withColumn("_n", F.row_number().over(w))
+    last_day = prices.agg(F.max(date_col).alias("_mx"))
+    df = (
+        prices.where(F.col(price_col) > 0)
+        .crossJoin(F.broadcast(last_day))
+        .where(F.col(date_col) >= F.date_sub("_mx", LOOKBACK_DAYS))
+        .drop("_mx")
+        .withColumn("_n", F.row_number().over(w))
+    )
     df = df.withColumn("_lr", F.log(F.col(price_col) / F.lag(price_col).over(w)))
     for name, n in TRADING_DAYS.items():
         df = df.withColumn(f"ret_{name}", div(price_col, F.lag(price_col, n).over(w)) - 1)
