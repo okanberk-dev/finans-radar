@@ -256,8 +256,8 @@ LENSES = {
 }
 BENCH = {"bist": "bist_ew", "abd": "us_ew"}
 BENCH_LABEL = {
-    "bist": "BIST eşit ağırlıklı",
-    "abd": "ABD eşit ağırlıklı (S&P 500 + Nasdaq-100)",
+    "bist": "Piyasa (en likit 100 BIST hissesi)",
+    "abd": "Piyasa (en likit 500 ABD hissesi)",
 }
 
 

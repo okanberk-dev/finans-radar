@@ -210,7 +210,8 @@
             axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
         ],
         dataZoom: [
-          { type: 'inside', xAxisIndex: [0, 1], startValue: state.t0, endValue: state.t1 },
+          { type: 'inside', xAxisIndex: [0, 1], startValue: state.t0, endValue: state.t1,
+            zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false, moveOnMouseMove: true },
           { type: 'slider', xAxisIndex: [0, 1], bottom: 6, height: 18, startValue: state.t0, endValue: state.t1,
             borderColor: css('--rule'), fillerColor: 'rgba(128,128,128,0.10)', handleSize: '90%',
             dataBackground: { lineStyle: { color: css('--rule') }, areaStyle: { color: css('--rule-soft') } },
@@ -260,6 +261,7 @@
       else if (days[code]) t0 = last - days[code] * DAY;
       state.t0 = Math.max(t0, T[0]); state.t1 = last;
       ctrl?.querySelectorAll('[data-range]').forEach((b) => b.classList.toggle('on', b.dataset.range === code));
+      programmatic = true;
       c.dispatchAction({ type: 'dataZoom', startValue: state.t0, endValue: state.t1 });
     }
 
@@ -275,9 +277,12 @@
         refresh = setTimeout(() => c.setOption({ series: seriesData() }, { replaceMerge: ['series'] }), 140);
       }
     });
-    let userZoom = false;
-    c.getZr().on('mousewheel', () => { userZoom = true; });
-    c.on('datazoom', () => { if (userZoom) { ctrl?.querySelectorAll('[data-range]').forEach((b) => b.classList.remove('on')); userZoom = false; } });
+    // Kullanıcı sürükleyerek ya da Ctrl+tekerlekle yakınlaştırınca hazır aralık seçimi kalkar
+    let programmatic = false;
+    c.on('datazoom', () => {
+      if (!programmatic) ctrl?.querySelectorAll('[data-range]').forEach((b) => b.classList.remove('on'));
+      programmatic = false;
+    });
 
     ctrl?.querySelectorAll('[data-lens]').forEach((b) => b.addEventListener('click', () => {
       state.lens = b.dataset.lens;

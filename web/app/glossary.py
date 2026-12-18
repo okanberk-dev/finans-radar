@@ -130,11 +130,13 @@ TERMS: dict[str, tuple[str, str, str]] = {
     ),
     "market": (
         "Piyasa (eşit ağırlıklı)",
-        "Her gün işlem gören tüm hisselerin ortalama getirisiyle kurduğumuz endeks.",
-        "Bir hissenin 'genel piyasadan' iyi mi kötü mü gittiğini görmek için kullanılır. "
-        "Resmî BIST 100 endeks verisi lisanslı olduğu için kendi vekil endeksimizi "
-        "hesaplıyoruz. ABD'de evren bugünkü S&P 500 ve Nasdaq-100 üyeleridir; batan şirketler "
-        "dahil olmadığı için geçmiş getiriyi olduğundan iyi gösterebilir.",
+        "Her ay en çok işlem gören hisselerden kurulan, eşit ağırlıklı endeks.",
+        "Borsa İstanbul'da her ay, bir önceki ayın en yüksek işlem hacimli 100 hissesi (BIST "
+        "100'e benzer bir sepet), ABD'de 500 hissesi eşit tutarlarla alınmış gibi hesaplanır ve "
+        "ay sonunda sepet yenilenir. Bir hissenin 'genel piyasadan' iyi mi kötü mü gittiğini "
+        "görmek için kullanılır. Resmî BIST 100 endeks verisi lisanslı olduğu için kendi vekil "
+        "endeksimizi hesaplıyoruz. ABD'de evren bugünkü S&P 500 ve Nasdaq-100 üyeleridir; batan "
+        "şirketler dahil olmadığı için geçmiş getiriyi olduğundan iyi gösterebilir.",
     ),
     "relative": (
         "Piyasaya karşı",

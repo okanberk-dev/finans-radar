@@ -12,45 +12,63 @@ from . import config, db
 log = logging.getLogger(__name__)
 
 # ----------------------------------------------------------------- karşılaştırma endeksleri
-# Eşit ağırlıklı günlük endeks: her gün işlem gören hisselerin günlük getirilerinin ortalaması.
-# Tek günlük aşırı hareketler (veri hatası, uzun işlem arası) |r| < MAX_DAILY ile elenir.
-MAX_DAILY = 0.35
-
+# Eşit ağırlıklı, aylık yeniden dengelenen piyasa vekili. Her ayın evreni, bir önceki ayın en
+# yüksek işlem hacimli TOP hissesidir (geleceği görmeden). Ay içinde al-tut: endeks, evrendeki
+# hisselerin önceki ay sonuna göre ortalama fiyat oranıdır; aylar zincirlenir. Günlük yeniden
+# dengelemenin oynak hisselerde yarattığı yapay getiri böylece önlenir. İşlem görmeyen günlerde
+# son fiyat kullanılır; tek bir hissenin ay içi oranı [0,1, 10] aralığına kırpılır (veri hatası).
 EW_SQL = """
 COPY (
-  WITH p AS (
-    SELECT {key} AS k, date::DATE AS d, adj_close,
-           adj_close / lag(adj_close) OVER (PARTITION BY {key} ORDER BY date) - 1 AS r,
-           date::DATE - lag(date::DATE) OVER (PARTITION BY {key} ORDER BY date) AS gap
+  WITH px AS (
+    SELECT {key} AS k, date::DATE AS d, adj_close AS p, coalesce({value}, 0) AS tv
     FROM {table} WHERE adj_close > 0 AND date IS NOT NULL
   ),
-  d AS (
-    SELECT d, avg(r) AS r, count(*) AS n FROM p
-    WHERE r IS NOT NULL AND abs(r) < {max_daily} AND gap <= 10
-    GROUP BY d HAVING count(*) >= {min_n}
+  mon AS (
+    SELECT k, date_trunc('month', d)::DATE AS m, sum(tv) AS tv, max_by(p, d) AS p_end
+    FROM px GROUP BY 1, 2
+  ),
+  uni AS (
+    SELECT k, (m + INTERVAL 1 MONTH)::DATE AS m, p_end AS p0 FROM (
+      SELECT *, row_number() OVER (PARTITION BY m ORDER BY tv DESC) AS rn FROM mon
+    ) WHERE rn <= {top}
+  ),
+  days AS (SELECT DISTINCT d, date_trunc('month', d)::DATE AS m FROM px),
+  grid AS (SELECT days.d, days.m, uni.k, uni.p0 FROM days JOIN uni USING (m)),
+  filled AS (
+    SELECT g.d, g.m, least(greatest(x.p / g.p0, 0.1), 10) AS rel
+    FROM grid g ASOF LEFT JOIN px x ON g.k = x.k AND g.d >= x.d
+  ),
+  daily AS (
+    SELECT d, m, avg(rel) AS rel, count(rel) AS n FROM filled
+    GROUP BY 1, 2 HAVING count(rel) >= {min_n}
+  ),
+  monthly AS (SELECT m, arg_max(rel, d) AS f FROM daily GROUP BY 1),
+  chain AS (
+    SELECT m, coalesce(exp(sum(ln(f)) OVER (
+      ORDER BY m ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)), 1) AS base
+    FROM monthly
   )
-  SELECT d AS date, 100 * exp(sum(ln(1 + r)) OVER (ORDER BY d)) AS idx, n
-  FROM d ORDER BY d
+  SELECT daily.d AS date, 100 * chain.base * daily.rel AS idx, daily.n AS n
+  FROM daily JOIN chain USING (m) ORDER BY 1
 ) TO '{out}' (FORMAT parquet)
 """
 
+BENCHMARKS = (
+    # ad, tablo, anahtar, hacim, evren büyüklüğü, en az hisse
+    ("bist_ew", "bist_prices", "symbol", "traded_value", 100, 20),
+    ("us_ew", "us_prices", "ticker", "value_traded", 500, 50),
+)
+
 
 def build_derived() -> None:
-    for name, table, key, min_n in (
-        ("bist_ew", "bist_prices", "symbol", 20),
-        ("us_ew", "us_prices", "ticker", 20),
-    ):
+    for name, table, key, value, top, min_n in BENCHMARKS:
         if not db.has(table):
             continue
         out = config.DATA_DIR / f"{name}.parquet"
         tmp = config.DATA_DIR / f"{name}.parquet.tmp"
         db.execute(
             EW_SQL.format(
-                key=key,
-                table=table,
-                max_daily=MAX_DAILY,
-                min_n=min_n,
-                out=tmp.as_posix(),
+                key=key, value=value, table=table, top=top, min_n=min_n, out=tmp.as_posix()
             )
         )
         tmp.replace(out)

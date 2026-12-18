@@ -47,7 +47,7 @@
 {% if mkt %}
 <section>
   <div class="sec-head"><div><h2>Borsa İstanbul, 1998'den bugüne</h2>
-    <p>İşlem gören tüm hisselerin eşit ağırlıklı ortalaması. "Reel TL" ve "Dolar" mercekleriyle bakınca, TL olarak yükselen borsanın enflasyon ve kur karşısında ne yaptığı görülür. Gölgeli alanlar krizlerdir.</p></div></div>
+    <p>Her ay en çok işlem gören 100 hissenin eşit ağırlıklı sepeti (BIST 100'e benzer bir vekil). "Reel TL" ve "Dolar" mercekleriyle bakınca, TL olarak yükselen borsanın enflasyon ve kur karşısında ne yaptığı görülür. Gölgeli alanlar krizlerdir.</p></div></div>
   {{ stock_chart('mkt', mkt.chart, mkt.lenses, 'bist', crisis_list, 480, None, '10Y', False, True) }}
   {{ explain(['market', 'crisis', 'drawdown']) }}
 </section>

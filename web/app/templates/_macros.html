@@ -31,6 +31,7 @@
 </div>
 <div class="chart" id="{{ id }}" style="height:{{ height }}px" role="img" aria-label="Fiyat grafiği"></div>
 <div class="window-stats" id="{{ id }}-stats" aria-live="polite"></div>
+<p class="small muted" style="margin-top:6px">Yakınlaştırmak için grafiği sürükleyin, alttaki kaydırıcıyı kullanın ya da Ctrl tuşuna basılıyken tekerleği çevirin.</p>
 <script>window.addEventListener('load', () => FR.stock('{{ id }}', {{ payload|tojs }}, {
   lenses: {{ lenses|tojs }}, market: '{{ market }}', crises: {{ crisis_list|tojs }},
   benchLabel: {{ (bench_label or '')|tojs }}, defaultRange: '{{ default_range }}', log: {{ 'true' if log else 'false' }} }));</script>
