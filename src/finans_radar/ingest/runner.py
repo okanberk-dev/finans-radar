@@ -85,12 +85,16 @@ def run_dataset(
 
     connector: Connector = connector_cls(http, settings)
     prefix = f"{source}/{dataset}"
-    ctx = FetchContext(
-        start=start,
-        end=end,
-        exists=lambda key: sink.exists(f"{prefix}/{key}.parquet"),
-        force=force,
-    )
+    existing: set[str] | None = None
+
+    def exists(key: str) -> bool:
+        # Klasör bir kez listelenir; her anahtar için ayrı istek atılmaz
+        nonlocal existing
+        if existing is None:
+            existing = sink.list_files(prefix)
+        return f"{key}.parquet" in existing
+
+    ctx = FetchContext(start=start, end=end, exists=exists, force=force)
 
     try:
         for batch in connector.fetch(dataset, ctx):

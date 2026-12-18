@@ -164,8 +164,8 @@ class KAP(Connector):
         df = parse_companies_excel(self.http.get(COMPANIES_URL).content)
         yield Batch(df, f"snapshot={date.today().isoformat()}")
 
-    def list_financial_reports(self, start: date, end: date) -> list[dict]:
-        found: list[dict] = []
+    def iter_financial_reports(self, start: date, end: date) -> Iterator[dict]:
+        """Yeniden eskiye 7 günlük pencerelerle finansal rapor bildirimleri."""
         window_end = end
         while window_end >= start:
             window_start = max(start, window_end - timedelta(days=6))
@@ -181,17 +181,17 @@ class KAP(Connector):
                 "disclosureIndexList": [],
             }
             resp = self.http.post(SEARCH_URL, json=payload)
-            items = resp.json() or []
-            found.extend(d for d in items if d.get("stockCodes") and not d.get("fundCode"))
+            items = [
+                d for d in (resp.json() or []) if d.get("stockCodes") and not d.get("fundCode")
+            ]
+            items.sort(key=lambda d: d.get("disclosureIndex", 0), reverse=True)
+            yield from items
             window_end = window_start - timedelta(days=1)
-        found.sort(key=lambda d: d.get("disclosureIndex", 0), reverse=True)
-        return found
 
     def _fetch_financial_reports(self, ctx: FetchContext) -> Iterator[Batch]:
-        disclosures = self.list_financial_reports(ctx.start, ctx.end)
-        log.info("KAP: %d finansal rapor bildirimi bulundu", len(disclosures))
+        # Pencereler sırayla listelenir; sınır dolunca daha eski pencereler istenmez
         fetched = 0
-        for meta in disclosures:
+        for meta in self.iter_financial_reports(ctx.start, ctx.end):
             key = f"disclosure={meta['disclosureIndex']}"
             if ctx.should_skip(key):
                 continue

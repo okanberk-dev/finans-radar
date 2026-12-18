@@ -20,6 +20,10 @@ class Sink(Protocol):
 
     def exists(self, rel_path: str) -> bool: ...
 
+    def list_files(self, rel_dir: str) -> set[str]:
+        """rel_dir altındaki tüm dosyaların rel_dir'e göre yolları (alt klasörler dahil)."""
+        ...
+
 
 class LocalSink:
     def __init__(self, root: Path | str) -> None:
@@ -36,6 +40,12 @@ class LocalSink:
 
     def exists(self, rel_path: str) -> bool:
         return (self._root / rel_path).exists()
+
+    def list_files(self, rel_dir: str) -> set[str]:
+        base = self._root / rel_dir
+        if not base.exists():
+            return set()
+        return {str(p.relative_to(base)) for p in base.rglob("*") if p.is_file()}
 
 
 class VolumeSink:
@@ -69,6 +79,24 @@ class VolumeSink:
             return True
         except NotFound:
             return False
+
+    def list_files(self, rel_dir: str) -> set[str]:
+        from databricks.sdk.errors import NotFound
+
+        base = self._full(rel_dir).rstrip("/")
+        found: set[str] = set()
+        pending = [base]
+        try:
+            while pending:
+                current = pending.pop()
+                for entry in self._w.files.list_directory_contents(current):
+                    if entry.is_directory:
+                        pending.append(entry.path.rstrip("/"))
+                    else:
+                        found.add(entry.path[len(base) + 1 :])
+        except NotFound:
+            return set()
+        return found
 
 
 def get_sink(settings: Settings) -> Sink:
