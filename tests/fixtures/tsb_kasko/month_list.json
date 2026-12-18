@@ -1,0 +1,110 @@
+[
+  {
+    "MonthOrder": 1,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Ocak",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 2
+  },
+  {
+    "MonthOrder": 2,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Şubat",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 3
+  },
+  {
+    "MonthOrder": 3,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Mart",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 4
+  },
+  {
+    "MonthOrder": 4,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Nisan",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 5
+  },
+  {
+    "MonthOrder": 5,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Mayıs",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 6
+  },
+  {
+    "MonthOrder": 6,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Haziran",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 7
+  },
+  {
+    "MonthOrder": 7,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Temmuz",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 8
+  },
+  {
+    "MonthOrder": 8,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Ağustos",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 9
+  },
+  {
+    "MonthOrder": 9,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Eylül",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 10
+  },
+  {
+    "MonthOrder": 10,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Ekim",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 1
+  },
+  {
+    "MonthOrder": 11,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Kasım",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 11
+  },
+  {
+    "MonthOrder": 12,
+    "InsuranceUploads": null,
+    "InsuranceDatas": null,
+    "Name": "Aralık",
+    "LanguageId": 1,
+    "Language": null,
+    "Id": 12
+  }
+]
