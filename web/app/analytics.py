@@ -22,7 +22,7 @@ COPY (
     SELECT {key} AS k, date::DATE AS d, adj_close,
            adj_close / lag(adj_close) OVER (PARTITION BY {key} ORDER BY date) - 1 AS r,
            date::DATE - lag(date::DATE) OVER (PARTITION BY {key} ORDER BY date) AS gap
-    FROM {table} WHERE adj_close > 0
+    FROM {table} WHERE adj_close > 0 AND date IS NOT NULL
   ),
   d AS (
     SELECT d, avg(r) AS r, count(*) AS n FROM p
@@ -113,7 +113,11 @@ def yearly_returns(series: list[dict], keys: list[str]) -> list[dict]:
 
 # ----------------------------------------------------------------- risk özeti
 def risk_stats(series: list[dict], key: str) -> dict[str, Any] | None:
-    pts = [(r["date"], r[key]) for r in series if _ok(r.get(key)) and r[key] > 0]
+    pts = [
+        (r["date"], r[key])
+        for r in series
+        if r.get("date") is not None and _ok(r.get(key)) and r[key] > 0
+    ]
     if len(pts) < 30:
         return None
     d0, v0 = pts[0]

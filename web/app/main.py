@@ -286,7 +286,7 @@ def price_series(
         f"""
         WITH p AS (
             SELECT date::DATE AS d, {close} AS close, {value_col} AS adj_close FROM {table}
-            {where}{value_col} IS NOT NULL AND {value_col} > 0 ORDER BY 1
+            {where}date IS NOT NULL AND {value_col} IS NOT NULL AND {value_col} > 0 ORDER BY 1
         )
         SELECT p.d AS date, p.close, p.adj_close, {cpi_f} AS cpi_f,
                {"u.mid" if has_usd else "NULL"} AS usdtry,
