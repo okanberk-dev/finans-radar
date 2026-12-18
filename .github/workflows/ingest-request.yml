@@ -1,0 +1,82 @@
+name: Veri çekme isteği
+
+# ops/ingest_request.txt dosyasındaki her satır ayrı bir iş olarak paralel çalışır
+# (ör. "run bist.equity_daily --backfill"). Dosya main'e push edilince tetiklenir;
+# böylece tarayıcı açmadan, commit ile backfill başlatılabilir.
+
+on:
+  push:
+    branches: [main]
+    paths: ["ops/ingest_request.txt"]
+  workflow_dispatch:
+
+concurrency:
+  group: ingest-request
+  cancel-in-progress: false
+
+env:
+  INGEST_SINK: volume
+  RAW_VOLUME_PATH: /Volumes/finans/bronze/raw
+  DATABRICKS_HOST: https://dbc-4bc93b36-5be8.cloud.databricks.com
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+  EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
+  MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+  EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+  TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
+  SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+  KAP_MAX_REPORTS: "800"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      commands: ${{ steps.read.outputs.commands }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          lines = [l.strip() for l in open("ops/ingest_request.txt", encoding="utf-8")]
+          cmds = [l for l in lines if l and not l.startswith("#")]
+          allowed = ("run ", "schedule ", "list")
+          bad = [c for c in cmds if not c.startswith(allowed)]
+          if bad:
+              raise SystemExit(f"Geçersiz satır: {bad}")
+          print("commands=" + json.dumps(cmds))
+          EOF
+
+  ingest:
+    needs: plan
+    if: ${{ needs.plan.outputs.commands != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        command: ${{ fromJSON(needs.plan.outputs.commands) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Veri çek
+        env:
+          CMD: ${{ matrix.command }}
+        run: |
+          read -r -a ARGS <<< "$CMD"
+          finans-ingest -v "${ARGS[@]}"
+
+  refresh:
+    needs: ingest
+    if: ${{ always() && needs.ingest.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: databricks/setup-cli@main
+      - name: Pipeline'ı güncelle
+        run: databricks bundle run finans_refresh -t prod --no-wait

@@ -1,0 +1,4 @@
+# Her satır ayrı paralel iş olarak çalışır; main'e push edilince tetiklenir.
+# Biçim: finans-ingest alt komutu (run ... / schedule ...). Var olan dosyalar atlanır.
+run bist.equity_daily --start 1998-12-01 --end 2007-12-31
+run bist.equity_daily --start 2008-01-01 --end 2015-12-31
