@@ -9,6 +9,7 @@
 - Yeni sayfalar: Krizler (BIST ve ABD eşit ağırlıklı endeksler, kriz takvimi), Haberler (KAP, SEC), Rehber (finans bilmeyenler için kavramlar ve reel getiri hesaplayıcı).
 - Ana sayfa: "Son 12 ayda enflasyonu kim yendi?", TradingView ile anlık döviz/altın/endeks şeridi, BIST 1998'den bugüne.
 - Haber verisi: `kap.disclosures` (2019'dan tüm KAP bildirimleri) ve `sec.filings` bağlayıcıları ile silver tabloları eklendi.
+- Pipeline: 14:44'ten beri sürücü bellek hatasıyla düşüyordu. Fiyat özellikleri yalnızca son 430 gün üzerinde, tarama skorlarının yüzdelik sıraları tek pencereyle hesaplanıyor; güncelleme 5 dakikada tamamlandı. Bültende düzeltilmemiş bedelsiz/bölünmeler (5.169 kurumsal işlem günü) ve tarihsiz 586 satır düzeltildi. Kod, Actions kilitli olduğu için workspace'e tarayıcıdan GitHub'daki commit'ten birebir aktarıldı.
 - Engel: GitHub hesabı faturalama sorunu nedeniyle kilitli olduğundan 2026-12-18 17:26 TSİ'den beri Actions işleri başlamıyor (veri çekme, deploy). Kilit kalkınca haber backfill'i `ops/ingest_request.txt` ile yeniden tetiklenmeli.
 
 **Tamamlandı**
