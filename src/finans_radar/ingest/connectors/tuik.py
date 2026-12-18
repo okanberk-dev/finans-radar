@@ -152,6 +152,48 @@ def parse_sdmx_csv(text: str, dataflow_id: str) -> pd.DataFrame:
     return conform(out.dropna(subset=["value"]), DATA_SCHEMA)
 
 
+GENERIC_NS = "http://www.sdmx.org/resources/sdmxml/schemas/v2_1/data/generic"
+CSV_ACCEPT = "application/vnd.sdmx.data+csv;version=1.0.0"
+
+
+def parse_sdmx_generic(xml: bytes, dataflow_id: str) -> pd.DataFrame:
+    """SDMX-ML 2.1 Generic Data: Series/SeriesKey/Value + Obs/ObsDimension/ObsValue."""
+    g = f"{{{GENERIC_NS}}}"
+    rows = []
+    for _, series in etree.iterparse(io.BytesIO(xml), tag=f"{g}Series", huge_tree=True):
+        key = series.find(f"{g}SeriesKey")
+        dims = [(v.get("id"), v.get("value")) for v in key] if key is not None else []
+        series_key = ".".join(v for _, v in dims)
+        dimensions = ";".join(f"{k}={v}" for k, v in dims)
+        for obs in series.iterfind(f"{g}Obs"):
+            period = obs.find(f"{g}ObsDimension")
+            value = obs.find(f"{g}ObsValue")
+            status = obs.find(f"{g}Attributes/{g}Value[@id='OBS_STATUS']")
+            rows.append(
+                (
+                    series_key,
+                    dimensions,
+                    period.get("value") if period is not None else None,
+                    value.get("value") if value is not None else None,
+                    status.get("value") if status is not None else None,
+                )
+            )
+        series.clear()
+    df = pd.DataFrame(
+        rows, columns=["series_key", "dimensions", "time_period", "value", "obs_status"]
+    )
+    df["dataflow_id"] = dataflow_id
+    df["value"] = pd.to_numeric(df["value"], errors="coerce")
+    return conform(df.dropna(subset=["value"]), DATA_SCHEMA)
+
+
+def parse_sdmx_response(content: bytes, dataflow_id: str) -> pd.DataFrame:
+    """Servis CSV isteğine rağmen XML dönebiliyor: içeriğe göre ayrıştır."""
+    if content.lstrip()[:5] == b"<?xml" or content.lstrip()[:1] == b"<":
+        return parse_sdmx_generic(content, dataflow_id)
+    return parse_sdmx_csv(content.decode("utf-8-sig"), dataflow_id)
+
+
 @register
 class Tuik(Connector):
     name = "tuik"
@@ -202,9 +244,9 @@ class Tuik(Connector):
             try:
                 resp = self.http.get(
                     f"{BASE}/data/TR,{row.dataflow_id},{row.version}",
-                    params={"format": "SDMX-CSV"},
-                    headers=self._auth(),  # token kısa ömürlü: her akış için yenisi
+                    # token kısa ömürlü: her akış için yenisi
+                    headers={**self._auth(), "Accept": CSV_ACCEPT},
                 )
-                yield Batch(parse_sdmx_csv(resp.text, row.dataflow_id), key)
+                yield Batch(parse_sdmx_response(resp.content, row.dataflow_id), key)
             except Exception as exc:
                 yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")

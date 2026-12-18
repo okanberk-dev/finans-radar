@@ -484,3 +484,25 @@ def test_tcmb_fx_old_lira_is_redenominated():
     ).encode("iso-8859-9")
     df = tcmb.parse_fx_xml(xml)
     assert df.iloc[0]["forex_buying"] == pytest.approx(0.30132)
+
+
+def test_tuik_generic_xml():
+    from finans_radar.ingest.connectors.tuik import parse_sdmx_response
+
+    xml = b"""<?xml version="1.0" encoding="utf-8"?>
+<message:GenericData xmlns:message="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message"
+  xmlns:generic="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/data/generic">
+ <message:DataSet>
+  <generic:Series>
+   <generic:SeriesKey><generic:Value id="FREQ" value="M"/><generic:Value id="REF_AREA" value="TR100"/></generic:SeriesKey>
+   <generic:Obs><generic:ObsDimension id="TIME_PERIOD" value="2026-10"/><generic:ObsValue value="20000"/>
+     <generic:Attributes><generic:Value id="OBS_STATUS" value="A"/></generic:Attributes></generic:Obs>
+   <generic:Obs><generic:ObsDimension id="TIME_PERIOD" value="2026-11"/><generic:ObsValue value="21000.5"/></generic:Obs>
+  </generic:Series>
+ </message:DataSet>
+</message:GenericData>"""
+    df = parse_sdmx_response(xml, "DF_X")
+    assert list(df["time_period"]) == ["2026-10", "2026-11"]
+    assert list(df["value"]) == [20000.0, 21000.5]
+    assert df.iloc[0]["series_key"] == "M.TR100" and df.iloc[0]["obs_status"] == "A"
+    assert df.iloc[0]["dimensions"] == "FREQ=M;REF_AREA=TR100"
