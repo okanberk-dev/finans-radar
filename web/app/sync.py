@@ -117,13 +117,18 @@ def sync_all() -> dict:
         _lock.release()
 
 
+RETRY_MINUTES = 15
+
+
 def _due() -> bool:
     meta = read_meta()
     finished = meta.get("finished_at")
     if not finished:
         return True
     age_h = (datetime.now(UTC) - datetime.fromisoformat(finished)).total_seconds() / 3600
-    return age_h >= config.SYNC_INTERVAL_HOURS
+    had_errors = any(t.get("error") for t in meta.get("tables", {}).values())
+    # Hatalı tablo varsa (ör. kimlik bilgisi yeni eklendi) kısa aralıkla yeniden dene
+    return age_h >= (RETRY_MINUTES / 60 if had_errors else config.SYNC_INTERVAL_HOURS)
 
 
 def start_background() -> None:
