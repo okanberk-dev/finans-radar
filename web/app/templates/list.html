@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ rows|length }} hisse. Başlığa tıklayarak sıralayın; filtre kutusu sembol ve ad içinde arar. Skorlar yalnızca likit hisseler arasında hesaplanır.</p>
+  </div>
+</section>
+<section class="card">
+  <div class="toolbar">
+    <input class="filter" data-target="screen" placeholder="Filtrele: sembol veya şirket" value="{{ request.query_params.get('q', '') }}">
+    <label><input type="checkbox" class="only-liquid" data-target="screen" checked> Yalnızca likit</label>
+    {% if market == 'bist' %}<label><input type="checkbox" class="only-xu100" data-target="screen"> Yalnızca BIST 100</label>{% endif %}
+  </div>
+  <div class="table-wrap tall">
+  <table class="data sortable" id="screen">
+    <thead><tr>
+      {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}">{{ label }}</th>{% endfor %}
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set sym = r.symbol if market == 'bist' else r.ticker %}
+      <tr data-liquid="{{ 1 if r.liquid else 0 }}" data-xu100="{{ 1 if r.xu100 else 0 }}" data-search="{{ sym }} {{ (r.name or '')|lower }}">
+      {% for key, label, kind in cols %}
+        {% set v = r[key] %}
+        {% if kind == 'sym' %}<td><a class="sym" href="{{ link_prefix }}{{ sym }}">{{ sym }}</a></td>
+        {% elif kind == 'text' %}<td class="name">{{ v or '' }}</td>
+        {% elif kind == 'int' %}<td data-v="{{ v if v is not none else '' }}">{{ v if v is not none else '–' }}</td>
+        {% elif kind == 'score' %}<td data-v="{{ v if v is not none else '' }}"><span class="score" style="--s:{{ v or 0 }}">{{ v|num(2) }}</span></td>
+        {% elif kind == 'pct' %}<td data-v="{{ v if v is not none else '' }}" class="{{ v|sign }}">{{ v|pct }}</td>
+        {% elif kind == 'big' %}<td data-v="{{ v if v is not none else '' }}">{{ v|big }}</td>
+        {% elif kind == 'num1' %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(1) }}</td>
+        {% else %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(2) }}</td>{% endif %}
+      {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Veri sağlığı{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Veri sağlığı</h1>
+    <p class="muted">Kaynaklar GitHub Actions ile Databricks'e yüklenir, pipeline tabloları üretir, bu site de tabloları birkaç saatte bir yerel kopyaya alır.</p>
+  </div>
+  <form method="post" action="/yonetim/senkron">
+    <button class="primary" {{ 'disabled' if not configured }}>Şimdi senkronla</button>
+  </form>
+</section>
+{% if not configured %}
+<section class="card warnbox">Databricks bağlantısı tanımlı değil: DATABRICKS_HOST, DATABRICKS_TOKEN ve DATABRICKS_WAREHOUSE_ID ortam değişkenleri gerekli.</section>
+{% endif %}
+{% if request.query_params.get('senkron') %}<section class="card">Senkron başlatıldı; birkaç dakika sürer.</section>{% endif %}
+
+<section class="card">
+  <h2>Site kopyası</h2>
+  <div class="table-wrap">
+  <table class="data compact">
+    <thead><tr><th>Tablo</th><th>Satır</th><th>Senkron</th><th>Süre (sn)</th><th>Hata</th></tr></thead>
+    <tbody>
+    {% for name, t in (sync_meta.tables or {}).items() %}
+      <tr><td>{{ name }}</td><td>{{ t.rows|num(0) if t.rows is not none else '–' }}</td><td>{{ (t.synced_at or '')[:16].replace('T',' ') }}</td><td>{{ t.seconds or '' }}</td><td class="warn">{{ t.error or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Tabloların son veri tarihi</h2>
+  <div class="table-wrap">
+  <table class="data sortable compact">
+    <thead><tr><th>Tablo</th><th>Son tarih</th><th data-type="num">Gün</th></tr></thead>
+    <tbody>{% for f in fresh %}<tr><td>{{ f.table_name }}</td><td>{{ f.latest_date }}</td><td data-v="{{ f.days_old }}" class="{{ 'neg' if f.days_old and f.days_old > 7 }}">{{ f.days_old }}</td></tr>{% endfor %}</tbody>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Son veri çekme çalıştırmaları</h2>
+  <div class="table-wrap tall">
+  <table class="data compact">
+    <thead><tr><th>Başlangıç</th><th>Kaynak</th><th>Veri seti</th><th>Durum</th><th>Satır</th><th>Hata</th><th>Not</th></tr></thead>
+    <tbody>{% for r in runs %}<tr><td>{{ r.started_at }}</td><td>{{ r.source }}</td><td>{{ r.dataset }}</td><td class="{{ 'neg' if r.status == 'failed' else 'pos' if r.status == 'succeeded' }}">{{ r.status }}</td><td>{{ r.rows|num(0) }}</td><td>{{ r.error_count }}</td><td class="note">{{ (r.message or '')[:160] }}</td></tr>{% endfor %}</tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

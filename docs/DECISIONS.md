@@ -73,3 +73,7 @@ Massive grouped daily tek istekte tüm ABD hisselerini verir ama ücretsiz pland
 ## ADR-015: Pipeline'da volume listesi Files API ile (2026-12-18)
 
 Pipeline, hangi bronze tablolarının tanımlanacağına volume'daki dosyalara bakarak karar verir. Bu kontrol `os.walk` ile FUSE üzerinden yapılıyordu; binlerce dosyalı ve backfill sırasında yazılmakta olan klasörlerde (`bist/equity_daily`, `bist/gold_daily`) FUSE listelemesi 20 sn'den uzun kilitlendi ve güncellemeler saatlerce "Initializing" aşamasında kaldı. Artık Databricks SDK Files API'si ile yalnızca ilk sayfa (20 girdi) okunuyor (~0,2 sn); sonuçlar önbellekte.
+
+## ADR-016: Web sitesi (finans.okanberk.com, Coolify) (2026-12-18)
+
+`web/` klasöründe FastAPI + DuckDB uygulaması. Gold ve gerekli silver tablolarını Databricks SQL Statement API (EXTERNAL_LINKS, ARROW_STREAM) ile birkaç saatte bir sunucudaki kalıcı `/data` klasörüne Parquet olarak kopyalar; sayfalar yalnızca bu kopyayı okur, böylece Free Edition SQL ambarı sayfa açılışlarında uyanmaz. Site HTTP Basic ile parola korumalıdır ve arama motorlarına kapalıdır: Borsa İstanbul verisi yeniden dağıtılamaz (ADR-006), site yalnızca repo sahibinin kişisel kullanımı içindir. Sırlar (DATABRICKS_TOKEN, SITE_PASSWORD) yalnızca Coolify ortam değişkenlerindedir; repoda veri yoktur.

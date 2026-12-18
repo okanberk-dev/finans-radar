@@ -1,0 +1,23 @@
+"""Site ayarları (ortam değişkenleri, Coolify'da tanımlanır)."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
+DATABRICKS_HOST = os.environ.get("DATABRICKS_HOST", "").rstrip("/")
+DATABRICKS_TOKEN = os.environ.get("DATABRICKS_TOKEN", "")
+DATABRICKS_WAREHOUSE_ID = os.environ.get("DATABRICKS_WAREHOUSE_ID", "")
+CATALOG = os.environ.get("FINANS_CATALOG", "finans")
+SYNC_INTERVAL_HOURS = float(os.environ.get("SYNC_INTERVAL_HOURS", "6"))
+
+# Site kişisel kullanım içindir (BIST verisi yeniden dağıtılamaz): parola zorunlu
+SITE_USER = os.environ.get("SITE_USER", "okan")
+SITE_PASSWORD = os.environ.get("SITE_PASSWORD", "")
+
+DISCLAIMER = "Tarama ve analiz aracıdır, yatırım tavsiyesi değildir."
+
+
+def databricks_configured() -> bool:
+    return bool(DATABRICKS_HOST and DATABRICKS_TOKEN and DATABRICKS_WAREHOUSE_ID)

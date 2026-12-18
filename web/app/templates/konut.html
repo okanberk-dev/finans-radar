@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Konut{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Konut</h1>
+    <p class="muted">İl bazında m² fiyatı ve kirası (TCMB EVDS), bölge bazında konut fiyat endeksi (KFE) ve TÜİK konut satışları. Mahalle bazında resmi ve ücretsiz bir piyasa fiyatı kaynağı yoktur; en ince resmi düzey il ve ilçedir.</p>
+  </div>
+  {% if tr %}
+  <div class="stats">
+    <div class="stat"><span>Türkiye m² fiyatı</span><b>{{ tr.price_m2|num(0) }} TL</b></div>
+    <div class="stat"><span>12 ay reel</span><b class="{{ tr.chg_12m_real|sign }}">{{ tr.chg_12m_real|pct }}</b></div>
+    <div class="stat"><span>Brüt kira getirisi</span><b>{{ tr.gross_yield|pct }}</b></div>
+  </div>
+  {% endif %}
+</section>
+
+{% if kfe %}
+<section class="card">
+  <h2>Konut fiyat endeksi <small class="muted">(TCMB KFE, nominal)</small></h2>
+  <div class="chart" id="kfe" style="height:400px"></div>
+  <script>window.addEventListener('load', () => FR.multiline('kfe', {{ kfe|tojs }}, 'region', 'month', 'kfe', ['Türkiye','İstanbul','Ankara','İzmir']));</script>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>İl bazında konut <small class="muted">{% if il %}({{ il[0].month.strftime('%Y-%m') }}){% endif %}</small></h2>
+  {% if il %}
+  <div class="toolbar"><input class="filter" data-target="iltab" placeholder="İl ara"></div>
+  <div class="table-wrap tall">
+  <table class="data sortable" id="iltab">
+    <thead><tr><th>İl</th><th data-type="num">m² fiyatı (TL)</th><th data-type="num">m² kira (TL)</th><th data-type="num">Brüt kira getirisi</th><th data-type="num">Amortisman (yıl)</th><th data-type="num">12 ay nominal</th><th data-type="num">12 ay reel</th><th data-type="num">12 ay USD</th><th data-type="num">m² ($)</th></tr></thead>
+    <tbody>
+    {% for r in il %}
+      <tr data-search="{{ (r.il or '')|lower }}">
+        <td class="name">{{ r.il }}</td>
+        <td data-v="{{ r.price_m2 }}">{{ r.price_m2|num(0) }}</td>
+        <td data-v="{{ r.rent_m2 }}">{{ r.rent_m2|num(0) }}</td>
+        <td data-v="{{ r.gross_yield }}">{{ r.gross_yield|pct }}</td>
+        <td data-v="{{ r.payback_years }}">{{ r.payback_years|num(1) }}</td>
+        <td data-v="{{ r.chg_12m_nominal }}" class="{{ r.chg_12m_nominal|sign }}">{{ r.chg_12m_nominal|pct }}</td>
+        <td data-v="{{ r.chg_12m_real }}" class="{{ r.chg_12m_real|sign }}">{{ r.chg_12m_real|pct }}</td>
+        <td data-v="{{ r.chg_12m_usd }}" class="{{ r.chg_12m_usd|sign }}">{{ r.chg_12m_usd|pct }}</td>
+        <td data-v="{{ r.usd_value }}">{{ r.usd_value|num(0) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">EVDS verisi henüz yok.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Konut satışları <small class="muted">(TÜİK, son 12 ay{% if satis %}, {{ satis[0].month.strftime('%Y-%m') }}{% endif %})</small></h2>
+  {% if satis %}
+  <div class="toolbar"><input class="filter" data-target="satistab" placeholder="İl ara"></div>
+  <div class="table-wrap tall">
+  <table class="data sortable" id="satistab">
+    <thead><tr><th>Bölge</th><th data-type="num">Satış (12 ay)</th><th data-type="num">Önceki 12 aya göre</th><th data-type="num">İpotekli payı</th><th data-type="num">İlk el payı</th><th data-type="num">Son ay satış</th><th data-type="num">Yıllık değişim</th></tr></thead>
+    <tbody>
+    {% for r in satis %}
+      <tr data-search="{{ (r.area or '')|lower }}">
+        <td class="name">{{ r.area }}</td>
+        <td data-v="{{ r.sales_12m }}">{{ r.sales_12m|num(0) }}</td>
+        <td data-v="{{ r.sales_12m_chg }}" class="{{ r.sales_12m_chg|sign }}">{{ r.sales_12m_chg|pct }}</td>
+        <td data-v="{{ r.mortgage_share_12m }}">{{ r.mortgage_share_12m|pct }}</td>
+        <td data-v="{{ r.first_hand_share_12m }}">{{ r.first_hand_share_12m|pct }}</td>
+        <td data-v="{{ r.sales }}">{{ r.sales|num(0) }}</td>
+        <td data-v="{{ r.sales_yoy }}" class="{{ r.sales_yoy|sign }}">{{ r.sales_yoy|pct }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">TÜİK verisi henüz yok.</p>{% endif %}
+</section>
+{% endblock %}

@@ -81,3 +81,7 @@ LOCAL_RAW_DIR=data/raw python scripts/local_pipeline_check.py   # pipeline mant�
 - `docs/DECISIONS.md`: mimari kararlar
 - `docs/PROGRESS.md`: durum
 - `docs/CLAUDE_CODE_PROMPT.md`: ilk görev tanımı
+
+## Web sitesi
+
+`web/` klasörü kişisel kullanım için parola korumalı bir site içerir (FastAPI + DuckDB, Coolify'da `finans.okanberk.com`). Sayfalar: fırsat radarı, BIST ve ABD tarama, hisse detayı (düzeltilmiş fiyat geçmişi; nominal, reel ve döviz bazında getiriler; bilanço ve gelir tablosu geçmişi), varlık sınıfları, konut, otomobil, veri sağlığı. Ortam değişkenleri: `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_WAREHOUSE_ID`, `SITE_USER`, `SITE_PASSWORD`, `SYNC_INTERVAL_HOURS`.

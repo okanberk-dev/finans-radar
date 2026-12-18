@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}{{ symbol }}{% endblock %}
+{% block content %}
+{% set last = series[-1] if series else None %}
+<section class="hero">
+  <div>
+    <h1><span class="sym big">{{ symbol }}</span> {{ name }}</h1>
+    <p class="muted">
+      {% if s and s.sector %}{{ s.sector }}{% endif %}
+      {% if last %}{{ ' · ' if s and s.sector }}Son kapanış {{ last.close|num }} {{ currency }} ({{ last.date }}){% endif %}
+      {% if s and s.rank %} · Radar sırası <b>{{ s.rank }}</b>{% endif %}
+    </p>
+  </div>
+  {% if s %}
+  <div class="scores">
+    {% for key, label in [('composite_score','Bileşik'),('value_score','Değer'),('quality_score','Kalite'),('growth_score','Büyüme'),('momentum_score','Momentum'),('risk_score','Risk')] %}
+      <div class="scorebox"><span>{{ label }}</span><b class="score" style="--s:{{ s[key] or 0 }}">{{ s[key]|num(2) }}</b></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{% if s %}
+<section class="grid metrics">
+  <div class="metric"><span>Piyasa değeri</span><b>{{ s.market_cap|big }} {{ currency }}</b></div>
+  <div class="metric"><span>F/K</span><b>{{ s.pe|num(1) }}</b></div>
+  <div class="metric"><span>PD/DD</span><b>{{ s.pb|num(2) }}</b></div>
+  <div class="metric"><span>ROE</span><b class="{{ s.roe|sign }}">{{ s.roe|pct }}</b></div>
+  <div class="metric"><span>Faaliyet marjı</span><b>{{ s.op_margin|pct }}</b></div>
+  <div class="metric"><span>Borç / özkaynak</span><b>{{ s.debt_to_equity|num(2) }}</b></div>
+  {% if market == 'bist' %}
+  <div class="metric"><span>Net borç</span><b>{{ s.net_debt|big }} TL</b></div>
+  <div class="metric"><span>Reel satış büyümesi</span><b class="{{ s.revenue_growth_real|sign }}">{{ s.revenue_growth_real|pct }}</b></div>
+  <div class="metric"><span>FD / esas faaliyet kârı</span><b>{{ s.ev_ebit|num(1) }}</b></div>
+  <div class="metric"><span>Bilanço dönemi</span><b>{{ s.report_end or '–' }}</b></div>
+  {% else %}
+  <div class="metric"><span>Serbest nakit getirisi</span><b>{{ s.fcf_yield|pct }}</b></div>
+  <div class="metric"><span>Son 10-K/10-Q</span><b>{{ s.last_filed or '–' }}</b></div>
+  {% endif %}
+  <div class="metric"><span>12 ay - 1 ay momentum</span><b class="{{ s.mom_12_1|sign }}">{{ s.mom_12_1|pct }}</b></div>
+  <div class="metric"><span>1 yılda en büyük düşüş</span><b class="neg">{{ s.max_dd_1y|pct }}</b></div>
+</section>
+{% if s.reasons or s.warnings %}
+<section class="card notes">
+  {% if s.reasons %}<p><b>Gerekçe:</b> {{ s.reasons }}</p>{% endif %}
+  {% if s.warnings %}<p class="warn"><b>Uyarı:</b> {{ s.warnings }}</p>{% endif %}
+</section>
+{% endif %}
+{% endif %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>Fiyat geçmişi <small class="muted">(bölünme/bedelsiz düzeltmeli)</small></h2>
+    <div class="seg" id="pxmode">
+      {% if market == 'bist' %}
+        <button data-mode="adj_close" class="on">Nominal TL</button>
+        <button data-mode="real_try">Reel TL (bugünün TL'si)</button>
+        <button data-mode="usd">USD</button>
+      {% else %}
+        <button data-mode="adj_close" class="on">USD</button>
+        <button data-mode="try_px">TL</button>
+      {% endif %}
+      <button data-log="1">Log</button>
+    </div>
+  </div>
+  <div class="chart" id="px" style="height:420px"></div>
+  <table class="data compact perf">
+    <thead><tr><th></th><th>1 ay</th><th>1 yıl</th><th>3 yıl</th><th>5 yıl</th><th>10 yıl</th></tr></thead>
+    <tbody>
+      {% for label, p in [('Nominal ' ~ currency, perf_nom), ('Reel TL', perf_real), (('USD' if market == 'bist' else 'TL'), perf_usd)] %}
+        {% if p %}<tr><th>{{ label }}</th>{% for k in ['1a','1y','3y','5y','10y'] %}<td class="{{ p[k]|sign }}">{{ p[k]|pct }}</td>{% endfor %}</tr>{% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  <script>window.addEventListener('load', () => FR.price('px', {{ series|tojs }}, '{{ market }}'));</script>
+</section>
+
+<section class="card">
+  {% if market == 'bist' %}
+    <h2>Bilanço ve gelir tablosu <small class="muted">(KAP finansal raporları, yayın tarihine göre)</small></h2>
+    {% if fundamentals %}
+      <div class="chart" id="fund" style="height:340px"></div>
+      <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'report_end',
+        [['revenue_q','Çeyreklik satış','bar'],['net_income_parent_q','Çeyreklik net kâr (ana ortaklık)','bar'],['revenue_ann','Yıllık satış (son 12 ay)','line'],['net_income_parent_ann','Yıllık net kâr','line']]));</script>
+      <div class="table-wrap">
+      <table class="data compact">
+        <thead><tr><th>Dönem</th><th>Yayın</th><th>Satış (12 ay)</th><th>Esas faaliyet kârı (12 ay)</th><th>Net kâr (12 ay)</th><th>Net marj</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Finansal borç</th><th>Faaliyet nakit akışı (12 ay)</th></tr></thead>
+        <tbody>
+        {% for f in fundamentals|reverse %}
+          {% set debt = (f.st_debt or 0) + (f.lt_debt or 0) + (f.lt_debt_current or 0) %}
+          <tr>
+            <td>{{ f.report_end }} <small class="muted">{{ f.period_type }}</small></td>
+            <td>{{ f.publish_ts.strftime('%Y-%m-%d') if f.publish_ts else '' }}</td>
+            <td>{{ f.revenue_ann|big }}</td>
+            <td>{{ f.operating_profit_ann|big }}</td>
+            <td class="{{ f.net_income_parent_ann|sign }}">{{ f.net_income_parent_ann|big }}</td>
+            <td>{{ ((f.net_income_parent_ann / f.revenue_ann) if f.revenue_ann and f.net_income_parent_ann is not none else None)|pct }}</td>
+            <td>{{ f.equity_parent|big }}</td>
+            <td>{{ f.total_assets|big }}</td>
+            <td>{{ f.cash|big }}</td>
+            <td>{{ debt|big }}</td>
+            <td>{{ f.cfo_ann|big }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <p class="muted">Bu şirketin KAP raporları henüz işlenmedi. Geçmiş raporlar her gece kademeli olarak (gecede 800 rapor) indiriliyor.</p>
+    {% endif %}
+  {% else %}
+    <h2>Yıllık finansallar <small class="muted">(SEC 10-K, milyon $)</small></h2>
+    {% if fundamentals %}
+      <div class="chart" id="fund" style="height:340px"></div>
+      <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'year',
+        [['revenue','Satış','bar'],['net_income','Net kâr','bar'],['cfo','Faaliyet nakit akışı','line']]));</script>
+      <div class="table-wrap">
+      <table class="data compact">
+        <thead><tr><th>Yıl</th><th>Satış</th><th>Faaliyet kârı</th><th>Net kâr</th><th>Net marj</th><th>Faal. nakit akışı</th><th>Yatırım harcaması</th><th>Serbest nakit akışı</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Uzun vadeli borç</th></tr></thead>
+        <tbody>
+        {% for f in fundamentals|reverse %}
+          <tr>
+            <td>{{ f.year }}</td>
+            <td>{{ f.revenue|big }}</td>
+            <td>{{ f.operating_income|big }}</td>
+            <td class="{{ f.net_income|sign }}">{{ f.net_income|big }}</td>
+            <td>{{ ((f.net_income / f.revenue) if f.revenue and f.net_income is not none else None)|pct }}</td>
+            <td>{{ f.cfo|big }}</td>
+            <td>{{ f.capex|big }}</td>
+            <td>{{ (((f.cfo or 0) - (f.capex or 0)) if f.cfo is not none else None)|big }}</td>
+            <td>{{ f.equity|big }}</td>
+            <td>{{ f.assets|big }}</td>
+            <td>{{ f.cash|big }}</td>
+            <td>{{ f.lt_debt|big }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <p class="muted">SEC verisi bulunamadı.</p>
+    {% endif %}
+  {% endif %}
+</section>
+
+{% if actions %}
+<section class="card">
+  <h2>Kurumsal işlem günleri <small class="muted">(temettü, bedelsiz, bölünme; fiyatlar bu günlere göre düzeltildi)</small></h2>
+  <p>{% for a in actions %}<span class="chip">{{ a.date }}</span>{% endfor %}</p>
+</section>
+{% endif %}
+{% endblock %}

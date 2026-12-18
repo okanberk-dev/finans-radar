@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Radar{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Fırsat radarı</h1>
+    <p class="muted">Likit hisseler arasında değer, kalite, reel büyüme, momentum ve risk skorlarının bileşimi. Skorlar yüzdeliktir (0–1); en üstteki 30 hisse listelenir.</p>
+  </div>
+  <div class="stats">
+    <div class="stat"><span>Taranan likit BIST hissesi</span><b>{{ stats.liquid if stats else '–' }}</b></div>
+    <div class="stat"><span>Son BIST günü</span><b>{{ stats.last_day if stats else '–' }}</b></div>
+    <div class="stat"><span>ABD'de taranan</span><b>{{ us|length }}</b></div>
+  </div>
+</section>
+
+{% if assets %}
+<section class="card">
+  <h2>Son 12 ayda varlıklar <small class="muted">({{ assets[0].month.strftime('%Y-%m') }})</small></h2>
+  <div class="chart" id="assets12" style="height:300px"></div>
+  <script>window.addEventListener('load', () => FR.bars('assets12', {{ assets|tojs }}, 'asset', [['real_try','Reel TL'],['usd','USD'],['nominal_try','Nominal TL']]));</script>
+</section>
+{% endif %}
+
+{% for title, rows, prefix, key in [('BIST: ilk 30', bist, '/bist/', 'symbol'), ('ABD: ilk 30', us, '/abd/', 'symbol')] %}
+<section class="card">
+  <h2>{{ title }}</h2>
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="data sortable">
+    <thead><tr>
+      <th data-type="num">#</th><th>Sembol</th><th>Şirket</th><th data-type="num">Kapanış</th><th data-type="num">Skor</th>
+      <th data-type="num">F/K</th><th data-type="num">PD/DD</th><th data-type="num">ROE</th><th data-type="num">12 ay</th>
+      <th data-type="num">Oynaklık</th><th>Gerekçe</th><th>Uyarı</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td data-v="{{ r.rank }}">{{ r.rank }}</td>
+        <td><a class="sym" href="{{ prefix }}{{ r.symbol }}">{{ r.symbol }}</a></td>
+        <td class="name">{{ r.name or '' }}</td>
+        <td data-v="{{ r.close }}">{{ r.close|num }}</td>
+        <td data-v="{{ r.composite_score }}"><span class="score" style="--s:{{ r.composite_score or 0 }}">{{ r.composite_score|num(2) }}</span></td>
+        <td data-v="{{ r.pe }}">{{ r.pe|num(1) }}</td>
+        <td data-v="{{ r.pb }}">{{ r.pb|num(2) }}</td>
+        <td data-v="{{ r.roe }}" class="{{ r.roe|sign }}">{{ r.roe|pct }}</td>
+        <td data-v="{{ r.ret_12m }}" class="{{ r.ret_12m|sign }}">{{ r.ret_12m|pct }}</td>
+        <td data-v="{{ r.vol_3m }}">{{ r.vol_3m|pct }}</td>
+        <td class="note">{{ r.reasons or '' }}</td>
+        <td class="note warn">{{ r.warnings or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">Henüz veri yok. ABD için Massive/Tiingo fiyatları ve SEC bilançoları gerekir.</p>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

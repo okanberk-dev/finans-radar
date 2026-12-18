@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{% block title %}Finans Radarı{% endblock %} · Finans Radarı</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><span class="dot"></span>Finans Radarı</a>
+  <nav>
+    <a href="/" class="{{ 'on' if active == 'index' }}">Radar</a>
+    <a href="/bist" class="{{ 'on' if active == 'list' and market == 'bist' }}">BIST</a>
+    <a href="/abd" class="{{ 'on' if active == 'list' and market == 'abd' }}">ABD</a>
+    <a href="/varliklar" class="{{ 'on' if active == 'assets' }}">Varlıklar</a>
+    <a href="/konut" class="{{ 'on' if active == 'konut' }}">Konut</a>
+    <a href="/otomobil" class="{{ 'on' if active == 'otomobil' }}">Otomobil</a>
+    <a href="/veri" class="{{ 'on' if active == 'veri' }}">Veri</a>
+  </nav>
+  <form class="search" action="/ara" method="get">
+    <input name="q" placeholder="Sembol (THYAO, AAPL)" autocomplete="off" aria-label="Sembol ara">
+  </form>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>
+  <span>{{ DISCLAIMER }}</span>
+  <span class="muted">
+    {% if sync_meta.finished_at %}Son veri senkronu: {{ sync_meta.finished_at[:16].replace('T', ' ') }} UTC{% else %}Veri henüz senkronlanmadı{% endif %}
+  </span>
+</footer>
+</body>
+</html>

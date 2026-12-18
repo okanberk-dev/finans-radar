@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Otomobil{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Otomobil fiyatları</h1>
+    <p class="muted">TSB kasko değer listesi: her marka, model ve model yılı için aylık değer. Endeks, aynı model ve yılın aydan aya değişiminden zincirlenir; reel seri TÜFE ile düzeltilmiştir.</p>
+  </div>
+</section>
+
+{% if idx %}
+<section class="card">
+  <h2>Otomobil değer endeksi</h2>
+  <div class="chart" id="kasko" style="height:380px"></div>
+  <script>window.addEventListener('load', () => FR.lines('kasko', {{ idx|tojs }}, 'month', [['nominal','Nominal'],['real','Reel (ilk ay = 100)']]));</script>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>Değerini en iyi koruyan markalar <small class="muted">(1–5 yaş, 12 ay medyan)</small></h2>
+  {% if brands %}
+  <div class="table-wrap">
+  <table class="data sortable compact">
+    <thead><tr><th>Marka</th><th data-type="num">Reel 12 ay</th><th data-type="num">USD 12 ay</th><th data-type="num">Medyan değer</th><th data-type="num">Model sayısı</th></tr></thead>
+    <tbody>
+    {% for b in brands %}
+      <tr><td class="name">{{ b.brand }}</td>
+        <td data-v="{{ b.median_real_12m }}" class="{{ b.median_real_12m|sign }}">{{ b.median_real_12m|pct }}</td>
+        <td data-v="{{ b.median_usd_12m }}" class="{{ b.median_usd_12m|sign }}">{{ b.median_usd_12m|pct }}</td>
+        <td data-v="{{ b.median_value_try }}">{{ b.median_value_try|big }} TL</td>
+        <td data-v="{{ b.models }}">{{ b.models }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">Veri yok.</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Model bazında</h2>
+  <form class="toolbar" method="get">
+    <input name="q" value="{{ q }}" placeholder="Marka veya model (ör. TOYOTA COROLLA)">
+    <button>Ara</button>
+  </form>
+  <div class="table-wrap tall">
+  <table class="data sortable compact">
+    <thead><tr><th>Marka</th><th>Model</th><th data-type="num">Model yılı</th><th data-type="num">Yaş</th><th data-type="num">Değer (TL)</th><th data-type="num">12 ay nominal</th><th data-type="num">12 ay reel</th><th data-type="num">12 ay USD</th></tr></thead>
+    <tbody>
+    {% for m in models %}
+      <tr><td>{{ m.brand }}</td><td class="name">{{ m.model }}</td><td>{{ m.model_year }}</td><td>{{ m.age_years }}</td>
+        <td data-v="{{ m.value_try }}">{{ m.value_try|num(0) }}</td>
+        <td data-v="{{ m.chg_12m_nominal }}" class="{{ m.chg_12m_nominal|sign }}">{{ m.chg_12m_nominal|pct }}</td>
+        <td data-v="{{ m.chg_12m_real }}" class="{{ m.chg_12m_real|sign }}">{{ m.chg_12m_real|pct }}</td>
+        <td data-v="{{ m.chg_12m_usd }}" class="{{ m.chg_12m_usd|sign }}">{{ m.chg_12m_usd|pct }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">En fazla 400 satır gösterilir; aramayı daraltın.</p>
+</section>
+{% endblock %}
