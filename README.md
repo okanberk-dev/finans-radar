@@ -1,65 +1,83 @@
 # finans-radar
 
-BIST ve ABD borsaları, Türkiye makro verileri, Türkiye konut ve otomobil fiyatları için Databricks tabanlı kişisel veri ve analiz platformu.
+BIST ve ABD hisseleri, Türkiye makro verileri, konut ve otomobil fiyatları için Databricks
+üzerinde çalışan kişisel veri ve analiz platformu.
 
 > Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.
+
+## Ne yapıyor
+
+| Alan | Veri | Analiz (gold tabloları) |
+|---|---|---|
+| BIST | Borsa İstanbul günlük bülteni (2016'dan tüm hisseler), endeksler, KAP finansal raporları | `bist_features`, `bist_screen`: değer, kalite, reel büyüme, momentum, risk skorları |
+| ABD | Massive gün sonu fiyatları, SEC XBRL finansalları, S&P 500 + Nasdaq-100 evreni, FRED | `us_features`, `us_fundamentals`, `us_screen` |
+| Makro | TCMB kurları, TÜFE/ÜFE, politika faizi, TLREF, altın (Kıymetli Madenler Piyasası) | `asset_monthly`, `asset_returns`: nominal TL, reel TL ve USD getiri |
+| Konut | TCMB konut fiyat ve kira endeksleri (EVDS) | `evds_latest`, varlık karşılaştırmasında "Konut (KFE)" |
+| Otomobil | TSB kasko değer listesi (2020'den, model ve model yılı bazında) | `kasko_index`, `kasko_models`, `kasko_brand_retention` |
+| Özet | | `opportunities`: likit hisselerde en yüksek skorlu 30'ar hisse ve gerekçeleri |
 
 ## Mimari
 
 ```mermaid
 flowchart LR
   subgraph Kaynaklar
-    EVDS[TCMB EVDS 3]
-    KAP[KAP / borsapy]
-    SEC[SEC EDGAR / FRED]
-    TUIK[TÜİK]
-    TSB[TSB kasko listesi]
-    MAN[Manuel CSV/Excel]
+    BIST[Borsa İstanbul dosyaları]
+    TCMB[TCMB]
+    KAP[KAP]
+    TSB[TSB kasko]
+    US[SEC / Massive / FRED / Wikipedia]
+    EVDS[EVDS]
   end
   Kaynaklar --> GA[GitHub Actions<br/>finans-ingest]
-  GA --> RAW[(finans.bronze.raw<br/>UC Volume)]
-  MAN --> MV[(finans.bronze.manual)]
-  RAW --> P[Lakeflow pipeline<br/>bronze → silver → gold]
-  MV --> P
-  P --> GOLD[(finans.gold)]
-  GOLD --> D[AI/BI dashboard'lar]
-  GOLD --> G[Genie Agent]
-  GOLD --> R[Haftalık Fırsat Radarı]
+  GA -->|Files API| RAW[(finans.bronze.raw<br/>volume)]
+  RAW --> P[Lakeflow pipeline<br/>finans-radar-etl]
+  P --> B[(bronze)] --> S[(silver)] --> G[(gold)]
+  P --> O[(ops)]
+  G --> D[Dashboard / Genie]
 ```
 
-- **Databricks:** Free Edition, `https://dbc-4bc93b36-5be8.cloud.databricks.com`
-- **Unity Catalog:** `finans` kataloğu; `bronze`, `silver`, `gold`, `ops` şemaları; `bronze.raw` ve `bronze.manual` volume'ları
-- **Veri çekme:** Free Edition'ın dış internet erişimi kısıtlı olduğu için GitHub Actions'ta çalışır (bkz. `docs/DECISIONS.md`)
+- Free Edition serverless dış internete kapalı olduğu için veri GitHub Actions'ta çekilir (`docs/DECISIONS.md`, ADR-002).
+- Zamanlama (`.github/workflows/ingest.yml`): hafta içi 18:45 TSİ Türkiye verisi, 08:30 TSİ ABD gün sonu, pazar haftalık, ayın 4'ü aylık. Her çalıştırmadan sonra pipeline güncellenir.
+- `main` dalına push edilen bundle değişiklikleri `deploy.yml` ile Databricks'e kurulur.
 
 ## Kurulum
 
+### GitHub secret'ları (Settings → Secrets and variables → Actions)
+
+| Secret | Gerekli mi | Ne için |
+|---|---|---|
+| `DATABRICKS_TOKEN` | **Evet** | Databricks → Settings → Developer → Access tokens. Ömrü açıkça seç. |
+| `EVDS_API_KEY` | Önerilir | evds3.tcmb.gov.tr → üye ol → Benim Sayfam → API anahtarı (konut ve kira endeksleri) |
+| `MASSIVE_API_KEY` | Önerilir | massive.com ücretsiz plan (ABD fiyatları) |
+| `SEC_USER_AGENT` | Önerilir | "Ad Soyad eposta@ornek.com" (SEC finansalları) |
+| `EODHD_API_KEY` | İsteğe bağlı | Ücretli lisanslı BIST fiyatları |
+
+Eksik anahtarlı veri setleri atlanır, sistem geri kalanıyla çalışır.
+
+### İlk kurulum ve geçmiş verinin yüklenmesi
+
+1. Actions → **Databricks deploy** → Run workflow (pipeline ve job kurulur).
+2. Actions → **Veri çekme** → Run workflow, `targets` ve `backfill` ile geçmişi doldur:
+   - `tsb` (1 Ocak 2027'den önce!)
+   - `bist.equity_daily bist.gold_daily tcmb.fx_daily`
+   - `kap.financial_reports` (günde en fazla 120 rapor; birkaç gün sürer)
+   - `fred massive evds sec wikipedia`
+3. Sonra zamanlanmış çalıştırmalar kendiliğinden devam eder.
+
+### Yerel geliştirme
+
 ```bash
-git clone https://github.com/okanberk-dev/finans-radar.git
-cd finans-radar
-cp .env.example .env            # anahtarları doldur; .env commit edilmez
-uv sync --all-extras
-databricks auth login --host https://dbc-4bc93b36-5be8.cloud.databricks.com
-databricks bundle validate -t dev
+cp .env.example .env
+pip install -e ".[dev]"          # veya: uv sync --all-extras
+pytest -q                        # ağsız testler (PySpark için Java 17+)
+finans-ingest list               # kaynaklar ve veri setleri
+finans-ingest run bist.equity_daily --start 2026-12-01   # data/raw altına yazar
+LOCAL_RAW_DIR=data/raw python scripts/local_pipeline_check.py   # pipeline mantığını yerelde çalıştır
 ```
-
-Gerekli ücretsiz anahtarlar:
-
-- **EVDS:** evds3.tcmb.gov.tr üzerinde üye ol, "Benim Sayfam" altından API anahtarını al.
-- **FRED:** fred.stlouisfed.org üzerinde hesap aç, API anahtarı oluştur.
-- **SEC:** anahtar gerekmez; `SEC_USER_AGENT` olarak "Ad Soyad eposta" yaz.
-
-## Claude Code ile geliştirme
-
-Repo kökünde Claude Code'u açıp şunu yaz:
-
-```
-docs/CLAUDE_CODE_PROMPT.md dosyasını baştan sona oku ve "İlk adım" bölümündeki gibi başla.
-```
-
-Proje kuralları `CLAUDE.md` içinde; Claude Code bunu otomatik okur.
 
 ## Dokümanlar
 
-- `docs/CLAUDE_CODE_PROMPT.md`: fazlar ve kabul kriterleri
-- `docs/DATA_SOURCES.md`: veri kaynakları ve kullanım koşulu notları
+- `docs/DATA_SOURCES.md`: kaynaklar, anahtarlar, kullanılmayan kaynaklar ve nedenleri
 - `docs/DECISIONS.md`: mimari kararlar
+- `docs/PROGRESS.md`: durum
+- `docs/CLAUDE_CODE_PROMPT.md`: ilk görev tanımı

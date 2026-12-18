@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Protocol
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from finans_radar.core.settings import Settings
 
@@ -75,7 +77,34 @@ def get_sink(settings: Settings) -> Sink:
     return LocalSink(settings.local_raw_dir)
 
 
+_ARROW_TYPES = {
+    "string": pa.string(),
+    "double": pa.float64(),
+    "long": pa.int64(),
+    "date": pa.date32(),
+    "timestamp": pa.timestamp("us", tz="UTC"),
+}
+
+
+def arrow_schema(df: pd.DataFrame) -> pa.Schema:
+    """conform() ile belirlenen mantıksal tipleri Arrow şemasına çevirir; kalanları çıkarır."""
+    inferred = pa.Schema.from_pandas(df, preserve_index=False)
+    logical = df.attrs.get("logical_types", {})
+    fields = []
+    for field in inferred:
+        if field.name in logical:
+            fields.append(pa.field(field.name, _ARROW_TYPES[logical[field.name]]))
+        elif pa.types.is_null(field.type):
+            fields.append(pa.field(field.name, pa.string()))
+        elif pa.types.is_timestamp(field.type):
+            fields.append(pa.field(field.name, pa.timestamp("us", tz="UTC")))
+        else:
+            fields.append(field)
+    return pa.schema(fields)
+
+
 def df_to_parquet_bytes(df: pd.DataFrame) -> bytes:
+    table = pa.Table.from_pandas(df, schema=arrow_schema(df), preserve_index=False)
     buffer = io.BytesIO()
-    df.to_parquet(buffer, index=False, engine="pyarrow", compression="zstd")
+    pq.write_table(table, buffer, compression="zstd")
     return buffer.getvalue()

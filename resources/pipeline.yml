@@ -1,0 +1,17 @@
+# Lakeflow Spark Declarative Pipeline: bronze -> silver -> gold (+ ops)
+# Free Edition: her türden 1 aktif pipeline; tek pipeline tüm katmanları üretir.
+resources:
+  pipelines:
+    finans_etl:
+      name: finans-radar-etl
+      catalog: ${var.catalog}
+      schema: silver
+      serverless: true
+      # Kök klasör sys.path'e eklenir: finans_logic.py ve pipeline_env.py buradan içe aktarılır
+      root_path: ../pipelines/finans_etl
+      libraries:
+        - glob:
+            include: ../pipelines/finans_etl/transformations/**
+      configuration:
+        finans.catalog: ${var.catalog}
+        finans.raw_root: ${var.raw_volume_path}

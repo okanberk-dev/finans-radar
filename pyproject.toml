@@ -23,6 +23,8 @@ dev = [
     "pytest",
     "respx",
     "ruff",
+    # Pipeline dönüşüm mantığının yerel testleri (Java 17+ gerekir)
+    "pyspark>=4.0",
 ]
 
 [project.scripts]

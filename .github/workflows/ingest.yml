@@ -1,0 +1,97 @@
+name: Veri çekme
+
+on:
+  schedule:
+    # Saatler UTC. TSİ = UTC+3
+    - cron: "45 15 * * 1-5"   # 18:45 TSİ: BIST, TCMB, KAP, TSB, FRED, EVDS günlük
+    - cron: "30 5 * * 2-6"    # 08:30 TSİ: ABD gün sonu (Massive ücretsiz plan gece yarısı ET'den sonra açar)
+    - cron: "0 5 * * 0"       # Pazar 08:00 TSİ: haftalık (SEC, ABD evreni, KAP şirketleri, enflasyon)
+    - cron: "0 6 4 * *"       # Ayın 4'ü 09:00 TSİ: aylık
+  workflow_dispatch:
+    inputs:
+      group:
+        description: "Zamanlama grubu (targets boşsa)"
+        type: choice
+        options: [daily, weekly, monthly]
+        default: daily
+      targets:
+        description: "Belirli veri setleri, boşlukla ayrılmış (ör. 'bist.equity_daily tsb'). Doluysa grup yerine bu çalışır."
+        required: false
+        default: ""
+      start:
+        description: "Başlangıç tarihi YYYY-MM-DD (yalnızca targets ile)"
+        required: false
+        default: ""
+      backfill:
+        description: "Önerilen en eski tarihten başla (yalnızca targets ile)"
+        type: boolean
+        default: false
+      refresh:
+        description: "Bittikten sonra Databricks pipeline'ını güncelle"
+        type: boolean
+        default: true
+
+concurrency:
+  group: ingest-${{ github.event.schedule || inputs.targets || inputs.group }}
+  cancel-in-progress: false
+
+env:
+  INGEST_SINK: volume
+  RAW_VOLUME_PATH: /Volumes/finans/bronze/raw
+  DATABRICKS_HOST: https://dbc-4bc93b36-5be8.cloud.databricks.com
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+  EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
+  MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+  EODHD_API_KEY: ${{ secrets.EODHD_API_KEY }}
+  SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Token kontrolü
+        run: |
+          if [ -z "$DATABRICKS_TOKEN" ]; then
+            echo "::error::DATABRICKS_TOKEN secret'ı tanımlı değil."
+            exit 1
+          fi
+      - name: Komutu belirle
+        id: cmd
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          TARGETS: ${{ inputs.targets }}
+          START: ${{ inputs.start }}
+          BACKFILL: ${{ inputs.backfill }}
+          GROUP: ${{ inputs.group }}
+        run: |
+          case "$SCHEDULE" in
+            "45 15 * * 1-5") CMD="schedule daily --sources bist tcmb kap tsb fred evds eodhd" ;;
+            "30 5 * * 2-6")  CMD="schedule daily --sources massive" ;;
+            "0 5 * * 0")     CMD="schedule weekly" ;;
+            "0 6 4 * *")     CMD="schedule monthly" ;;
+            *)
+              if [ -n "$TARGETS" ]; then
+                CMD="run $TARGETS"
+                [ -n "$START" ] && CMD="$CMD --start $START"
+                [ "$BACKFILL" = "true" ] && CMD="$CMD --backfill"
+              else
+                CMD="schedule ${GROUP:-daily}"
+              fi ;;
+          esac
+          echo "cmd=$CMD" >> "$GITHUB_OUTPUT"
+          echo "Komut: finans-ingest $CMD"
+      - name: Veri çek
+        run: finans-ingest -v ${{ steps.cmd.outputs.cmd }}
+      - uses: databricks/setup-cli@main
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.refresh) }}
+      - name: Pipeline'ı güncelle
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.refresh) }}
+        run: databricks bundle run finans_refresh -t prod --no-wait

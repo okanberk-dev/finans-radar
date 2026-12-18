@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterator
+from datetime import date
 
 import pandas as pd
 
@@ -58,16 +59,24 @@ class FRED(Connector):
     name = "fred"
     description = "FRED makro ve piyasa serileri (anahtarsız CSV)"
     datasets = {
-        "series": Dataset("series", f"{len(SERIES)} FRED serisinin tam geçmişi", "daily"),
+        "series": Dataset(
+            "series",
+            f"{len(SERIES)} FRED serisi (günlük artımlı, revizyonlar için 120 gün geriye)",
+            "daily",
+            lookback_days=120,
+            backfill_start=date(1950, 1, 1),
+        ),
     }
 
     def fetch(self, dataset: str, ctx: FetchContext) -> Iterator[Batch]:
         for series_id in SERIES:
-            key = f"series={series_id}"
+            key = f"series={series_id}/window={ctx.start.isoformat()}_{ctx.end.isoformat()}"
             try:
                 resp = self.http.get(
                     "https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": series_id}
                 )
-                yield Batch(parse_fredgraph_csv(resp.content, series_id), key)
+                df = parse_fredgraph_csv(resp.content, series_id)
+                df = df[(df["date"] >= ctx.start) & (df["date"] <= ctx.end)]
+                yield Batch(df.reset_index(drop=True), key)
             except Exception as exc:
                 yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")

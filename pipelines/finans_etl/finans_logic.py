@@ -1,0 +1,990 @@
+"""finans-radar dönüşüm mantığı.
+
+Pipeline dekoratörlerinden bağımsızdır: her fonksiyon bir `read(tablo_adı)` çağrısı alır ve
+DataFrame döndürür. Böylece aynı kod Lakeflow pipeline'ında ve yerel PySpark testlerinde çalışır.
+Tablo adları katalog olmadan verilir: "bronze.bist_equity_daily", "silver.fx_daily" gibi.
+
+Kural: tüm TL analizleri üç bazda (nominal TL, TÜFE ile reel TL, USD).
+Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from pyspark.sql import Column, DataFrame, Window
+from pyspark.sql import functions as F
+
+Reader = Callable[[str], DataFrame]
+
+HORIZONS = (1, 3, 6, 12, 36, 60)
+TRADING_DAYS = {"1m": 21, "3m": 63, "6m": 126, "12m": 252}
+
+
+# ---------------------------------------------------------------- yardımcılar
+def latest(df: DataFrame, keys: list[str], order: str = "_ingested_at") -> DataFrame:
+    """Aynı doğal anahtara sahip satırlardan en son alınanı tutar."""
+    w = Window.partitionBy(*keys).orderBy(F.col(order).desc())
+    return df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
+
+
+def to_date_safe(col: str | Column, fmt: str) -> Column:
+    """ANSI modunda geçersiz/boş metin hata vermesin: try_to_date."""
+    c = F.col(col) if isinstance(col, str) else col
+    return F.call_function("try_to_date", c, F.lit(fmt))
+
+
+def div(a: str | Column, b: str | Column) -> Column:
+    """Sıfıra bölmede hata yerine null (ANSI modu)."""
+    return F.try_divide(
+        F.col(a) if isinstance(a, str) else a, F.col(b) if isinstance(b, str) else b
+    )
+
+
+def drop_meta(df: DataFrame) -> DataFrame:
+    return df.drop(*[c for c in df.columns if c.startswith("_")])
+
+
+def norm_label(col: str | Column) -> Column:
+    """Etiket karşılaştırması: boşlukları sadeleştir, şapkaları kaldır, büyük harf."""
+    c = F.col(col) if isinstance(col, str) else col
+    c = F.regexp_replace(F.trim(c), r"\s+", " ")
+    return F.upper(F.translate(c, "âÂîÎûÛ", "aAiIuU"))
+
+
+def month_end_values(df: DataFrame, date_col: str, value_col: str, keys: list[str]) -> DataFrame:
+    """Her ay için son gözlem (ay başı tarihiyle)."""
+    return (
+        df.where(F.col(value_col).isNotNull())
+        .withColumn("month", F.trunc(date_col, "month"))
+        .groupBy(*keys, "month")
+        .agg(F.max_by(value_col, date_col).alias("value"))
+    )
+
+
+def recent_only(df: DataFrame, date_col: str, days: int = 10) -> DataFrame:
+    """Son tarihe en fazla `days` gün uzak satırlar (işlem görmeyen/delist hisseleri eler).
+
+    Pipeline fonksiyonlarında action (first/collect) kullanılmaz; bu yüzden pencere ile.
+    """
+    w = Window.partitionBy(F.lit(1))
+    return (
+        df.withColumn("_maxd", F.max(date_col).over(w))
+        .where(F.col(date_col) >= F.date_sub("_maxd", days))
+        .drop("_maxd")
+    )
+
+
+MISSING_SCORE = 0.4  # verisi olmayan metrik: nötrün biraz altı (eksik veri ödüllendirilmesin)
+
+
+def pct_rank(col: str, partition: list[str] | None = None) -> Column:
+    """Boş olmayan değerler arasında 0-1 yüzdelik; tek değer varsa 0.5; boşsa null."""
+    flag = F.col(col).isNull()
+    part = Window.partitionBy(*(partition or []), flag)
+    w = part.orderBy(F.col(col))
+    n = F.count(F.lit(1)).over(part)
+    return F.when(~flag, F.when(n == 1, F.lit(0.5)).otherwise(F.percent_rank().over(w)))
+
+
+# ---------------------------------------------------------------- BIST
+def bist_equity_daily(read: Reader) -> DataFrame:
+    """Günlük hisse fiyatları + kurumsal işlem düzeltmeli kapanış.
+
+    Bültendeki 'önceki kapanış' kurumsal işlem (temettü, bedelsiz, bölünme) gününde
+    düzeltilmiş baz fiyattır. Oran = önceki_kapanış(t) / kapanış(t-1); bu oranların
+    sonraki günlere doğru çarpımı geçmiş fiyatları düzeltir.
+    """
+    df = read("bronze.bist_equity_daily").where(F.col("instrument_group") == "EQT")
+    df = drop_meta(latest(df, ["trade_date", "code"])).where(F.col("close") > 0)
+    w = Window.partitionBy("symbol").orderBy("trade_date")
+    prev = F.lag("close").over(w)
+    ratio = F.when((prev > 0) & (F.col("prev_close") > 0), F.col("prev_close") / prev)
+    ratio = F.when(F.abs(ratio - 1) < 0.0005, F.lit(1.0)).otherwise(F.coalesce(ratio, F.lit(1.0)))
+    after = w.rowsBetween(1, Window.unboundedFollowing)
+    return (
+        df.withColumn("adj_ratio", ratio)
+        .withColumn(
+            "adj_factor", F.coalesce(F.exp(F.sum(F.log("adj_ratio")).over(after)), F.lit(1.0))
+        )
+        .withColumn("adj_close", F.col("close") * F.col("adj_factor"))
+        .withColumn("corporate_action_day", F.col("adj_ratio") != 1.0)
+        .select(
+            "trade_date",
+            "symbol",
+            "name",
+            "market",
+            "market_group",
+            "open",
+            "high",
+            "low",
+            "close",
+            "prev_close",
+            "vwap",
+            "traded_value",
+            "traded_volume",
+            "num_trades",
+            "in_bist100",
+            "in_bist30",
+            "in_participation_all",
+            "adj_ratio",
+            "adj_factor",
+            "adj_close",
+            "corporate_action_day",
+        )
+    )
+
+
+def bist100_ew_index(equity: DataFrame) -> DataFrame:
+    """BIST 100 üyelerinin eşit ağırlıklı günlük getirisinden zincirlenmiş endeks (vekil)."""
+    w = Window.partitionBy("symbol").orderBy("trade_date")
+    rets = equity.withColumn("ret", div("adj_close", F.lag("adj_close").over(w)) - 1)
+    rets = rets.withColumn("ret", F.greatest(F.lit(-0.5), F.least(F.lit(0.5), F.col("ret"))))
+    daily = (
+        rets.where((F.col("in_bist100") == 1) & F.col("ret").isNotNull())
+        .groupBy("trade_date")
+        .agg(F.avg("ret").alias("ret"), F.count("*").alias("members"))
+    )
+    cum = Window.orderBy("trade_date").rowsBetween(Window.unboundedPreceding, 0)
+    return daily.withColumn("index_value", 100 * F.exp(F.sum(F.log1p("ret")).over(cum)))
+
+
+def bist_indices_daily(read: Reader) -> DataFrame:
+    df = drop_meta(latest(read("bronze.bist_indices_daily"), ["index_code", "date"]))
+    return df.where(F.col("close").isNotNull())
+
+
+def bist_index_members(read: Reader) -> DataFrame:
+    return drop_meta(latest(read("bronze.bist_index_members"), ["date", "index_code", "symbol"]))
+
+
+def gold_prices_daily(read: Reader) -> DataFrame:
+    df = drop_meta(latest(read("bronze.bist_gold_daily"), ["date", "metal", "stat", "unit"]))
+    df = df.where((F.col("metal") == "ALTIN") & F.col("stat").startswith("Kapanış"))
+    val = F.coalesce("value_all", "value_standard")
+    out = df.groupBy("date").agg(
+        F.max(F.when(F.col("unit") == "TRY/KG", val)).alias("try_per_kg"),
+        F.max(F.when(F.col("unit") == "USD/ONS", val)).alias("usd_per_oz"),
+    )
+    return out.withColumn("try_per_gram", F.col("try_per_kg") / 1000).where("try_per_kg > 0")
+
+
+def tlref_index(read: Reader) -> DataFrame:
+    return drop_meta(latest(read("bronze.bist_tlref_index"), ["date", "index_code"]))
+
+
+# ---------------------------------------------------------------- TCMB / makro
+def fx_daily(read: Reader) -> DataFrame:
+    df = drop_meta(latest(read("bronze.tcmb_fx_daily"), ["date", "currency"]))
+    mid = div((F.col("forex_buying") + F.col("forex_selling")) / 2, "unit")
+    return df.withColumn("mid", mid).where(F.col("mid") > 0)
+
+
+def cpi_monthly(read: Reader) -> DataFrame:
+    """Aylık % değişimlerden zincirlenmiş endeks (ilk ay = 100). Baz yılı değişse de tutarlı."""
+    df = drop_meta(latest(read("bronze.tcmb_inflation_monthly"), ["date", "index_type"]))
+    w = Window.partitionBy("index_type").orderBy("date").rowsBetween(Window.unboundedPreceding, 0)
+    return df.where(F.col("mom_pct").isNotNull()).withColumn(
+        "index_level", 100 * F.exp(F.sum(F.log1p(F.col("mom_pct") / 100)).over(w))
+    )
+
+
+def policy_rates(read: Reader) -> DataFrame:
+    return drop_meta(latest(read("bronze.tcmb_policy_rates"), ["date", "rate_type"]))
+
+
+def fred_series(read: Reader) -> DataFrame:
+    return drop_meta(latest(read("bronze.fred_series"), ["series_id", "date"]))
+
+
+def evds_series(read: Reader) -> DataFrame:
+    df = drop_meta(
+        latest(read("bronze.evds_datagroups"), ["datagroup_code", "series_key", "period"])
+    )
+    p = F.col("period")
+    quarter = F.regexp_extract(p, r"^(\d{4})-Q(\d)$", 2)
+    parsed = F.coalesce(
+        to_date_safe(p, "dd-MM-yyyy"),
+        to_date_safe(p, "yyyy-MM"),
+        F.when(
+            quarter != "",
+            F.make_date(
+                F.regexp_extract(p, r"^(\d{4})", 1).try_cast("int"),
+                quarter.try_cast("int") * 3 - 2,
+                F.lit(1),
+            ),
+        ),
+        to_date_safe(p, "yyyy"),
+    )
+    return df.withColumn("date", parsed).where(F.col("date").isNotNull())
+
+
+# ---------------------------------------------------------------- KAP finansalları
+# (etiket, kalem kodu, tablo türü) — TFRS taksonomisi Türkçe etiketleri
+KAP_ITEMS: list[tuple[str, str, str]] = [
+    ("Toplam Varlıklar", "total_assets", "BS"),
+    ("Dönen Varlıklar", "current_assets", "BS"),
+    ("Kısa Vadeli Yükümlülükler", "current_liabilities", "BS"),
+    ("Nakit ve Nakit Benzerleri", "cash", "BS"),
+    ("Stoklar", "inventories", "BS"),
+    ("Kısa Vadeli Borçlanmalar", "st_debt", "BS"),
+    ("Uzun Vadeli Borçlanmaların Kısa Vadeli Kısımları", "lt_debt_current", "BS"),
+    ("Uzun Vadeli Borçlanmalar", "lt_debt", "BS"),
+    ("Ödenmiş Sermaye", "paid_in_capital", "BS"),
+    ("Ana Ortaklığa Ait Özkaynaklar", "equity_parent", "BS"),
+    ("Toplam Özkaynaklar", "equity_total", "BS"),
+    ("Hasılat", "revenue", "IS"),
+    ("Satışların Maliyeti", "cogs", "IS"),
+    ("Brüt Kar (Zarar)", "gross_profit", "IS"),
+    ("Esas Faaliyet Karı (Zararı)", "operating_profit", "IS"),
+    ("Vergi Öncesi Sürdürülen Faaliyetler Karı (Zararı)", "pretax_income", "IS"),
+    ("Dönem Karı (Zararı)", "net_income", "IS"),
+    ("Ana Ortaklık Payları", "net_income_parent", "IS"),
+    ("Net Parasal Pozisyon Kazançları (Kayıpları)", "monetary_gain", "IS"),
+    ("İşletme Faaliyetlerinden Nakit Akışları", "cfo", "CF"),
+    ("Amortisman ve İtfa Gideri ile İlgili Düzeltmeler", "d_and_a", "CF"),
+    (
+        "Maddi ve Maddi Olmayan Duran Varlıkların Alımından Kaynaklanan Nakit Çıkışları",
+        "capex",
+        "CF",
+    ),
+    ("Ödenen Temettüler", "dividends_paid", "CF"),
+]
+
+STATEMENT_BY_ROLE_DIGIT = {"2": "BS", "3": "IS", "4": "IS", "5": "CF"}
+
+
+def kap_financial_items(read: Reader) -> DataFrame:
+    """Rapor satırlarını standart kalemlere eşler; kolonları dönem türüne göre sınıflar.
+
+    col_kind: balance_current, balance_prior, ytd_current, ytd_prior, q_current, q_prior.
+    Bankalar farklı tablo düzeni kullanır ve şimdilik dışarıda bırakılır.
+    """
+    raw = read("bronze.kap_financial_reports")
+    spark = raw.sparkSession
+    items = spark.createDataFrame(KAP_ITEMS, "label_text string, item string, statement string")
+    items = items.withColumn("label_key", norm_label("label_text"))
+
+    df = raw.where(~F.col("role").startswith("banks") & F.col("col_header").isNotNull())
+    df = df.withColumn(
+        "statement",
+        F.element_at(
+            F.create_map(
+                *[x for k, v in STATEMENT_BY_ROLE_DIGIT.items() for x in (F.lit(k), F.lit(v))]
+            ),
+            F.regexp_extract("role", r"_role_(\d)", 1),
+        ),
+    )
+    df = df.withColumn("label_key", norm_label("label"))
+    df = df.join(F.broadcast(items.drop("label_text")), ["label_key", "statement"])
+
+    h = F.col("col_header")
+    start = to_date_safe(F.regexp_extract(h, r"(\d{2}\.\d{2}\.\d{4})\s*-", 1), "dd.MM.yyyy")
+    end = to_date_safe(F.regexp_extract(h, r"(\d{2}\.\d{2}\.\d{4})\s*$", 1), "dd.MM.yyyy")
+    current = h.startswith("Cari")
+    three_m = h.contains("3 Aylık")
+    kind = (
+        F.when(start.isNull() & current, "balance_current")
+        .when(start.isNull(), "balance_prior")
+        .when(three_m & current, "q_current")
+        .when(three_m, "q_prior")
+        .when(current, "ytd_current")
+        .otherwise("ytd_prior")
+    )
+    df = (
+        df.withColumn("period_start", start)
+        .withColumn("period_end", end)
+        .withColumn("col_kind", kind)
+        .withColumn(
+            "value_try",
+            F.when(
+                F.col("currency").isin("TL", "TRY"),
+                F.col("value") * F.coalesce("scale", F.lit(1.0)),
+            ),
+        )
+        .withColumn("symbol", F.explode(F.split("stock_codes", r",\s*")))
+    )
+    # Aynı etiket bir tabloda birden çok kez geçebilir (ör. 'Ana Ortaklık Payları'): ilki
+    w = Window.partitionBy("disclosure_index", "symbol", "item", "col_kind").orderBy(
+        "row_no", "col_no"
+    )
+    df = df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
+    return df.select(
+        "symbol",
+        "disclosure_index",
+        "company",
+        "publish_ts",
+        "year",
+        "period",
+        "period_type",
+        "consolidation",
+        "statement",
+        "item",
+        "col_kind",
+        "period_start",
+        "period_end",
+        "value_try",
+        "value",
+        "currency",
+        "scale",
+    )
+
+
+def kap_fundamentals(items: DataFrame) -> DataFrame:
+    """Rapor başına geniş tablo: bilanço kalemleri + gelir/nakit kalemleri (YTD, önceki YTD, çeyrek).
+
+    TMS 29 nedeniyle önceki dönem kolonları aynı raporda cari satın alma gücüne göre yeniden
+    düzenlenmiştir; bu yüzden büyüme oranları (cari YTD / önceki YTD) reel büyümedir.
+    Yıllıklandırma: YTD × 12 / ay sayısı (aynı satın alma gücünde kalmak için TTM yerine).
+    """
+    flows = (
+        "revenue",
+        "cogs",
+        "gross_profit",
+        "operating_profit",
+        "pretax_income",
+        "net_income",
+        "net_income_parent",
+        "monetary_gain",
+        "cfo",
+        "d_and_a",
+        "capex",
+        "dividends_paid",
+    )
+    stocks = (
+        "total_assets",
+        "current_assets",
+        "current_liabilities",
+        "cash",
+        "inventories",
+        "st_debt",
+        "lt_debt_current",
+        "lt_debt",
+        "paid_in_capital",
+        "equity_parent",
+        "equity_total",
+    )
+    keys = [
+        "symbol",
+        "disclosure_index",
+        "company",
+        "publish_ts",
+        "year",
+        "period",
+        "period_type",
+        "consolidation",
+    ]
+    aggs = [
+        F.max(
+            F.when(
+                (F.col("item") == s) & (F.col("col_kind") == "balance_current"), F.col("value_try")
+            )
+        ).alias(s)
+        for s in stocks
+    ]
+    for f in flows:
+        for kind, suffix in (
+            ("ytd_current", "ytd"),
+            ("ytd_prior", "ytd_prior"),
+            ("q_current", "q"),
+        ):
+            aggs.append(
+                F.max(
+                    F.when((F.col("item") == f) & (F.col("col_kind") == kind), F.col("value_try"))
+                ).alias(f"{f}_{suffix}")
+            )
+    aggs += [
+        F.max(
+            F.when(F.col("col_kind").isin("balance_current", "ytd_current"), F.col("period_end"))
+        ).alias("report_end"),
+        F.min(F.when(F.col("col_kind") == "ytd_current", F.col("period_start"))).alias("ytd_start"),
+    ]
+    wide = items.groupBy(*keys).agg(*aggs).where(F.col("report_end").isNotNull())
+    months = F.round(F.months_between(F.date_add("report_end", 1), "ytd_start"))
+    wide = wide.withColumn("ytd_months", F.when(months.between(1, 12), months))
+    for f in flows:
+        wide = wide.withColumn(f"{f}_ann", F.col(f"{f}_ytd") * 12 / F.col("ytd_months"))
+    # Aynı dönem için birden fazla rapor (düzeltme, konsolide/solo): konsolide ve en yeni
+    pref = F.when(F.col("consolidation") == "Konsolide", 0).otherwise(1)
+    w = Window.partitionBy("symbol", "report_end").orderBy(pref, F.col("publish_ts").desc())
+    return wide.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
+
+
+# ---------------------------------------------------------------- fiyat özellikleri
+def price_features(
+    prices: DataFrame, key: str, date_col: str, price_col: str, value_col: str | None = None
+) -> DataFrame:
+    """Her sembolün son günü için getiri, momentum, oynaklık, düşüş ve likidite özellikleri."""
+    w = Window.partitionBy(key).orderBy(date_col)
+    df = prices.where(F.col(price_col) > 0).withColumn("_n", F.row_number().over(w))
+    df = df.withColumn("_lr", F.log(F.col(price_col) / F.lag(price_col).over(w)))
+    for name, n in TRADING_DAYS.items():
+        df = df.withColumn(f"ret_{name}", div(price_col, F.lag(price_col, n).over(w)) - 1)
+    df = df.withColumn(
+        "mom_12_1", div(F.lag(price_col, 21).over(w), F.lag(price_col, 252).over(w)) - 1
+    )
+    df = df.withColumn("vol_3m", F.stddev("_lr").over(w.rowsBetween(-62, 0)) * F.sqrt(F.lit(252.0)))
+    df = df.withColumn(
+        "vol_1y", F.stddev("_lr").over(w.rowsBetween(-251, 0)) * F.sqrt(F.lit(252.0))
+    )
+    df = df.withColumn("ma200", F.avg(price_col).over(w.rowsBetween(-199, 0)))
+    df = df.withColumn("dist_ma200", div(price_col, "ma200") - 1)
+    df = df.withColumn("_peak", F.max(price_col).over(w.rowsBetween(-251, 0)))
+    df = df.withColumn("_dd", div(price_col, "_peak") - 1)
+    df = df.withColumn("max_dd_1y", F.min("_dd").over(w.rowsBetween(-251, 0)))
+    df = df.withColumn("high_52w_gap", div(price_col, "_peak") - 1)
+    if value_col:
+        df = df.withColumn("avg_value_3m", F.avg(value_col).over(w.rowsBetween(-62, 0)))
+    df = df.withColumn("history_days", F.col("_n"))
+    last = Window.partitionBy(key).orderBy(F.col(date_col).desc())
+    df = df.withColumn("_last", F.row_number().over(last)).where("_last = 1")
+    return df.drop("_n", "_lr", "_peak", "_dd", "_last")
+
+
+# ---------------------------------------------------------------- BIST tarama
+def bist_screen(
+    features: DataFrame, fundamentals: DataFrame, min_value_try: float = 10e6
+) -> DataFrame:
+    """Değer, kalite, büyüme, momentum ve risk skorlarıyla BIST taraması."""
+    feats = recent_only(features, "trade_date")
+    w = Window.partitionBy("symbol").orderBy(F.col("report_end").desc(), F.col("publish_ts").desc())
+    fund = fundamentals.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
+    fund = fund.select(
+        "symbol",
+        "report_end",
+        "publish_ts",
+        "paid_in_capital",
+        "equity_parent",
+        "total_assets",
+        "cash",
+        "st_debt",
+        "lt_debt_current",
+        "lt_debt",
+        "revenue_ann",
+        "operating_profit_ann",
+        "net_income_parent_ann",
+        "cfo_ann",
+        "capex_ann",
+        "revenue_ytd",
+        "revenue_ytd_prior",
+        "net_income_parent_ytd",
+        "net_income_parent_ytd_prior",
+        "operating_profit_ytd",
+    )
+    df = feats.join(fund, "symbol", "left")
+    net_debt = (
+        F.coalesce("st_debt", F.lit(0))
+        + F.coalesce("lt_debt_current", F.lit(0))
+        + F.coalesce("lt_debt", F.lit(0))
+        - F.coalesce("cash", F.lit(0))
+    )
+    df = (
+        df.withColumn("market_cap", F.col("close") * F.col("paid_in_capital"))
+        .withColumn("net_debt", net_debt)
+        .withColumn(
+            "pe",
+            F.when(
+                F.col("net_income_parent_ann") > 0,
+                F.col("market_cap") / F.col("net_income_parent_ann"),
+            ),
+        )
+        .withColumn(
+            "pb", F.when(F.col("equity_parent") > 0, F.col("market_cap") / F.col("equity_parent"))
+        )
+        .withColumn(
+            "ps", F.when(F.col("revenue_ann") > 0, F.col("market_cap") / F.col("revenue_ann"))
+        )
+        .withColumn(
+            "ev_ebit",
+            F.when(
+                F.col("operating_profit_ann") > 0,
+                (F.col("market_cap") + F.col("net_debt")) / F.col("operating_profit_ann"),
+            ),
+        )
+        .withColumn("earnings_yield", div("net_income_parent_ann", "market_cap"))
+        .withColumn("book_to_price", div("equity_parent", "market_cap"))
+        .withColumn(
+            "fcf_yield", div(F.col("cfo_ann") + F.coalesce("capex_ann", F.lit(0)), "market_cap")
+        )
+        .withColumn(
+            "roe",
+            F.when(
+                F.col("equity_parent") > 0, F.col("net_income_parent_ann") / F.col("equity_parent")
+            ),
+        )
+        .withColumn(
+            "op_margin",
+            F.when(F.col("revenue_ytd") > 0, F.col("operating_profit_ytd") / F.col("revenue_ytd")),
+        )
+        .withColumn(
+            "debt_to_equity",
+            F.when(F.col("equity_parent") > 0, F.col("net_debt") / F.col("equity_parent")),
+        )
+        .withColumn(
+            "revenue_growth_real",
+            F.when(
+                F.col("revenue_ytd_prior") > 0,
+                F.col("revenue_ytd") / F.col("revenue_ytd_prior") - 1,
+            ),
+        )
+        .withColumn("liquid", F.coalesce(F.col("avg_value_3m") >= min_value_try, F.lit(False)))
+    )
+    p = ["liquid"]
+    df = (
+        df.withColumn(
+            "value_score",
+            F.coalesce(
+                (
+                    F.coalesce(pct_rank("earnings_yield", p), F.lit(MISSING_SCORE))
+                    + F.coalesce(pct_rank("book_to_price", p), F.lit(MISSING_SCORE))
+                    + F.coalesce(pct_rank("fcf_yield", p), F.lit(MISSING_SCORE))
+                )
+                / 3,
+                F.lit(MISSING_SCORE),
+            ),
+        )
+        .withColumn(
+            "quality_score",
+            (
+                F.coalesce(pct_rank("roe", p), F.lit(MISSING_SCORE))
+                + F.coalesce(pct_rank("op_margin", p), F.lit(MISSING_SCORE))
+                + (1 - F.coalesce(pct_rank("debt_to_equity", p), F.lit(MISSING_SCORE)))
+            )
+            / 3,
+        )
+        .withColumn(
+            "growth_score", F.coalesce(pct_rank("revenue_growth_real", p), F.lit(MISSING_SCORE))
+        )
+        .withColumn(
+            "momentum_score",
+            (
+                F.coalesce(pct_rank("mom_12_1", p), F.lit(MISSING_SCORE))
+                + F.coalesce(pct_rank("ret_6m", p), F.lit(MISSING_SCORE))
+            )
+            / 2,
+        )
+        .withColumn("risk_score", 1 - F.coalesce(pct_rank("vol_3m", p), F.lit(MISSING_SCORE)))
+    )
+    return add_composite(df, "symbol")
+
+
+def add_composite(df: DataFrame, key: str) -> DataFrame:
+    composite = (
+        0.25 * F.col("value_score")
+        + 0.25 * F.col("quality_score")
+        + 0.15 * F.col("growth_score")
+        + 0.25 * F.col("momentum_score")
+        + 0.10 * F.col("risk_score")
+    )
+    reasons = F.concat_ws(
+        ", ",
+        F.array_compact(
+            F.array(
+                F.when(F.col("value_score") >= 0.8, F.lit("ucuz değerleme")),
+                F.when(F.col("quality_score") >= 0.8, F.lit("yüksek kârlılık/sağlam bilanço")),
+                F.when(F.col("growth_score") >= 0.8, F.lit("güçlü reel büyüme")),
+                F.when(F.col("momentum_score") >= 0.8, F.lit("güçlü momentum")),
+                F.when(F.col("risk_score") >= 0.8, F.lit("düşük oynaklık")),
+            )
+        ),
+    )
+    warnings = F.concat_ws(
+        ", ",
+        F.array_compact(
+            F.array(
+                F.when(~F.col("liquid"), F.lit("düşük likidite")),
+                F.when(F.col("earnings_yield") <= 0, F.lit("zarar ediyor")),
+                F.when(F.col("book_to_price") <= 0, F.lit("negatif özkaynak")),
+                F.when(
+                    F.col("pe").isNull() & F.col("earnings_yield").isNull(),
+                    F.lit("bilanço verisi yok"),
+                ),
+                F.when(F.col("max_dd_1y") < -0.5, F.lit("1 yılda %50+ düşüş")),
+            )
+        ),
+    )
+    rank = Window.partitionBy("liquid").orderBy(F.col("composite_score").desc())
+    return (
+        df.withColumn("composite_score", composite)
+        .withColumn("reasons", reasons)
+        .withColumn("warnings", warnings)
+        .withColumn("rank", F.when(F.col("liquid"), F.row_number().over(rank)))
+    )
+
+
+# ---------------------------------------------------------------- ABD
+def us_prices(read: Reader, universe: DataFrame | None, splits: DataFrame | None) -> DataFrame:
+    px = drop_meta(latest(read("bronze.massive_us_daily"), ["date", "ticker"]))
+    if universe is not None:
+        px = px.join(universe.select(F.col("symbol").alias("ticker")).distinct(), "ticker")
+    px = px.withColumn("value_traded", F.col("close") * F.col("volume"))
+    if splits is None:
+        return px.withColumn("adj_close", F.col("close"))
+    s = splits.where((F.col("split_from") > 0) & (F.col("split_to") > 0)).select(
+        "ticker", "execution_date", F.log(F.col("split_from") / F.col("split_to")).alias("lf")
+    )
+    adj = (
+        px.join(s, (px.ticker == s.ticker) & (s.execution_date > px.date), "left")
+        .drop(s.ticker)
+        .groupBy(*px.columns)
+        .agg(F.sum("lf").alias("lf"))
+    )
+    return adj.withColumn("adj_close", F.col("close") * F.exp(F.coalesce("lf", F.lit(0.0)))).drop(
+        "lf"
+    )
+
+
+def us_universe(read: Reader) -> DataFrame:
+    df = read("bronze.wikipedia_us_universe")
+    w = Window.partitionBy(F.lit(1))
+    df = df.withColumn("_last", F.max("_ingested_at").over(w)).where(
+        F.col("_ingested_at") == F.col("_last")
+    )
+    return drop_meta(df).dropDuplicates(["index_code", "symbol"])
+
+
+def sec_facts(read: Reader) -> DataFrame:
+    df = drop_meta(
+        latest(
+            read("bronze.sec_companyfacts"),
+            ["cik", "concept", "unit", "start", "end", "accn"],
+            order="filed",
+        )
+    )
+    return df.withColumn("duration_days", F.datediff("end", "start"))
+
+
+US_FLOW_CONCEPTS = {
+    "revenue": [
+        "Revenues",
+        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "SalesRevenueNet",
+    ],
+    "operating_income": ["OperatingIncomeLoss"],
+    "net_income": ["NetIncomeLoss"],
+    "eps_diluted": ["EarningsPerShareDiluted"],
+    "cfo": ["NetCashProvidedByUsedInOperatingActivities"],
+    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"],
+}
+US_STOCK_CONCEPTS = {
+    "equity": ["StockholdersEquity"],
+    "assets": ["Assets"],
+    "cash": ["CashAndCashEquivalentsAtCarryingValue"],
+    "lt_debt": ["LongTermDebtNoncurrent", "LongTermDebt"],
+    "shares_out": ["EntityCommonStockSharesOutstanding"],
+}
+
+
+def _concept_priority(mapping: dict[str, list[str]]) -> DataFrame | list[tuple[str, str, int]]:
+    return [
+        (item, concept, i)
+        for item, concepts in mapping.items()
+        for i, concept in enumerate(concepts)
+    ]
+
+
+def us_fundamentals(facts: DataFrame) -> DataFrame:
+    """SEC XBRL'den TTM akış kalemleri ve son bilanço kalemleri (şirket başına tek satır).
+
+    TTM = son yıllık + son YTD - önceki yılın aynı YTD'si (yalnızca bilinen 'filed' verisiyle).
+    """
+    spark = facts.sparkSession
+    flow_map = spark.createDataFrame(
+        _concept_priority(US_FLOW_CONCEPTS), "item string, concept string, prio int"
+    )
+    stock_map = spark.createDataFrame(
+        _concept_priority(US_STOCK_CONCEPTS), "item string, concept string, prio int"
+    )
+
+    flows = facts.join(F.broadcast(flow_map), "concept").where(F.col("start").isNotNull())
+    annual = flows.where(F.col("duration_days").between(350, 380))
+    w_a = Window.partitionBy("cik", "item").orderBy(
+        F.col("end").desc(), "prio", F.col("filed").desc()
+    )
+    annual = (
+        annual.withColumn("_rn", F.row_number().over(w_a))
+        .where("_rn = 1")
+        .select(
+            "cik",
+            "item",
+            F.col("end").alias("a_end"),
+            F.col("value").alias("a_val"),
+            F.col("concept").alias("a_concept"),
+        )
+    )
+
+    ytd = flows.where(F.col("form").startswith("10-Q") & F.col("duration_days").between(80, 290))
+    w_y = Window.partitionBy("cik", "item").orderBy(
+        F.col("end").desc(), F.col("duration_days").desc(), "prio"
+    )
+    ytd = (
+        ytd.withColumn("_rn", F.row_number().over(w_y))
+        .where("_rn = 1")
+        .select(
+            "cik",
+            "item",
+            "concept",
+            F.col("end").alias("y_end"),
+            F.col("duration_days").alias("y_dur"),
+            F.col("value").alias("y_val"),
+        )
+    )
+
+    prior = flows.select(
+        "cik",
+        "concept",
+        F.col("end").alias("p_end"),
+        F.col("duration_days").alias("p_dur"),
+        F.col("value").alias("p_val"),
+        "filed",
+    )
+    yp = ytd.join(prior, ["cik", "concept"]).where(
+        (F.abs(F.datediff("p_end", F.add_months("y_end", -12))) <= 15)
+        & (F.abs(F.col("p_dur") - F.col("y_dur")) <= 15)
+    )
+    w_p = Window.partitionBy("cik", "item").orderBy(F.col("filed").desc())
+    yp = (
+        yp.withColumn("_rn", F.row_number().over(w_p))
+        .where("_rn = 1")
+        .select("cik", "item", "y_end", "y_val", "p_val")
+    )
+
+    ttm = annual.join(yp, ["cik", "item"], "left").withColumn(
+        "ttm",
+        F.when(
+            F.col("y_end") > F.col("a_end"), F.col("a_val") + F.col("y_val") - F.col("p_val")
+        ).otherwise(F.col("a_val")),
+    )
+    flows_wide = ttm.groupBy("cik").pivot("item", list(US_FLOW_CONCEPTS)).agg(F.first("ttm"))
+    flows_wide = flows_wide.select("cik", *[F.col(c).alias(f"{c}_ttm") for c in US_FLOW_CONCEPTS])
+
+    stocks = facts.join(F.broadcast(stock_map), "concept").where(F.col("start").isNull())
+    w_s = Window.partitionBy("cik", "item").orderBy(
+        F.col("end").desc(), "prio", F.col("filed").desc()
+    )
+    stocks = stocks.withColumn("_rn", F.row_number().over(w_s)).where("_rn = 1")
+    stocks_wide = stocks.groupBy("cik").pivot("item", list(US_STOCK_CONCEPTS)).agg(F.first("value"))
+    tickers = facts.groupBy("cik").agg(
+        F.first("ticker", ignorenulls=True).alias("ticker"),
+        F.first("entity_name", ignorenulls=True).alias("entity_name"),
+        F.max("filed").alias("last_filed"),
+    )
+    return tickers.join(flows_wide, "cik", "left").join(stocks_wide, "cik", "left")
+
+
+def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame) -> DataFrame:
+    feats = recent_only(features, "date")
+    uni = universe.groupBy("symbol").agg(
+        F.first("name", ignorenulls=True).alias("name"),
+        F.first("sector", ignorenulls=True).alias("sector"),
+        F.collect_set("index_code").alias("indices"),
+    )
+    fund = fundamentals.withColumn("symbol", F.regexp_replace("ticker", "-", "."))
+    df = (
+        feats.withColumnRenamed("ticker", "symbol").join(uni, "symbol").join(fund, "symbol", "left")
+    )
+    df = (
+        df.withColumn("market_cap", F.col("close") * F.col("shares_out"))
+        .withColumn(
+            "pe", F.when(F.col("eps_diluted_ttm") > 0, F.col("close") / F.col("eps_diluted_ttm"))
+        )
+        .withColumn("earnings_yield", div("net_income_ttm", "market_cap"))
+        .withColumn("book_to_price", div("equity", "market_cap"))
+        .withColumn(
+            "fcf_yield", div(F.col("cfo_ttm") - F.coalesce("capex_ttm", F.lit(0)), "market_cap")
+        )
+        .withColumn("roe", F.when(F.col("equity") > 0, F.col("net_income_ttm") / F.col("equity")))
+        .withColumn(
+            "op_margin",
+            F.when(F.col("revenue_ttm") > 0, F.col("operating_income_ttm") / F.col("revenue_ttm")),
+        )
+        .withColumn(
+            "debt_to_equity",
+            F.when(
+                F.col("equity") > 0,
+                (F.coalesce("lt_debt", F.lit(0)) - F.coalesce("cash", F.lit(0))) / F.col("equity"),
+            ),
+        )
+        .withColumn("liquid", F.lit(True))
+        .withColumn("max_dd_1y", F.col("max_dd_1y"))
+    )
+    p = ["liquid"]
+    df = (
+        df.withColumn(
+            "value_score",
+            (
+                F.coalesce(pct_rank("earnings_yield", p), F.lit(MISSING_SCORE))
+                + F.coalesce(pct_rank("book_to_price", p), F.lit(MISSING_SCORE))
+                + F.coalesce(pct_rank("fcf_yield", p), F.lit(MISSING_SCORE))
+            )
+            / 3,
+        )
+        .withColumn(
+            "quality_score",
+            (
+                F.coalesce(pct_rank("roe", p), F.lit(MISSING_SCORE))
+                + F.coalesce(pct_rank("op_margin", p), F.lit(MISSING_SCORE))
+                + (1 - F.coalesce(pct_rank("debt_to_equity", p), F.lit(MISSING_SCORE)))
+            )
+            / 3,
+        )
+        .withColumn("growth_score", F.lit(MISSING_SCORE))
+        .withColumn(
+            "momentum_score",
+            (
+                F.coalesce(pct_rank("mom_12_1", p), F.lit(MISSING_SCORE))
+                + F.coalesce(pct_rank("ret_6m", p), F.lit(MISSING_SCORE))
+            )
+            / 2,
+        )
+        .withColumn("risk_score", 1 - F.coalesce(pct_rank("vol_3m", p), F.lit(MISSING_SCORE)))
+    )
+    return add_composite(df, "symbol")
+
+
+# ---------------------------------------------------------------- TSB kasko
+def kasko_values(read: Reader) -> DataFrame:
+    """Her ay için en son yayın (R1/R2/R3) tutulur."""
+    df = drop_meta(latest(read("bronze.tsb_kasko_values"), ["release", "type_code", "model_year"]))
+    df = df.withColumn("list_month", to_date_safe(F.substring("release", 1, 6), "yyyyMM"))
+    df = df.withColumn("release_no", F.substring("release", 8, 2).try_cast("int"))
+    w = Window.partitionBy("list_month").orderBy(F.col("release_no").desc())
+    last = (
+        df.select("list_month", "release_no").distinct().withColumn("_rn", F.row_number().over(w))
+    )
+    keep = last.where("_rn = 1").select("list_month", "release_no")
+    return df.join(keep, ["list_month", "release_no"]).withColumn(
+        "age_years", F.year("list_month") - F.col("model_year")
+    )
+
+
+def kasko_index(kasko: DataFrame) -> DataFrame:
+    """Aynı model/model yılı için ardışık aylardaki ortalama log değişimden zincirlenmiş endeks."""
+    w = Window.partitionBy("type_code", "model_year").orderBy("list_month")
+    df = kasko.withColumn("_prev", F.lag("value_try").over(w)).withColumn(
+        "_pm", F.lag("list_month").over(w)
+    )
+    df = df.where((F.months_between("list_month", "_pm") == 1) & (F.col("_prev") > 0))
+    df = df.withColumn("lr", F.log(F.col("value_try") / F.col("_prev")))
+    df = df.where(F.abs("lr") < 0.3)
+    monthly = df.groupBy("list_month").agg(F.avg("lr").alias("lr"), F.count("*").alias("pairs"))
+    cum = Window.orderBy("list_month").rowsBetween(Window.unboundedPreceding, 0)
+    return monthly.withColumn("index_value", 100 * F.exp(F.sum("lr").over(cum)))
+
+
+def kasko_models(kasko: DataFrame, cpi: DataFrame, fx: DataFrame) -> DataFrame:
+    """Son ay: her model/model yılının 12 aylık nominal, reel (TÜFE) ve USD değişimi.
+
+    TÜFE bir ay gecikmeli yayımlanır: reel değişimde TÜFE'nin mevcut son 12 aylık oranı kullanılır.
+    """
+    one = Window.partitionBy(F.lit(1))
+    k = kasko.withColumn("last_month", F.max("list_month").over(one))
+    now = k.where(F.col("list_month") == F.col("last_month"))
+    ago = k.where(F.col("list_month") == F.add_months("last_month", -12)).select(
+        "type_code", "model_year", F.col("value_try").alias("value_12m_ago")
+    )
+
+    tufe = (
+        cpi.where(F.col("index_type") == "tufe")
+        .select(F.trunc("date", "month").alias("m"), "index_level")
+        .withColumn("_last", F.max("m").over(one))
+    )
+    c1 = tufe.where(F.col("m") == F.col("_last")).select(F.col("index_level").alias("c1"))
+    c0 = tufe.where(F.col("m") == F.add_months("_last", -12)).select(
+        F.col("index_level").alias("c0")
+    )
+
+    usd = month_end_values(fx.where(F.col("currency") == "USD"), "date", "mid", [])
+    u = (
+        usd.crossJoin(now.select("last_month").limit(1))
+        .groupBy()
+        .agg(
+            F.max(F.when(F.col("month") == F.trunc("last_month", "month"), F.col("value"))).alias(
+                "u1"
+            ),
+            F.max(
+                F.when(
+                    F.col("month") == F.add_months(F.trunc("last_month", "month"), -12),
+                    F.col("value"),
+                )
+            ).alias("u0"),
+        )
+    )
+
+    df = now.join(ago, ["type_code", "model_year"], "left").crossJoin(c1).crossJoin(c0).crossJoin(u)
+    nominal = F.col("value_try") / F.col("value_12m_ago") - 1
+    return (
+        df.withColumn("chg_12m_nominal", nominal)
+        .withColumn("chg_12m_real", (1 + nominal) / (F.col("c1") / F.col("c0")) - 1)
+        .withColumn("chg_12m_usd", (1 + nominal) / (F.col("u1") / F.col("u0")) - 1)
+        .drop("c0", "c1", "u0", "u1", "last_month")
+    )
+
+
+def kasko_brand_retention(models: DataFrame) -> DataFrame:
+    """1-5 yaşındaki modellerde markaların 12 aylık reel değer değişimi (medyan)."""
+    return (
+        models.where(F.col("age_years").between(1, 5) & F.col("chg_12m_real").isNotNull())
+        .groupBy("brand")
+        .agg(
+            F.percentile_approx("chg_12m_real", 0.5).alias("median_real_12m"),
+            F.percentile_approx("chg_12m_usd", 0.5).alias("median_usd_12m"),
+            F.percentile_approx("value_try", 0.5).alias("median_value_try"),
+            F.count("*").alias("models"),
+        )
+        .where(F.col("models") >= 5)
+    )
+
+
+# ---------------------------------------------------------------- varlık sınıfları
+def asset_monthly(parts: dict[str, DataFrame]) -> DataFrame:
+    """Varlık sınıflarının ay sonu değerleri (TL). Girdi: ad -> (month, value) DataFrame."""
+    frames = [df.select("month", F.lit(name).alias("asset"), "value") for name, df in parts.items()]
+    out = frames[0]
+    for f in frames[1:]:
+        out = out.unionByName(f)
+    return out.where(F.col("value") > 0)
+
+
+def asset_returns(assets: DataFrame, cpi: DataFrame, usd: DataFrame) -> DataFrame:
+    """Her varlık, ay ve vade için nominal TL, reel TL (TÜFE) ve USD getirisi."""
+    spark = assets.sparkSession
+    hz = spark.createDataFrame([(h,) for h in HORIZONS], "horizon int")
+    cpi_m = cpi.where(F.col("index_type") == "tufe").select(
+        F.trunc("date", "month").alias("month"), F.col("index_level").alias("cpi")
+    )
+    usd_m = usd.select("month", F.col("value").alias("usd"))
+    a = assets.alias("a").crossJoin(hz)
+    b = assets.select(
+        F.col("asset").alias("b_asset"),
+        F.col("month").alias("b_month"),
+        F.col("value").alias("b_value"),
+    )
+    df = a.join(
+        b,
+        (F.col("asset") == F.col("b_asset"))
+        & (F.col("b_month") == F.add_months("month", -F.col("horizon"))),
+    )
+    df = (
+        df.join(cpi_m, "month", "left")
+        .join(
+            cpi_m.select(F.col("month").alias("b_month"), F.col("cpi").alias("b_cpi")),
+            "b_month",
+            "left",
+        )
+        .join(usd_m, "month", "left")
+        .join(
+            usd_m.select(F.col("month").alias("b_month"), F.col("usd").alias("b_usd")),
+            "b_month",
+            "left",
+        )
+    )
+    nominal = F.col("value") / F.col("b_value") - 1
+    return df.select(
+        "asset",
+        "month",
+        "horizon",
+        nominal.alias("nominal_try"),
+        ((1 + nominal) / (F.col("cpi") / F.col("b_cpi")) - 1).alias("real_try"),
+        ((1 + nominal) / (F.col("usd") / F.col("b_usd")) - 1).alias("usd"),
+    )

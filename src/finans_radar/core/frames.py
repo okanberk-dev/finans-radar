@@ -57,4 +57,7 @@ def conform(df: pd.DataFrame, schema: Mapping[str, str]) -> pd.DataFrame:
             out[col] = pd.to_datetime(series, errors="coerce", utc=True)
         else:
             raise ValueError(f"Bilinmeyen tip: {kind}")
-    return out.reset_index(drop=True)
+    out = out.reset_index(drop=True)
+    # Parquet'e yazarken açık Arrow tipleri için (tamamen boş kolonlar 'null' tipine düşmesin)
+    out.attrs["logical_types"] = dict(schema)
+    return out

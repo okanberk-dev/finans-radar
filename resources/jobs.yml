@@ -1,0 +1,17 @@
+resources:
+  jobs:
+    finans_refresh:
+      name: finans-radar-refresh
+      description: >
+        Pipeline'ı artımlı günceller. Normalde GitHub Actions veri çekme işinden sonra tetikler;
+        buradaki zamanlama yedektir ve kapalıdır (Free Edition günlük kotasını korumak için).
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: etl
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.finans_etl.id}
+            full_refresh: false
+      schedule:
+        quartz_cron_expression: "0 30 7 * * ?"
+        timezone_id: Europe/Istanbul
+        pause_status: PAUSED

@@ -1,0 +1,37 @@
+name: Databricks deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - databricks.yml
+      - resources/**
+      - pipelines/**
+      - dashboards/**
+  workflow_dispatch:
+
+concurrency:
+  group: databricks-deploy
+  cancel-in-progress: false
+
+env:
+  DATABRICKS_HOST: https://dbc-4bc93b36-5be8.cloud.databricks.com
+  DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Token kontrolü
+        run: |
+          if [ -z "$DATABRICKS_TOKEN" ]; then
+            echo "::error::DATABRICKS_TOKEN secret'ı tanımlı değil (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - uses: databricks/setup-cli@main
+      - name: Bundle doğrula
+        run: databricks bundle validate -t prod
+      - name: Bundle kur
+        run: databricks bundle deploy -t prod

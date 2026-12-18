@@ -1,0 +1,386 @@
+"""Pipeline dönüşüm mantığı testleri: yerel PySpark, sentetik veri."""
+
+from __future__ import annotations
+
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+pyspark = pytest.importorskip("pyspark")
+from pyspark.sql import SparkSession  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "pipelines" / "finans_etl"))
+import finans_logic as L  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def spark():
+    s = (
+        SparkSession.builder.master("local[1]")
+        .config("spark.sql.shuffle.partitions", "2")
+        .config("spark.ui.enabled", "false")
+        .config("spark.sql.session.timeZone", "UTC")
+        .getOrCreate()
+    )
+    yield s
+    s.stop()
+
+
+def ts(day: int) -> datetime:
+    return datetime(2026, 12, 18, 10, day)
+
+
+def test_bist_adjustment_for_bonus_issue(spark):
+    cols = (
+        "trade_date date, code string, symbol string, name string, market string, market_group string, "
+        "instrument_group string, open double, high double, low double, close double, prev_close double, "
+        "vwap double, traded_value double, traded_volume double, num_trades double, in_bist100 long, "
+        "in_bist30 long, in_participation_all long, _ingested_at timestamp"
+    )
+    rows = [
+        (
+            date(2026, 1, 5),
+            "X.E",
+            "X",
+            "X AS",
+            "Z",
+            None,
+            "EQT",
+            99.0,
+            101.0,
+            98.0,
+            100.0,
+            98.0,
+            100.0,
+            1e6,
+            1e4,
+            10.0,
+            1,
+            0,
+            0,
+            ts(1),
+        ),
+        # 100% bedelsiz: önceki kapanış 100 -> baz 50
+        (
+            date(2026, 1, 6),
+            "X.E",
+            "X",
+            "X AS",
+            "Z",
+            None,
+            "EQT",
+            50.0,
+            53.0,
+            50.0,
+            52.0,
+            50.0,
+            51.0,
+            1e6,
+            2e4,
+            10.0,
+            1,
+            0,
+            0,
+            ts(1),
+        ),
+        # aynı gün daha eski kayıt: tekilleştirmede atılmalı
+        (
+            date(2026, 1, 6),
+            "X.E",
+            "X",
+            "X AS",
+            "Z",
+            None,
+            "EQT",
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1,
+            0,
+            0,
+            ts(0),
+        ),
+        (
+            date(2026, 1, 7),
+            "X.E",
+            "X",
+            "X AS",
+            "Z",
+            None,
+            "EQT",
+            52.0,
+            55.0,
+            52.0,
+            54.0,
+            52.0,
+            53.0,
+            1e6,
+            2e4,
+            10.0,
+            1,
+            0,
+            0,
+            ts(1),
+        ),
+        (
+            date(2026, 1, 7),
+            "X.AOF",
+            "X",
+            "X AOF",
+            "Z",
+            None,
+            "AOF",
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0,
+            0,
+            0,
+            ts(1),
+        ),
+    ]
+    bronze = spark.createDataFrame(rows, cols)
+    out = {
+        r["trade_date"]: r
+        for r in L.bist_equity_daily({"bronze.bist_equity_daily": bronze}.get).collect()
+    }
+    assert len(out) == 3
+    assert out[date(2026, 1, 5)]["adj_close"] == pytest.approx(50.0)
+    assert out[date(2026, 1, 6)]["adj_close"] == pytest.approx(52.0)
+    assert out[date(2026, 1, 6)]["corporate_action_day"] is True
+    assert out[date(2026, 1, 7)]["adj_factor"] == pytest.approx(1.0)
+
+
+def test_cpi_chain(spark):
+    df = spark.createDataFrame(
+        [
+            (date(2026, 1, 1), "tufe", 30.0, 10.0, ts(1)),
+            (date(2026, 2, 1), "tufe", 31.0, 10.0, ts(1)),
+        ],
+        "date date, index_type string, yoy_pct double, mom_pct double, _ingested_at timestamp",
+    )
+    out = {
+        r["date"]: r["index_level"]
+        for r in L.cpi_monthly({"bronze.tcmb_inflation_monthly": df}.get).collect()
+    }
+    assert out[date(2026, 1, 1)] == pytest.approx(110.0)
+    assert out[date(2026, 2, 1)] == pytest.approx(121.0)
+
+
+def test_kap_items_and_fundamentals(spark):
+    base = (
+        1,
+        "TEST, TST2",
+        "Test AŞ",
+        datetime(2026, 11, 10, 15),
+        2026,
+        3,
+        "9 Aylık",
+        "TL",
+        1e6,
+        "Konsolide",
+    )
+    cols = (
+        "disclosure_index long, stock_codes string, company string, publish_ts timestamp, year long, "
+        "period long, period_type string, currency string, scale double, consolidation string, "
+        "role string, row_no long, label string, col_no long, col_header string, value double, "
+        "_ingested_at timestamp"
+    )
+    rows = [
+        (
+            *base,
+            "general_role_210015",
+            5,
+            "Ödenmiş Sermaye",
+            0,
+            "Cari Dönem 30.09.2026",
+            100.0,
+            ts(1),
+        ),
+        (
+            *base,
+            "general_role_210015",
+            6,
+            "Ana Ortaklığa Ait Özkaynaklar",
+            0,
+            "Cari Dönem 30.09.2026",
+            1000.0,
+            ts(1),
+        ),
+        (
+            *base,
+            "general_role_310003",
+            1,
+            "Hasılat",
+            0,
+            "Cari Dönem 01.01.2026 - 30.09.2026",
+            900.0,
+            ts(1),
+        ),
+        (
+            *base,
+            "general_role_310003",
+            1,
+            "Hasılat",
+            1,
+            "Önceki Dönem 01.01.2025 - 30.09.2025",
+            600.0,
+            ts(1),
+        ),
+        (
+            *base,
+            "general_role_310003",
+            1,
+            "Hasılat",
+            2,
+            "Cari Dönem 3 Aylık 01.07.2026 - 30.09.2026",
+            350.0,
+            ts(1),
+        ),
+        (
+            *base,
+            "general_role_310003",
+            9,
+            "Ana Ortaklık Payları",
+            0,
+            "Cari Dönem 01.01.2026 - 30.09.2026",
+            90.0,
+            ts(1),
+        ),
+        # ikinci 'Ana Ortaklık Payları' (kapsamlı gelir): atılmalı
+        (
+            *base,
+            "general_role_310003",
+            20,
+            "Ana Ortaklık Payları",
+            0,
+            "Cari Dönem 01.01.2026 - 30.09.2026",
+            5.0,
+            ts(1),
+        ),
+    ]
+    bronze = spark.createDataFrame(rows, cols)
+    items = L.kap_financial_items({"bronze.kap_financial_reports": bronze}.get)
+    assert set(r["symbol"] for r in items.collect()) == {"TEST", "TST2"}
+    fund = {r["symbol"]: r for r in L.kap_fundamentals(items).collect()}["TEST"]
+    assert fund["paid_in_capital"] == pytest.approx(100e6)
+    assert fund["revenue_ytd"] == pytest.approx(900e6)
+    assert fund["revenue_ytd_prior"] == pytest.approx(600e6)
+    assert fund["revenue_q"] == pytest.approx(350e6)
+    assert fund["ytd_months"] == 9
+    assert fund["revenue_ann"] == pytest.approx(1200e6)
+    assert fund["net_income_parent_ytd"] == pytest.approx(90e6)
+    assert fund["report_end"] == date(2026, 9, 30)
+
+
+def _price_series(spark, symbols: dict[str, float], days: int = 300):
+    rows = []
+    start = date(2025, 1, 1)
+    for sym, growth in symbols.items():
+        price = 10.0
+        for i in range(days):
+            price *= 1 + growth + (0.01 if i % 2 else -0.01)
+            rows.append((start + timedelta(days=i), sym, f"{sym} AS", price, price, 2e7, 1))
+    return spark.createDataFrame(
+        rows,
+        "trade_date date, symbol string, name string, close double, adj_close double, "
+        "traded_value double, in_bist100 long",
+    )
+
+
+def test_price_features_and_screen(spark):
+    px = _price_series(spark, {"UP": 0.003, "FLAT": 0.0, "DOWN": -0.002})
+    feats = L.price_features(px, "symbol", "trade_date", "adj_close", "traded_value")
+    f = {r["symbol"]: r for r in feats.collect()}
+    assert len(f) == 3
+    assert f["UP"]["ret_12m"] > f["FLAT"]["ret_12m"] > f["DOWN"]["ret_12m"]
+    assert f["UP"]["mom_12_1"] is not None and f["UP"]["vol_3m"] > 0
+    fund = spark.createDataFrame(
+        [
+            (
+                "UP",
+                date(2026, 9, 30),
+                datetime(2026, 11, 1),
+                1e6,
+                5e8,
+                None,
+                1e7,
+                0.0,
+                0.0,
+                0.0,
+                1e9,
+                1e8,
+                5e7,
+                6e7,
+                -1e7,
+                7.5e8,
+                6e8,
+                3.75e7,
+                3e7,
+                7.5e7,
+            )
+        ],
+        "symbol string, report_end date, publish_ts timestamp, paid_in_capital double, equity_parent double, "
+        "total_assets double, cash double, st_debt double, lt_debt_current double, lt_debt double, "
+        "revenue_ann double, operating_profit_ann double, net_income_parent_ann double, cfo_ann double, "
+        "capex_ann double, revenue_ytd double, revenue_ytd_prior double, net_income_parent_ytd double, "
+        "net_income_parent_ytd_prior double, operating_profit_ytd double",
+    )
+    screen = {r["symbol"]: r for r in L.bist_screen(feats, fund).collect()}
+    up = screen["UP"]
+    assert up["market_cap"] == pytest.approx(up["close"] * 1e6)
+    assert up["pe"] == pytest.approx(up["market_cap"] / 5e7)
+    assert up["revenue_growth_real"] == pytest.approx(0.25)
+    assert up["rank"] == 1
+    assert "bilanço verisi yok" in screen["FLAT"]["warnings"]
+
+
+def test_asset_returns_real_and_usd(spark):
+    assets = spark.createDataFrame(
+        [(date(2026, 1, 1), "A", 100.0), (date(2026, 2, 1), "A", 120.0)],
+        "month date, asset string, value double",
+    )
+    cpi = spark.createDataFrame(
+        [(date(2026, 1, 1), "tufe", 100.0), (date(2026, 2, 1), "tufe", 110.0)],
+        "date date, index_type string, index_level double",
+    )
+    usd = spark.createDataFrame(
+        [(date(2026, 1, 1), 40.0), (date(2026, 2, 1), 44.0)], "month date, value double"
+    )
+    r = [x for x in L.asset_returns(assets, cpi, usd).collect() if x["horizon"] == 1][0]
+    assert r["nominal_try"] == pytest.approx(0.20)
+    assert r["real_try"] == pytest.approx(1.2 / 1.1 - 1)
+    assert r["usd"] == pytest.approx(1.2 / 1.1 - 1)
+
+
+def test_kasko_latest_release_and_index(spark):
+    cols = (
+        "release string, list_period string, brand_code string, type_code string, brand string, "
+        "model string, model_year long, value_try double, _ingested_at timestamp"
+    )
+    rows = [
+        ("202610R1", "Ekim 2026", "1", "10", "A", "M1", 2024, 100.0, ts(1)),
+        ("202610R1", "Ekim 2026", "1", "11", "A", "M2", 2024, 200.0, ts(1)),
+        ("202611R1", "Kasım 2026", "1", "10", "A", "M1", 2024, 105.0, ts(1)),
+        ("202611R2", "Kasım 2026", "1", "10", "A", "M1", 2024, 110.0, ts(1)),
+        ("202611R2", "Kasım 2026", "1", "11", "A", "M2", 2024, 220.0, ts(1)),
+    ]
+    values = L.kasko_values({"bronze.tsb_kasko_values": spark.createDataFrame(rows, cols)}.get)
+    nov = [r for r in values.collect() if r["list_month"] == date(2026, 11, 1)]
+    assert {r["release_no"] for r in nov} == {2}
+    idx = {r["list_month"]: r["index_value"] for r in L.kasko_index(values).collect()}
+    assert idx[date(2026, 11, 1)] == pytest.approx(110.0)

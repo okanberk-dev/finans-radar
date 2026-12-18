@@ -46,6 +46,7 @@ def _with_metadata(
     df: pd.DataFrame, source: str, dataset: str, run_id: str, key: str
 ) -> pd.DataFrame:
     out = df.copy()
+    out.attrs = dict(df.attrs)
     out["_source"] = source
     out["_dataset"] = dataset
     out["_partition_key"] = key
