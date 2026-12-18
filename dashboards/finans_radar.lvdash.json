@@ -1,0 +1,1484 @@
+{
+  "datasets": [
+    {
+      "name": "ds_opp_bist",
+      "displayName": "Fırsat Radarı: BIST",
+      "queryLines": [
+        "SELECT rank, symbol, name, round(close, 2) AS close, round(composite_score, 3) AS skor,\n",
+        "       round(pe, 1) AS fk, round(pb, 2) AS pddd, round(roe * 100, 1) AS roe_pct,\n",
+        "       round(ret_12m * 100, 1) AS getiri_12a_pct, round(mom_12_1 * 100, 1) AS momentum_pct,\n",
+        "       round(vol_3m * 100, 1) AS oynaklik_pct, reasons, warnings, as_of\n",
+        "FROM finans.gold.opportunities WHERE market = 'BIST' ORDER BY rank\n"
+      ]
+    },
+    {
+      "name": "ds_opp_us",
+      "displayName": "Fırsat Radarı: ABD",
+      "queryLines": [
+        "SELECT rank, symbol, name, round(close, 2) AS close, round(composite_score, 3) AS skor,\n",
+        "       round(pe, 1) AS fk, round(roe * 100, 1) AS roe_pct, round(ret_12m * 100, 1) AS getiri_12a_pct,\n",
+        "       reasons, warnings, as_of\n",
+        "FROM finans.gold.opportunities WHERE market = 'ABD' ORDER BY rank\n"
+      ]
+    },
+    {
+      "name": "ds_summary",
+      "displayName": "Özet",
+      "queryLines": [
+        "SELECT (SELECT count(*) FROM finans.gold.bist_screen WHERE liquid) AS bist_likit_hisse,\n",
+        "       (SELECT max(trade_date) FROM finans.gold.bist_features) AS son_bist_gunu,\n",
+        "       (SELECT count(*) FROM finans.ops.data_freshness WHERE days_old > 7) AS eski_tablo_sayisi\n"
+      ]
+    },
+    {
+      "name": "ds_assets_latest",
+      "displayName": "Varlık getirileri (son ay)",
+      "queryLines": [
+        "SELECT asset, horizon,\n",
+        "       round(nominal_try * 100, 1) AS nominal_tl_pct,\n",
+        "       round(real_try * 100, 1) AS reel_tl_pct,\n",
+        "       round(usd * 100, 1) AS usd_pct,\n",
+        "       month\n",
+        "FROM finans.gold.asset_returns_latest\n",
+        "WHERE horizon IN (1, 12, 36, 60)\n",
+        "ORDER BY horizon, reel_tl_pct DESC NULLS LAST\n"
+      ]
+    },
+    {
+      "name": "ds_assets_12m",
+      "displayName": "12 aylık getiri",
+      "queryLines": [
+        "SELECT asset, round(real_try * 100, 1) AS reel_tl_pct, round(usd * 100, 1) AS usd_pct,\n",
+        "       round(nominal_try * 100, 1) AS nominal_tl_pct\n",
+        "FROM finans.gold.asset_returns\n",
+        "WHERE horizon = 12 AND month = (SELECT max(month) FROM finans.gold.asset_returns WHERE horizon = 12 AND real_try IS NOT NULL)\n"
+      ]
+    },
+    {
+      "name": "ds_assets_index",
+      "displayName": "Varlıkların reel seyri (2019 = 100)",
+      "queryLines": [
+        "WITH m AS (\n",
+        "  SELECT a.asset, a.month, a.value / c.index_level AS real_value\n",
+        "  FROM finans.gold.asset_monthly a\n",
+        "  JOIN finans.silver.cpi_monthly c ON c.index_type = 'tufe' AND trunc(c.date, 'MM') = a.month\n",
+        "  WHERE a.month >= DATE'2019-01-01'\n",
+        "), b AS (SELECT asset, min_by(real_value, month) AS base FROM m GROUP BY asset)\n",
+        "SELECT m.asset, m.month, round(100 * m.real_value / b.base, 1) AS reel_endeks\n",
+        "FROM m JOIN b USING (asset)\n"
+      ]
+    },
+    {
+      "name": "ds_bist_screen",
+      "displayName": "BIST tarama",
+      "queryLines": [
+        "SELECT rank, symbol, name, round(close, 2) AS close, round(composite_score, 3) AS skor,\n",
+        "       round(value_score, 2) AS deger, round(quality_score, 2) AS kalite, round(growth_score, 2) AS buyume,\n",
+        "       round(momentum_score, 2) AS momentum, round(risk_score, 2) AS risk,\n",
+        "       round(market_cap / 1e9, 2) AS piyasa_degeri_mlr_tl, round(pe, 1) AS fk, round(pb, 2) AS pddd,\n",
+        "       round(roe * 100, 1) AS roe_pct, round(revenue_growth_real * 100, 1) AS reel_buyume_pct,\n",
+        "       round(avg_value_3m / 1e6, 1) AS gunluk_hacim_mn_tl, report_end, reasons, warnings\n",
+        "FROM finans.gold.bist_screen WHERE liquid ORDER BY rank\n"
+      ]
+    },
+    {
+      "name": "ds_kasko_index",
+      "displayName": "Otomobil değer endeksi",
+      "queryLines": [
+        "SELECT k.list_month AS month, round(k.index_value, 1) AS nominal_endeks,\n",
+        "       round(100 * (k.index_value / c.index_level) / first_value(k.index_value / c.index_level)\n",
+        "             OVER (ORDER BY k.list_month), 1) AS reel_endeks\n",
+        "FROM finans.gold.kasko_index k\n",
+        "LEFT JOIN finans.silver.cpi_monthly c ON c.index_type = 'tufe' AND trunc(c.date, 'MM') = k.list_month\n"
+      ]
+    },
+    {
+      "name": "ds_kasko_brand",
+      "displayName": "Markaların değer koruması",
+      "queryLines": [
+        "SELECT brand AS marka, round(median_real_12m * 100, 1) AS reel_12a_pct,\n",
+        "       round(median_usd_12m * 100, 1) AS usd_12a_pct, round(median_value_try / 1e6, 2) AS medyan_deger_mn_tl,\n",
+        "       models AS model_sayisi\n",
+        "FROM finans.gold.kasko_brand_retention ORDER BY reel_12a_pct DESC\n"
+      ]
+    },
+    {
+      "name": "ds_kasko_models",
+      "displayName": "Model bazında değişim",
+      "queryLines": [
+        "SELECT brand AS marka, model, model_year AS model_yili, age_years AS yas,\n",
+        "       round(value_try / 1e6, 3) AS deger_mn_tl, round(chg_12m_nominal * 100, 1) AS nominal_12a_pct,\n",
+        "       round(chg_12m_real * 100, 1) AS reel_12a_pct, round(chg_12m_usd * 100, 1) AS usd_12a_pct\n",
+        "FROM finans.gold.kasko_models\n",
+        "WHERE chg_12m_real IS NOT NULL AND age_years BETWEEN 0 AND 10\n",
+        "ORDER BY reel_12a_pct DESC\n"
+      ]
+    },
+    {
+      "name": "ds_freshness",
+      "displayName": "Veri tazeliği",
+      "queryLines": [
+        "SELECT table_name AS tablo, latest_date AS son_tarih, days_old AS gun FROM finans.ops.data_freshness ORDER BY gun DESC\n"
+      ]
+    },
+    {
+      "name": "ds_runs",
+      "displayName": "Son veri çekme çalıştırmaları",
+      "queryLines": [
+        "SELECT started_at, source, dataset, status, rows, error_count, message\n",
+        "FROM finans.ops.ingest_runs ORDER BY started_at DESC LIMIT 200\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "p_radar",
+      "displayName": "Fırsat Radarı",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "radar_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Fırsat Radarı",
+                "Likit hisseler arasında kompozit skoru en yüksek olanlar. *Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.*"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_bist",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_summary",
+                  "fields": [
+                    {
+                      "name": "bist_likit_hisse",
+                      "expression": "`bist_likit_hisse`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "bist_likit_hisse",
+                  "displayName": "Taranan likit BIST hissesi"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Taranan likit BIST hissesi"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_date",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_summary",
+                  "fields": [
+                    {
+                      "name": "son_bist_gunu",
+                      "expression": "`son_bist_gunu`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "son_bist_gunu",
+                  "displayName": "Son BIST günü"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Son BIST günü"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_stale",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_summary",
+                  "fields": [
+                    {
+                      "name": "eski_tablo_sayisi",
+                      "expression": "`eski_tablo_sayisi`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "eski_tablo_sayisi",
+                  "displayName": "7 günden eski tablo"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "7 günden eski tablo"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "t_opp_bist",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_opp_bist",
+                  "fields": [
+                    {
+                      "name": "rank",
+                      "expression": "`rank`"
+                    },
+                    {
+                      "name": "symbol",
+                      "expression": "`symbol`"
+                    },
+                    {
+                      "name": "name",
+                      "expression": "`name`"
+                    },
+                    {
+                      "name": "close",
+                      "expression": "`close`"
+                    },
+                    {
+                      "name": "skor",
+                      "expression": "`skor`"
+                    },
+                    {
+                      "name": "fk",
+                      "expression": "`fk`"
+                    },
+                    {
+                      "name": "pddd",
+                      "expression": "`pddd`"
+                    },
+                    {
+                      "name": "roe_pct",
+                      "expression": "`roe_pct`"
+                    },
+                    {
+                      "name": "getiri_12a_pct",
+                      "expression": "`getiri_12a_pct`"
+                    },
+                    {
+                      "name": "momentum_pct",
+                      "expression": "`momentum_pct`"
+                    },
+                    {
+                      "name": "oynaklik_pct",
+                      "expression": "`oynaklik_pct`"
+                    },
+                    {
+                      "name": "reasons",
+                      "expression": "`reasons`"
+                    },
+                    {
+                      "name": "warnings",
+                      "expression": "`warnings`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "rank",
+                    "displayName": "Sıra"
+                  },
+                  {
+                    "fieldName": "symbol",
+                    "displayName": "Sembol"
+                  },
+                  {
+                    "fieldName": "name",
+                    "displayName": "Şirket"
+                  },
+                  {
+                    "fieldName": "close",
+                    "displayName": "Kapanış"
+                  },
+                  {
+                    "fieldName": "skor",
+                    "displayName": "Skor"
+                  },
+                  {
+                    "fieldName": "fk",
+                    "displayName": "F/K"
+                  },
+                  {
+                    "fieldName": "pddd",
+                    "displayName": "PD/DD"
+                  },
+                  {
+                    "fieldName": "roe_pct",
+                    "displayName": "ROE %"
+                  },
+                  {
+                    "fieldName": "getiri_12a_pct",
+                    "displayName": "12 ay %"
+                  },
+                  {
+                    "fieldName": "momentum_pct",
+                    "displayName": "Momentum %"
+                  },
+                  {
+                    "fieldName": "oynaklik_pct",
+                    "displayName": "Oynaklık %"
+                  },
+                  {
+                    "fieldName": "reasons",
+                    "displayName": "Gerekçe"
+                  },
+                  {
+                    "fieldName": "warnings",
+                    "displayName": "Uyarı"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "BIST: ilk 30"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 10
+          }
+        },
+        {
+          "widget": {
+            "name": "t_opp_us",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_opp_us",
+                  "fields": [
+                    {
+                      "name": "rank",
+                      "expression": "`rank`"
+                    },
+                    {
+                      "name": "symbol",
+                      "expression": "`symbol`"
+                    },
+                    {
+                      "name": "name",
+                      "expression": "`name`"
+                    },
+                    {
+                      "name": "close",
+                      "expression": "`close`"
+                    },
+                    {
+                      "name": "skor",
+                      "expression": "`skor`"
+                    },
+                    {
+                      "name": "fk",
+                      "expression": "`fk`"
+                    },
+                    {
+                      "name": "roe_pct",
+                      "expression": "`roe_pct`"
+                    },
+                    {
+                      "name": "getiri_12a_pct",
+                      "expression": "`getiri_12a_pct`"
+                    },
+                    {
+                      "name": "reasons",
+                      "expression": "`reasons`"
+                    },
+                    {
+                      "name": "warnings",
+                      "expression": "`warnings`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "rank",
+                    "displayName": "Sıra"
+                  },
+                  {
+                    "fieldName": "symbol",
+                    "displayName": "Sembol"
+                  },
+                  {
+                    "fieldName": "name",
+                    "displayName": "Şirket"
+                  },
+                  {
+                    "fieldName": "close",
+                    "displayName": "Kapanış"
+                  },
+                  {
+                    "fieldName": "skor",
+                    "displayName": "Skor"
+                  },
+                  {
+                    "fieldName": "fk",
+                    "displayName": "F/K"
+                  },
+                  {
+                    "fieldName": "roe_pct",
+                    "displayName": "ROE %"
+                  },
+                  {
+                    "fieldName": "getiri_12a_pct",
+                    "displayName": "12 ay %"
+                  },
+                  {
+                    "fieldName": "reasons",
+                    "displayName": "Gerekçe"
+                  },
+                  {
+                    "fieldName": "warnings",
+                    "displayName": "Uyarı"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "ABD: ilk 30 (Massive ve SEC anahtarları gerekir)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 12,
+            "height": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "p_assets",
+      "displayName": "Varlık sınıfları",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "assets_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Hangi varlık enflasyonu yendi?",
+                "Nominal TL, TÜFE ile reel TL ve USD bazında getiriler. TÜFE bir ay gecikmeli yayımlanır."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "b_real12",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_assets_12m",
+                  "fields": [
+                    {
+                      "name": "asset",
+                      "expression": "`asset`"
+                    },
+                    {
+                      "name": "avg(reel_tl_pct)",
+                      "expression": "AVG(`reel_tl_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "asset",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Varlık"
+                },
+                "y": {
+                  "fieldName": "avg(reel_tl_pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Reel %"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Son 12 ay reel TL getiri (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "b_usd12",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_assets_12m",
+                  "fields": [
+                    {
+                      "name": "asset",
+                      "expression": "`asset`"
+                    },
+                    {
+                      "name": "avg(usd_pct)",
+                      "expression": "AVG(`usd_pct`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "asset",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Varlık"
+                },
+                "y": {
+                  "fieldName": "avg(usd_pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "USD %"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Son 12 ay USD bazlı getiri (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "l_real_index",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_assets_index",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "avg(reel_endeks)",
+                      "expression": "AVG(`reel_endeks`)"
+                    },
+                    {
+                      "name": "asset",
+                      "expression": "`asset`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Ay"
+                },
+                "y": {
+                  "fieldName": "avg(reel_endeks)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Reel endeks"
+                },
+                "color": {
+                  "fieldName": "asset",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "asset"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reel değer endeksi (2019 = 100, TÜFE ile)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "t_assets",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_assets_latest",
+                  "fields": [
+                    {
+                      "name": "asset",
+                      "expression": "`asset`"
+                    },
+                    {
+                      "name": "horizon",
+                      "expression": "`horizon`"
+                    },
+                    {
+                      "name": "nominal_tl_pct",
+                      "expression": "`nominal_tl_pct`"
+                    },
+                    {
+                      "name": "reel_tl_pct",
+                      "expression": "`reel_tl_pct`"
+                    },
+                    {
+                      "name": "usd_pct",
+                      "expression": "`usd_pct`"
+                    },
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "asset",
+                    "displayName": "Varlık"
+                  },
+                  {
+                    "fieldName": "horizon",
+                    "displayName": "Vade (ay)"
+                  },
+                  {
+                    "fieldName": "nominal_tl_pct",
+                    "displayName": "Nominal TL %"
+                  },
+                  {
+                    "fieldName": "reel_tl_pct",
+                    "displayName": "Reel TL %"
+                  },
+                  {
+                    "fieldName": "usd_pct",
+                    "displayName": "USD %"
+                  },
+                  {
+                    "fieldName": "month",
+                    "displayName": "Ay"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Getiri tablosu"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 12,
+            "height": 9
+          }
+        }
+      ]
+    },
+    {
+      "name": "p_bist",
+      "displayName": "BIST tarama",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "bist_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## BIST tarama",
+                "Skorlar likit hisseler arasında yüzdeliktir (0-1). Değer %25, kalite %25, reel büyüme %15, momentum %25, risk %10. *Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.*"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "t_screen",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_bist_screen",
+                  "fields": [
+                    {
+                      "name": "rank",
+                      "expression": "`rank`"
+                    },
+                    {
+                      "name": "symbol",
+                      "expression": "`symbol`"
+                    },
+                    {
+                      "name": "name",
+                      "expression": "`name`"
+                    },
+                    {
+                      "name": "close",
+                      "expression": "`close`"
+                    },
+                    {
+                      "name": "skor",
+                      "expression": "`skor`"
+                    },
+                    {
+                      "name": "deger",
+                      "expression": "`deger`"
+                    },
+                    {
+                      "name": "kalite",
+                      "expression": "`kalite`"
+                    },
+                    {
+                      "name": "buyume",
+                      "expression": "`buyume`"
+                    },
+                    {
+                      "name": "momentum",
+                      "expression": "`momentum`"
+                    },
+                    {
+                      "name": "risk",
+                      "expression": "`risk`"
+                    },
+                    {
+                      "name": "piyasa_degeri_mlr_tl",
+                      "expression": "`piyasa_degeri_mlr_tl`"
+                    },
+                    {
+                      "name": "fk",
+                      "expression": "`fk`"
+                    },
+                    {
+                      "name": "pddd",
+                      "expression": "`pddd`"
+                    },
+                    {
+                      "name": "roe_pct",
+                      "expression": "`roe_pct`"
+                    },
+                    {
+                      "name": "reel_buyume_pct",
+                      "expression": "`reel_buyume_pct`"
+                    },
+                    {
+                      "name": "gunluk_hacim_mn_tl",
+                      "expression": "`gunluk_hacim_mn_tl`"
+                    },
+                    {
+                      "name": "report_end",
+                      "expression": "`report_end`"
+                    },
+                    {
+                      "name": "reasons",
+                      "expression": "`reasons`"
+                    },
+                    {
+                      "name": "warnings",
+                      "expression": "`warnings`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "rank",
+                    "displayName": "Sıra"
+                  },
+                  {
+                    "fieldName": "symbol",
+                    "displayName": "Sembol"
+                  },
+                  {
+                    "fieldName": "name",
+                    "displayName": "Şirket"
+                  },
+                  {
+                    "fieldName": "close",
+                    "displayName": "Kapanış"
+                  },
+                  {
+                    "fieldName": "skor",
+                    "displayName": "Skor"
+                  },
+                  {
+                    "fieldName": "deger",
+                    "displayName": "Değer"
+                  },
+                  {
+                    "fieldName": "kalite",
+                    "displayName": "Kalite"
+                  },
+                  {
+                    "fieldName": "buyume",
+                    "displayName": "Büyüme"
+                  },
+                  {
+                    "fieldName": "momentum",
+                    "displayName": "Momentum"
+                  },
+                  {
+                    "fieldName": "risk",
+                    "displayName": "Risk"
+                  },
+                  {
+                    "fieldName": "piyasa_degeri_mlr_tl",
+                    "displayName": "Piyasa değeri (mlr TL)"
+                  },
+                  {
+                    "fieldName": "fk",
+                    "displayName": "F/K"
+                  },
+                  {
+                    "fieldName": "pddd",
+                    "displayName": "PD/DD"
+                  },
+                  {
+                    "fieldName": "roe_pct",
+                    "displayName": "ROE %"
+                  },
+                  {
+                    "fieldName": "reel_buyume_pct",
+                    "displayName": "Reel büyüme %"
+                  },
+                  {
+                    "fieldName": "gunluk_hacim_mn_tl",
+                    "displayName": "Günlük hacim (mn TL)"
+                  },
+                  {
+                    "fieldName": "report_end",
+                    "displayName": "Bilanço dönemi"
+                  },
+                  {
+                    "fieldName": "reasons",
+                    "displayName": "Gerekçe"
+                  },
+                  {
+                    "fieldName": "warnings",
+                    "displayName": "Uyarı"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tüm likit hisseler"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 12,
+            "height": 16
+          }
+        }
+      ]
+    },
+    {
+      "name": "p_auto",
+      "displayName": "Otomobil",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "auto_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Otomobil fiyatları (TSB kasko değer listesi)",
+                "Aynı model ve model yılı için aylık değişimden zincirlenmiş endeks; reel değer TÜFE ile."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "l_kasko",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kasko_index",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "avg(reel_endeks)",
+                      "expression": "AVG(`reel_endeks`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Ay"
+                },
+                "y": {
+                  "fieldName": "avg(reel_endeks)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Reel endeks"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reel otomobil değer endeksi"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "l_kasko_nom",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kasko_index",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "avg(nominal_endeks)",
+                      "expression": "AVG(`nominal_endeks`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Ay"
+                },
+                "y": {
+                  "fieldName": "avg(nominal_endeks)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Nominal endeks"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Nominal otomobil değer endeksi"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "t_brand",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kasko_brand",
+                  "fields": [
+                    {
+                      "name": "marka",
+                      "expression": "`marka`"
+                    },
+                    {
+                      "name": "reel_12a_pct",
+                      "expression": "`reel_12a_pct`"
+                    },
+                    {
+                      "name": "usd_12a_pct",
+                      "expression": "`usd_12a_pct`"
+                    },
+                    {
+                      "name": "medyan_deger_mn_tl",
+                      "expression": "`medyan_deger_mn_tl`"
+                    },
+                    {
+                      "name": "model_sayisi",
+                      "expression": "`model_sayisi`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "marka",
+                    "displayName": "Marka"
+                  },
+                  {
+                    "fieldName": "reel_12a_pct",
+                    "displayName": "Reel 12 ay %"
+                  },
+                  {
+                    "fieldName": "usd_12a_pct",
+                    "displayName": "USD 12 ay %"
+                  },
+                  {
+                    "fieldName": "medyan_deger_mn_tl",
+                    "displayName": "Medyan değer (mn TL)"
+                  },
+                  {
+                    "fieldName": "model_sayisi",
+                    "displayName": "Model"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Değerini en iyi koruyan markalar (1-5 yaş)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "t_models",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_kasko_models",
+                  "fields": [
+                    {
+                      "name": "marka",
+                      "expression": "`marka`"
+                    },
+                    {
+                      "name": "model",
+                      "expression": "`model`"
+                    },
+                    {
+                      "name": "model_yili",
+                      "expression": "`model_yili`"
+                    },
+                    {
+                      "name": "yas",
+                      "expression": "`yas`"
+                    },
+                    {
+                      "name": "deger_mn_tl",
+                      "expression": "`deger_mn_tl`"
+                    },
+                    {
+                      "name": "nominal_12a_pct",
+                      "expression": "`nominal_12a_pct`"
+                    },
+                    {
+                      "name": "reel_12a_pct",
+                      "expression": "`reel_12a_pct`"
+                    },
+                    {
+                      "name": "usd_12a_pct",
+                      "expression": "`usd_12a_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "marka",
+                    "displayName": "Marka"
+                  },
+                  {
+                    "fieldName": "model",
+                    "displayName": "Model"
+                  },
+                  {
+                    "fieldName": "model_yili",
+                    "displayName": "Model yılı"
+                  },
+                  {
+                    "fieldName": "yas",
+                    "displayName": "Yaş"
+                  },
+                  {
+                    "fieldName": "deger_mn_tl",
+                    "displayName": "Değer (mn TL)"
+                  },
+                  {
+                    "fieldName": "nominal_12a_pct",
+                    "displayName": "Nominal 12 ay %"
+                  },
+                  {
+                    "fieldName": "reel_12a_pct",
+                    "displayName": "Reel 12 ay %"
+                  },
+                  {
+                    "fieldName": "usd_12a_pct",
+                    "displayName": "USD 12 ay %"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Model bazında"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 12,
+            "height": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "p_health",
+      "displayName": "Veri sağlığı",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "t_fresh",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_freshness",
+                  "fields": [
+                    {
+                      "name": "tablo",
+                      "expression": "`tablo`"
+                    },
+                    {
+                      "name": "son_tarih",
+                      "expression": "`son_tarih`"
+                    },
+                    {
+                      "name": "gun",
+                      "expression": "`gun`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "tablo",
+                    "displayName": "Tablo"
+                  },
+                  {
+                    "fieldName": "son_tarih",
+                    "displayName": "Son tarih"
+                  },
+                  {
+                    "fieldName": "gun",
+                    "displayName": "Gün"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Tabloların son veri tarihi"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "t_runs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_runs",
+                  "fields": [
+                    {
+                      "name": "started_at",
+                      "expression": "`started_at`"
+                    },
+                    {
+                      "name": "source",
+                      "expression": "`source`"
+                    },
+                    {
+                      "name": "dataset",
+                      "expression": "`dataset`"
+                    },
+                    {
+                      "name": "status",
+                      "expression": "`status`"
+                    },
+                    {
+                      "name": "rows",
+                      "expression": "`rows`"
+                    },
+                    {
+                      "name": "error_count",
+                      "expression": "`error_count`"
+                    },
+                    {
+                      "name": "message",
+                      "expression": "`message`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "started_at",
+                    "displayName": "Başlangıç"
+                  },
+                  {
+                    "fieldName": "source",
+                    "displayName": "Kaynak"
+                  },
+                  {
+                    "fieldName": "dataset",
+                    "displayName": "Veri seti"
+                  },
+                  {
+                    "fieldName": "status",
+                    "displayName": "Durum"
+                  },
+                  {
+                    "fieldName": "rows",
+                    "displayName": "Satır"
+                  },
+                  {
+                    "fieldName": "error_count",
+                    "displayName": "Hata"
+                  },
+                  {
+                    "fieldName": "message",
+                    "displayName": "Not"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Son veri çekme çalıştırmaları"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 12,
+            "height": 10
+          }
+        }
+      ]
+    }
+  ]
+}
