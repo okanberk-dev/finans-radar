@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import os
 
 from pyspark.sql import DataFrame, SparkSession
@@ -48,14 +49,26 @@ BRONZE_DATASETS: list[tuple[str, str]] = [
 ]
 
 
+@functools.cache
 def available(source: str, dataset: str) -> bool:
+    """Veri setinde en az bir parquet var mı?
+
+    os.walk volume (FUSE) üzerinde her girdiye stat attığı için binlerce dosyalı klasörlerde
+    pipeline başlangıcını saatlerce uzatabiliyor. Bu yüzden yalnızca isim listesi (listdir) ve
+    en fazla iki seviye, her seviyede tek alt klasör.
+    """
     path = f"{RAW_ROOT}/{source}/{dataset}"
-    try:
-        for _root, _dirs, files in os.walk(path):
-            if any(f.endswith(".parquet") for f in files):
-                return True
-    except OSError:
-        return False
+    for _ in range(3):
+        try:
+            names = os.listdir(path)
+        except OSError:
+            return False
+        if any(n.endswith(".parquet") for n in names):
+            return True
+        subdirs = sorted(n for n in names if "=" in n and not n.endswith(".parquet"))
+        if not subdirs:
+            return False
+        path = f"{path}/{subdirs[0]}"
     return False
 
 
