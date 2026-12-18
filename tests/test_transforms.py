@@ -636,3 +636,52 @@ def test_bist_missing_trade_date_from_file_key(spark):
     df = spark.createDataFrame(rows, cols)
     out = L.bist_equity_daily(lambda name: df).orderBy("trade_date").collect()
     assert [r["trade_date"] for r in out] == [date(2025, 5, 5), date(2025, 5, 6)]
+
+
+def test_bist_missed_bonus_issue_detected_from_price_jump(spark):
+    cols = (
+        "trade_date date, code string, symbol string, name string, market string, market_group string, "
+        "instrument_group string, open double, high double, low double, close double, prev_close double, "
+        "vwap double, traded_value double, traded_volume double, num_trades double, in_bist100 long, "
+        "in_bist30 long, in_participation_all long, _ingested_at timestamp"
+    )
+
+    def row(d, open_, close, prev):
+        return (
+            d,
+            "D.E",
+            "D",
+            "D AS",
+            "Z",
+            None,
+            "EQT",
+            open_,
+            close,
+            close,
+            close,
+            prev,
+            close,
+            1e6,
+            1.0,
+            1.0,
+            0,
+            0,
+            0,
+            ts(1),
+        )
+
+    rows = [
+        row(date(2024, 1, 23), 47.0, 47.9, 47.0),
+        # %185 bedelsiz; bülten 'önceki kapanış'ı düzeltmemiş (47,90)
+        row(date(2024, 1, 24), 16.8, 16.72, 47.9),
+        row(date(2024, 1, 25), 16.7, 17.0, 16.72),
+        # uzun askıdan sonra sert düşüş gerçek fiyat hareketidir: düzeltilmez
+        row(date(2024, 3, 1), 9.0, 9.0, 17.0),
+    ]
+    df = spark.createDataFrame(rows, cols)
+    out = {r["trade_date"]: r for r in L.bist_equity_daily(lambda name: df).collect()}
+    assert out[date(2024, 1, 24)]["corporate_action_day"]
+    # bedelsiz öncesi kapanış teorik baza çekilir: 47,90 x 16,80 / 47,90 = 16,80
+    assert out[date(2024, 1, 23)]["adj_close"] == pytest.approx(16.8 * (9.0 / 17.0) / (9.0 / 17.0))
+    assert not out[date(2024, 3, 1)]["corporate_action_day"]
+    assert out[date(2024, 3, 1)]["adj_close"] == pytest.approx(9.0)

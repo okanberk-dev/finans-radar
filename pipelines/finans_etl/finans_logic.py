@@ -127,6 +127,16 @@ def bist_equity_daily(read: Reader) -> DataFrame:
         .when((ratio > 1) & (ratio < 1.5), F.lit(1.0))
         .otherwise(ratio)
     )
+    # Birçok bültende (1998-2026) bedelsiz/bölünme gününde 'önceki kapanış' düzeltilmeden
+    # yayımlanmış (ör. 2024'te 116 hisse-gün). Günlük fiyat limitleri (±%10, eskiden ±%20)
+    # içinde %25'ten büyük düşüş ya da %45'ten büyük yükseliş olamaz: kısa bir aradan sonra böyle
+    # bir sıçrama kurumsal işlemdir. Oran, o günün açılışının önceki kapanışa oranıdır (açılış
+    # teorik baz fiyata çok yakın gerçekleşir; ör. %185 bedelsizde 47,90 -> açılış 16,80).
+    jump = div(F.col("close"), prev)
+    gap = F.datediff(F.col("trade_date"), F.lag("trade_date").over(w))
+    missed = (ratio == 1.0) & (gap <= 10) & ((jump < 0.75) | (jump > 1.45))
+    from_open = F.when(F.col("open") > 0, div(F.col("open"), prev)).otherwise(jump)
+    ratio = F.when(missed, from_open).otherwise(ratio)
     after = w.rowsBetween(1, Window.unboundedFollowing)
     return (
         df.withColumn("adj_ratio", ratio)
