@@ -128,7 +128,7 @@ if HAS_US_PX:
         splits = L.us_split_events(
             read("bronze.massive_us_splits") if has(("massive", "us_splits")) else None, tiingo
         )
-        return L.us_prices(L.us_prices_raw(massive, tiingo), universe, splits)
+        return L.us_prices(L.us_prices_raw(massive, tiingo, universe), universe, splits)
 
 
 if has(("nasdaqtrader", "us_listings")):

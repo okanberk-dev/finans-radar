@@ -657,14 +657,28 @@ def tiingo_ticker(col: str = "symbol") -> Column:
     return F.regexp_replace(F.col(col), "-", ".")
 
 
-def us_prices_raw(massive: DataFrame | None, tiingo: DataFrame | None) -> DataFrame:
-    """Massive (son 2 yıl, tüm hisseler) ile Tiingo (1962'ye kadar) birleşimi; çakışmada Massive."""
+def us_prices_raw(
+    massive: DataFrame | None, tiingo: DataFrame | None, universe: DataFrame | None = None
+) -> DataFrame:
+    """Massive (son 2 yıl, tüm hisseler) ile Tiingo (1962'ye kadar) birleşimi; çakışmada Massive.
+
+    Evren verilirse pencere işlemlerinden önce süzülür: Massive tüm ABD'yi (~11 bin sembol)
+    getirdiği için süzmeden çalışmak sürücü belleğini aşıyordu.
+    """
+    keep = (
+        universe.select(F.col("symbol").alias("ticker")).distinct()
+        if universe is not None
+        else None
+    )
     parts = []
     if massive is not None:
-        m = drop_meta(latest(massive, ["date", "ticker"]))
+        m = massive if keep is None else massive.join(F.broadcast(keep), "ticker")
+        m = drop_meta(latest(m, ["date", "ticker"]))
         parts.append(m.select(*US_PRICE_COLS).withColumn("source", F.lit("massive")))
     if tiingo is not None:
-        t = drop_meta(latest(tiingo, ["symbol", "date"])).withColumn("ticker", tiingo_ticker())
+        t = tiingo.withColumn("ticker", tiingo_ticker())
+        t = t if keep is None else t.join(F.broadcast(keep), "ticker")
+        t = drop_meta(latest(t, ["symbol", "date"]))
         parts.append(t.select(*US_PRICE_COLS).withColumn("source", F.lit("tiingo")))
     if not parts:
         raise ValueError("ABD fiyat kaynağı yok")
