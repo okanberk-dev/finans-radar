@@ -40,7 +40,7 @@
         "       round(usd * 100, 1) AS usd_pct,\n",
         "       month\n",
         "FROM finans.gold.asset_returns_latest\n",
-        "WHERE horizon IN (1, 12, 36, 60)\n",
+        "WHERE horizon IN (1, 12, 36, 60, 120, 240)\n",
         "ORDER BY horizon, reel_tl_pct DESC NULLS LAST\n"
       ]
     },

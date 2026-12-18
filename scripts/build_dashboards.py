@@ -204,7 +204,7 @@ SELECT asset, horizon,
        round(usd * 100, 1) AS usd_pct,
        month
 FROM {CAT}.gold.asset_returns_latest
-WHERE horizon IN (1, 12, 36, 60)
+WHERE horizon IN (1, 12, 36, 60, 120, 240)
 ORDER BY horizon, reel_tl_pct DESC NULLS LAST
 """,
 )
