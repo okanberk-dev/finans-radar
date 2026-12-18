@@ -278,6 +278,44 @@ WHERE chg_12m_real IS NOT NULL AND age_years BETWEEN 0 AND 10
 ORDER BY reel_12a_pct DESC
 """,
 )
+konut_il = dataset(
+    "ds_konut_il",
+    "İl bazında konut",
+    f"""
+SELECT il, month AS ceyrek, round(price_m2) AS m2_fiyat_tl, round(rent_m2, 1) AS m2_kira_tl,
+       round(gross_yield * 100, 2) AS brut_kira_getirisi_pct, round(payback_years, 1) AS amortisman_yil,
+       round(chg_12m_nominal * 100, 1) AS nominal_12a_pct, round(chg_12m_real * 100, 1) AS reel_12a_pct,
+       round(chg_12m_usd * 100, 1) AS usd_12a_pct, round(usd_value) AS m2_fiyat_usd
+FROM {CAT}.gold.konut_il_latest WHERE il_key <> 'TR' ORDER BY reel_12a_pct DESC NULLS LAST
+""",
+)
+konut_tr = dataset(
+    "ds_konut_tr",
+    "Türkiye konut özeti",
+    f"""
+SELECT round(price_m2) AS m2_fiyat_tl, round(gross_yield * 100, 2) AS brut_kira_getirisi_pct,
+       round(chg_12m_real * 100, 1) AS reel_12a_pct
+FROM {CAT}.gold.konut_il_latest WHERE il_key = 'TR'
+""",
+)
+konut_kfe = dataset(
+    "ds_konut_kfe",
+    "Konut fiyat endeksi (bölgeler)",
+    f"""
+SELECT region AS bolge, month, round(chg_12m_real * 100, 1) AS reel_12a_pct,
+       round(chg_12m_nominal * 100, 1) AS nominal_12a_pct, round(chg_12m_usd * 100, 1) AS usd_12a_pct
+FROM {CAT}.gold.konut_kfe WHERE month >= DATE'2015-01-01' AND region_code IN ('TR', 'TR10', 'TR51', 'TR31', 'TR61')
+""",
+)
+konut_kfe_latest = dataset(
+    "ds_konut_kfe_latest",
+    "Bölgelerin son 12 aylık değişimi",
+    f"""
+SELECT region AS bolge, month, round(chg_12m_nominal * 100, 1) AS nominal_12a_pct,
+       round(chg_12m_real * 100, 1) AS reel_12a_pct, round(chg_12m_usd * 100, 1) AS usd_12a_pct
+FROM {CAT}.gold.konut_kfe_latest ORDER BY reel_12a_pct DESC
+""",
+)
 freshness = dataset(
     "ds_freshness",
     "Veri tazeliği",
@@ -562,6 +600,81 @@ page(
             17,
             12,
             10,
+        ),
+    ],
+)
+
+page(
+    "p_konut",
+    "Konut",
+    [
+        text(
+            "konut_header",
+            [
+                "## Konut piyasası (TCMB)",
+                "İl bazında m² satış fiyatı ve m² kira (değerleme raporları, çeyreklik), brüt kira getirisi "
+                "= yıllık kira / fiyat. Bölge endeksi TCMB Konut Fiyat Endeksi. Reel = TÜFE ile.",
+            ],
+            0,
+            0,
+        ),
+        counter("c_konut_m2", konut_tr, "m2_fiyat_tl", "Türkiye ort. m² fiyatı (TL)", 0, 2),
+        counter(
+            "c_konut_yield", konut_tr, "brut_kira_getirisi_pct", "Brüt kira getirisi (%)", 4, 2
+        ),
+        counter("c_konut_real", konut_tr, "reel_12a_pct", "Reel 12 ay değişim (%)", 8, 2),
+        chart(
+            "l_kfe_real",
+            "line",
+            konut_kfe,
+            "month",
+            "temporal",
+            "reel_12a_pct",
+            "Konut fiyatları: reel 12 aylık değişim (%)",
+            0,
+            5,
+            12,
+            7,
+            color="bolge",
+            x_title="Ay",
+            y_title="Reel %",
+        ),
+        table(
+            "t_konut_il",
+            konut_il,
+            [
+                ("il", "İl"),
+                ("ceyrek", "Çeyrek"),
+                ("m2_fiyat_tl", "m² fiyat (TL)"),
+                ("m2_fiyat_usd", "m² fiyat (USD)"),
+                ("m2_kira_tl", "m² kira (TL/ay)"),
+                ("brut_kira_getirisi_pct", "Brüt kira getirisi %"),
+                ("amortisman_yil", "Amortisman (yıl)"),
+                ("nominal_12a_pct", "Nominal 12 ay %"),
+                ("reel_12a_pct", "Reel 12 ay %"),
+                ("usd_12a_pct", "USD 12 ay %"),
+            ],
+            "İller",
+            0,
+            12,
+            12,
+            12,
+        ),
+        table(
+            "t_konut_kfe",
+            konut_kfe_latest,
+            [
+                ("bolge", "Bölge"),
+                ("month", "Ay"),
+                ("nominal_12a_pct", "Nominal 12 ay %"),
+                ("reel_12a_pct", "Reel 12 ay %"),
+                ("usd_12a_pct", "USD 12 ay %"),
+            ],
+            "Bölgeler (KFE)",
+            0,
+            24,
+            12,
+            8,
         ),
     ],
 )

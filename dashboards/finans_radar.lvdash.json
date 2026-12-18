@@ -115,6 +115,44 @@
       ]
     },
     {
+      "name": "ds_konut_il",
+      "displayName": "İl bazında konut",
+      "queryLines": [
+        "SELECT il, month AS ceyrek, round(price_m2) AS m2_fiyat_tl, round(rent_m2, 1) AS m2_kira_tl,\n",
+        "       round(gross_yield * 100, 2) AS brut_kira_getirisi_pct, round(payback_years, 1) AS amortisman_yil,\n",
+        "       round(chg_12m_nominal * 100, 1) AS nominal_12a_pct, round(chg_12m_real * 100, 1) AS reel_12a_pct,\n",
+        "       round(chg_12m_usd * 100, 1) AS usd_12a_pct, round(usd_value) AS m2_fiyat_usd\n",
+        "FROM finans.gold.konut_il_latest WHERE il_key <> 'TR' ORDER BY reel_12a_pct DESC NULLS LAST\n"
+      ]
+    },
+    {
+      "name": "ds_konut_tr",
+      "displayName": "Türkiye konut özeti",
+      "queryLines": [
+        "SELECT round(price_m2) AS m2_fiyat_tl, round(gross_yield * 100, 2) AS brut_kira_getirisi_pct,\n",
+        "       round(chg_12m_real * 100, 1) AS reel_12a_pct\n",
+        "FROM finans.gold.konut_il_latest WHERE il_key = 'TR'\n"
+      ]
+    },
+    {
+      "name": "ds_konut_kfe",
+      "displayName": "Konut fiyat endeksi (bölgeler)",
+      "queryLines": [
+        "SELECT region AS bolge, month, round(chg_12m_real * 100, 1) AS reel_12a_pct,\n",
+        "       round(chg_12m_nominal * 100, 1) AS nominal_12a_pct, round(chg_12m_usd * 100, 1) AS usd_12a_pct\n",
+        "FROM finans.gold.konut_kfe WHERE month >= DATE'2015-01-01' AND region_code IN ('TR', 'TR10', 'TR51', 'TR31', 'TR61')\n"
+      ]
+    },
+    {
+      "name": "ds_konut_kfe_latest",
+      "displayName": "Bölgelerin son 12 aylık değişimi",
+      "queryLines": [
+        "SELECT region AS bolge, month, round(chg_12m_nominal * 100, 1) AS nominal_12a_pct,\n",
+        "       round(chg_12m_real * 100, 1) AS reel_12a_pct, round(chg_12m_usd * 100, 1) AS usd_12a_pct\n",
+        "FROM finans.gold.konut_kfe_latest ORDER BY reel_12a_pct DESC\n"
+      ]
+    },
+    {
       "name": "ds_freshness",
       "displayName": "Veri tazeliği",
       "queryLines": [
@@ -1324,6 +1362,405 @@
             "y": 17,
             "width": 12,
             "height": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "p_konut",
+      "displayName": "Konut",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "konut_header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Konut piyasası (TCMB)\n",
+                "\n",
+                "İl bazında m² satış fiyatı ve m² kira (değerleme raporları, çeyreklik), brüt kira getirisi = yıllık kira / fiyat. Bölge endeksi TCMB Konut Fiyat Endeksi. Reel = TÜFE ile.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_konut_m2",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_konut_tr",
+                  "fields": [
+                    {
+                      "name": "m2_fiyat_tl",
+                      "expression": "`m2_fiyat_tl`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "m2_fiyat_tl",
+                  "displayName": "Türkiye ort. m² fiyatı (TL)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Türkiye ort. m² fiyatı (TL)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_konut_yield",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_konut_tr",
+                  "fields": [
+                    {
+                      "name": "brut_kira_getirisi_pct",
+                      "expression": "`brut_kira_getirisi_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "brut_kira_getirisi_pct",
+                  "displayName": "Brüt kira getirisi (%)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Brüt kira getirisi (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_konut_real",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_konut_tr",
+                  "fields": [
+                    {
+                      "name": "reel_12a_pct",
+                      "expression": "`reel_12a_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "reel_12a_pct",
+                  "displayName": "Reel 12 ay değişim (%)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Reel 12 ay değişim (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 2,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "l_kfe_real",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_konut_kfe",
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "avg(reel_12a_pct)",
+                      "expression": "AVG(`reel_12a_pct`)"
+                    },
+                    {
+                      "name": "bolge",
+                      "expression": "`bolge`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Ay"
+                },
+                "y": {
+                  "fieldName": "avg(reel_12a_pct)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Reel %"
+                },
+                "color": {
+                  "fieldName": "bolge",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "bolge"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Konut fiyatları: reel 12 aylık değişim (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "t_konut_il",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_konut_il",
+                  "fields": [
+                    {
+                      "name": "il",
+                      "expression": "`il`"
+                    },
+                    {
+                      "name": "ceyrek",
+                      "expression": "`ceyrek`"
+                    },
+                    {
+                      "name": "m2_fiyat_tl",
+                      "expression": "`m2_fiyat_tl`"
+                    },
+                    {
+                      "name": "m2_fiyat_usd",
+                      "expression": "`m2_fiyat_usd`"
+                    },
+                    {
+                      "name": "m2_kira_tl",
+                      "expression": "`m2_kira_tl`"
+                    },
+                    {
+                      "name": "brut_kira_getirisi_pct",
+                      "expression": "`brut_kira_getirisi_pct`"
+                    },
+                    {
+                      "name": "amortisman_yil",
+                      "expression": "`amortisman_yil`"
+                    },
+                    {
+                      "name": "nominal_12a_pct",
+                      "expression": "`nominal_12a_pct`"
+                    },
+                    {
+                      "name": "reel_12a_pct",
+                      "expression": "`reel_12a_pct`"
+                    },
+                    {
+                      "name": "usd_12a_pct",
+                      "expression": "`usd_12a_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "il",
+                    "displayName": "İl"
+                  },
+                  {
+                    "fieldName": "ceyrek",
+                    "displayName": "Çeyrek"
+                  },
+                  {
+                    "fieldName": "m2_fiyat_tl",
+                    "displayName": "m² fiyat (TL)"
+                  },
+                  {
+                    "fieldName": "m2_fiyat_usd",
+                    "displayName": "m² fiyat (USD)"
+                  },
+                  {
+                    "fieldName": "m2_kira_tl",
+                    "displayName": "m² kira (TL/ay)"
+                  },
+                  {
+                    "fieldName": "brut_kira_getirisi_pct",
+                    "displayName": "Brüt kira getirisi %"
+                  },
+                  {
+                    "fieldName": "amortisman_yil",
+                    "displayName": "Amortisman (yıl)"
+                  },
+                  {
+                    "fieldName": "nominal_12a_pct",
+                    "displayName": "Nominal 12 ay %"
+                  },
+                  {
+                    "fieldName": "reel_12a_pct",
+                    "displayName": "Reel 12 ay %"
+                  },
+                  {
+                    "fieldName": "usd_12a_pct",
+                    "displayName": "USD 12 ay %"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "İller"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 12,
+            "height": 12
+          }
+        },
+        {
+          "widget": {
+            "name": "t_konut_kfe",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_konut_kfe_latest",
+                  "fields": [
+                    {
+                      "name": "bolge",
+                      "expression": "`bolge`"
+                    },
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "nominal_12a_pct",
+                      "expression": "`nominal_12a_pct`"
+                    },
+                    {
+                      "name": "reel_12a_pct",
+                      "expression": "`reel_12a_pct`"
+                    },
+                    {
+                      "name": "usd_12a_pct",
+                      "expression": "`usd_12a_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "bolge",
+                    "displayName": "Bölge"
+                  },
+                  {
+                    "fieldName": "month",
+                    "displayName": "Ay"
+                  },
+                  {
+                    "fieldName": "nominal_12a_pct",
+                    "displayName": "Nominal 12 ay %"
+                  },
+                  {
+                    "fieldName": "reel_12a_pct",
+                    "displayName": "Reel 12 ay %"
+                  },
+                  {
+                    "fieldName": "usd_12a_pct",
+                    "displayName": "USD 12 ay %"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Bölgeler (KFE)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 24,
+            "width": 12,
+            "height": 8
           }
         }
       ]
