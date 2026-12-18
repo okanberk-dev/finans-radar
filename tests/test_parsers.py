@@ -433,14 +433,14 @@ def test_de_constituents_and_dax_annual():
 
 
 def test_tuik_dataflows_and_csv():
-    from finans_radar.ingest.connectors.tuik import parse_dataflows, parse_sdmx_csv
+    from finans_radar.ingest.connectors.tuik import flow_group, parse_dataflows, parse_sdmx_csv
 
     xml = b"""<?xml version="1.0"?>
 <message:Structure xmlns:message="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message"
   xmlns:structure="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/structure"
   xmlns:common="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common">
  <message:Structures><structure:Dataflows>
-  <structure:Dataflow id="DF_KONUT_SATIS" agencyID="TR" version="1.0">
+  <structure:Dataflow id="DF_SATIS_SEKLI_DURUMU_ILILCE_V3" agencyID="TR" version="1.0">
    <common:Name xml:lang="tr">Konut Sat\xc4\xb1\xc5\x9f \xc4\xb0statistikleri</common:Name>
    <common:Name xml:lang="en">House Sales</common:Name>
    <structure:Structure><Ref id="DSD_KONUT" version="1.2" agencyID="TR"/></structure:Structure>
@@ -450,8 +450,8 @@ def test_tuik_dataflows_and_csv():
   </structure:Dataflow>
  </structure:Dataflows></message:Structures></message:Structure>"""
     flows = parse_dataflows(xml)
-    assert list(flows["dataflow_id"]) == ["DF_KONUT_SATIS", "DF_EMISYON"]
-    assert list(flows["selected"]) == [1, 0]
+    assert list(flows["dataflow_id"]) == ["DF_SATIS_SEKLI_DURUMU_ILILCE_V3", "DF_EMISYON"]
+    assert flows.iloc[0]["group"] == "housing" and pd.isna(flows.iloc[1]["group"])
     assert flows.iloc[0]["dsd_id"] == "DSD_KONUT" and flows.iloc[0]["dsd_version"] == "1.2"
 
     csv_text = (
@@ -464,6 +464,14 @@ def test_tuik_dataflows_and_csv():
     row = df.iloc[0]
     assert row["series_key"] == "M.TR100._T" and row["value"] == 25000
     assert row["dimensions"] == "FREQ=M;REF_AREA=TR100;SATIS_TUR=_T"
+
+    labelled = (
+        "DATAFLOW,FREQ: Frekans,REF_AREA: Bölge,TIME_PERIOD: Dönem,OBS_VALUE,OBS_VALUE\n"
+        "TR:X(1.0),M: Aylık,TR100: İstanbul,2026-11,12,12\n"
+    )
+    df2 = parse_sdmx_csv(labelled, "X")
+    assert df2.iloc[0]["series_key"] == "M.TR100" and df2.iloc[0]["value"] == 12
+    assert flow_group("DF_MOTORLU_KARA_TASIT_MARKA_V2") == "vehicles"
 
 
 def test_tcmb_fx_old_lira_is_redenominated():

@@ -43,6 +43,7 @@ BRONZE_DATASETS: list[tuple[str, str]] = [
     ("tsb", "kasko_values"),
     ("tuik", "dataflows"),
     ("tuik", "housing"),
+    ("tuik", "vehicles"),
 ]
 
 

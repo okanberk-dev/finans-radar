@@ -157,3 +157,10 @@ if has(("tuik", "housing")):
     @mv("tuik_housing", "TÜİK konut, kira, yapı izni ve inşaat serileri (uzun biçim)")
     def tuik_housing():
         return L.tuik_series(read("bronze.tuik_housing"), read("bronze.tuik_dataflows"))
+
+
+if has(("tuik", "vehicles")):
+
+    @mv("tuik_vehicles", "TÜİK motorlu taşıt kayıtları ve devirleri (marka, model yılı, il)")
+    def tuik_vehicles():
+        return L.tuik_series(read("bronze.tuik_vehicles"), read("bronze.tuik_dataflows"))

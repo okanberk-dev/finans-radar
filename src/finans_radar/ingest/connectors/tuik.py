@@ -7,14 +7,16 @@ Belgeler: https://veriportali.tuik.gov.tr/tr/sdmx-web-service-documentation
 - Veri: GET {BASE}/data/TR,{akış},{sürüm}?format=SDMX-CSV
 robots.txt tüm botlara (Claude dahil) izin veriyor.
 
-Konut ve inşaat ile ilgili akışlar adlarına göre seçilir: konut satışları (il/ilçe),
-yapı izinleri, inşaat maliyet endeksi, kira vb. Her akış ayda bir bütün olarak indirilir.
+Akışlar kimlikleriyle seçilir (FLOW_GROUPS): konut satışları (il/ilçe), yabancılara satış,
+inşaat maliyet ve üretim endeksleri, ilçe nüfusu; ayrıca motorlu taşıt kayıtları.
+Her akış ayda bir bütün olarak indirilir.
 """
 
 from __future__ import annotations
 
 import io
 import logging
+import re
 from collections.abc import Iterator
 from datetime import date
 
@@ -31,17 +33,32 @@ BASE = "https://nsiws.tuik.gov.tr/rest"
 TOKEN_URL = "https://giris.tuik.gov.tr/realms/web/protocol/openid-connect/token"
 CLIENT_ID = "nsi-ws-consumer"
 
-# Akış adlarında (Türkçe, küçük harf) aranacak ifadeler
-FLOW_KEYWORDS = (
-    "konut",
-    "kira",
-    "yapı izin",
-    "yapı kullanma",
-    "inşaat",
-    "bina",
-    "gayrimenkul",
-    "tapu",
-)
+# Seçilen veri akışları (katalogdan doğrulandı, 2026-12). Ad araması Türkçe büyük/küçük
+# harf ("İ") ve "kiralama" gibi eşleşmeler yüzünden güvenilir değil; kimlikle seçilir.
+FLOW_GROUPS: dict[str, tuple[str, ...]] = {
+    "housing": (
+        "DF_SATIS_SEKLI_DURUMU_ILILCE_V3",  # konut satışları: il/ilçe, ilk el/ikinci el, ipotekli/diğer
+        "DF_SATIS_SEKLI_SATIS_DURUMU_V3",  # aynı, Türkiye
+        "DF_YABANCILARA_SATILAR_ILILCE_V3",  # yabancılara satış: il/ilçe
+        "DF_YABANCILARA_SATIS_V3",
+        "DF_UYRUKLARA_GORE_SATISLAR_V3",
+        "DF_UYRUKLARA_GORE_ILILCE_V3",
+        "DF_CINSIYETE_GORE_SATISLAR_V3",
+        "DF_UFE_INSAAT_V1",  # inşaat maliyet endeksi
+        "DF_INSAAT_URETIM_ENDEKS_C",  # inşaat üretim endeksi
+        "DF_ADNKS_T22",  # il/ilçe nüfusu (kişi başı satış için)
+    ),
+    "vehicles": ("DF_MOTORLU_KARA_TASIT_",),  # trafiğe kayıt: marka, model yılı, il (önek)
+}
+
+
+def flow_group(dataflow_id: str) -> str | None:
+    for group, ids in FLOW_GROUPS.items():
+        for ref in ids:
+            if dataflow_id == ref or (ref.endswith("_") and dataflow_id.startswith(ref)):
+                return group
+    return None
+
 
 NS = {
     "structure": "http://www.sdmx.org/resources/sdmxml/schemas/v2_1/structure",
@@ -55,7 +72,7 @@ FLOW_SCHEMA = {
     "name_en": "string",
     "dsd_id": "string",
     "dsd_version": "string",
-    "selected": "long",
+    "group": "string",
 }
 
 DATA_SCHEMA = {
@@ -70,7 +87,7 @@ DATA_SCHEMA = {
 NON_DIMENSIONS = {"DATAFLOW", "TIME_PERIOD", "OBS_VALUE", "OBS_STATUS", "OBS_FLAG", "OBS_CONF"}
 
 
-def parse_dataflows(xml: bytes, keywords: tuple[str, ...] = FLOW_KEYWORDS) -> pd.DataFrame:
+def parse_dataflows(xml: bytes) -> pd.DataFrame:
     root = etree.fromstring(xml)
     rows = []
     for flow in root.iter(f"{{{NS['structure']}}}Dataflow"):
@@ -90,15 +107,34 @@ def parse_dataflows(xml: bytes, keywords: tuple[str, ...] = FLOW_KEYWORDS) -> pd
                 "name_en": names.get("en"),
                 "dsd_id": ref.get("id") if ref is not None else None,
                 "dsd_version": ref.get("version") if ref is not None else None,
-                "selected": int(any(k in name_tr.lower() for k in keywords)),
+                "group": flow_group(flow.get("id") or ""),
             }
         )
     return conform(pd.DataFrame(rows, columns=list(FLOW_SCHEMA)), FLOW_SCHEMA)
 
 
+def _unique_columns(cols: list[str]) -> list[str]:
+    """'FREQ: Frekans' -> 'FREQ'; tekrar eden başlıklara sıra eki."""
+    seen: dict[str, int] = {}
+    out = []
+    for c in cols:
+        base = re.sub(r"\.\d+$", "", str(c).split(":")[0].strip().upper())  # pandas: 'X.1'
+        n = seen.get(base, 0)
+        seen[base] = n + 1
+        out.append(base if n == 0 else f"{base}__{n}")
+    return out
+
+
 def parse_sdmx_csv(text: str, dataflow_id: str) -> pd.DataFrame:
     df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
-    dims = [c for c in df.columns if c.upper() not in NON_DIMENSIONS]
+    df.columns = _unique_columns(list(df.columns))
+    if "OBS_VALUE" not in df.columns or "TIME_PERIOD" not in df.columns:
+        raise ValueError(f"Beklenmeyen SDMX-CSV başlığı: {text[:300]!r}")
+    # 'M: Aylık' biçimindeki değerlerden kodu al
+    for c in df.columns:
+        if c not in ("OBS_VALUE",):
+            df[c] = df[c].str.split(":").str[0].str.strip()
+    dims = [c for c in df.columns if c not in NON_DIMENSIONS and "__" not in c]
     out = pd.DataFrame(
         {
             "dataflow_id": dataflow_id,
@@ -108,9 +144,9 @@ def parse_sdmx_csv(text: str, dataflow_id: str) -> pd.DataFrame:
             )
             if dims
             else "",
-            "time_period": df.get("TIME_PERIOD"),
-            "value": pd.to_numeric(df.get("OBS_VALUE"), errors="coerce"),
-            "obs_status": df.get("OBS_STATUS"),
+            "time_period": df["TIME_PERIOD"],
+            "value": pd.to_numeric(df["OBS_VALUE"].str.replace(",", "."), errors="coerce"),
+            "obs_status": df["OBS_STATUS"] if "OBS_STATUS" in df.columns else None,
         }
     )
     return conform(out.dropna(subset=["value"]), DATA_SCHEMA)
@@ -119,14 +155,20 @@ def parse_sdmx_csv(text: str, dataflow_id: str) -> pd.DataFrame:
 @register
 class Tuik(Connector):
     name = "tuik"
-    description = "TÜİK SDMX: konut satışları (il/ilçe), yapı izinleri, inşaat maliyetleri"
+    description = "TÜİK SDMX: konut satışları (il/ilçe), inşaat maliyetleri, taşıt kayıtları"
     datasets = {
         "dataflows": Dataset(
             "dataflows", "TÜİK veri akışı kataloğu", "monthly", requires=("tuik_api_key",)
         ),
         "housing": Dataset(
             "housing",
-            "Konut, kira, yapı izni ve inşaat akışlarının tüm gözlemleri",
+            "Konut satışları (il/ilçe), yabancılara satış, inşaat maliyet/üretim, ilçe nüfusu",
+            "monthly",
+            requires=("tuik_api_key",),
+        ),
+        "vehicles": Dataset(
+            "vehicles",
+            "Trafiğe kayıt ve devirler: marka, model yılı, il (motorlu kara taşıtları)",
             "monthly",
             requires=("tuik_api_key",),
         ),
@@ -153,7 +195,7 @@ class Tuik(Connector):
         if dataset == "dataflows":
             yield Batch(flows, f"snapshot={date.today().isoformat()}")
             return
-        for row in flows[flows["selected"] == 1].itertuples():
+        for row in flows[flows["group"] == dataset].itertuples():
             key = f"dataflow={row.dataflow_id}/month={month}"
             if ctx.should_skip(key):
                 continue
