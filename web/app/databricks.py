@@ -52,7 +52,8 @@ def query_arrow(sql: str, max_wait_s: int = 900) -> pa.Table:
                 "on_wait_timeout": "CONTINUE",
             },
         )
-        r.raise_for_status()
+        if r.status_code >= 400:
+            raise DatabricksError(f"HTTP {r.status_code}: {r.text[:400]}")
         body = r.json()
         sid = body["statement_id"]
         started = time.monotonic()
