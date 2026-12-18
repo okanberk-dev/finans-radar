@@ -90,12 +90,15 @@ if HAS_FX and HAS_CPI:
         )
         return L.asset_returns(read("gold.asset_monthly"), read("silver.cpi_monthly"), usd)
 
-    @mv("asset_returns_latest", "Her varlık ve vade için en son ayın getirileri")
+    @mv("asset_returns_latest", "Her varlık ve vade için reel getirisi olan en son ayın getirileri")
     def asset_returns_latest():
         from pyspark.sql import Window
 
         r = read("gold.asset_returns")
-        w = Window.partitionBy("asset", "horizon").orderBy(F.col("month").desc())
+        # TÜFE bir ay gecikmeli: reel getirisi hesaplanabilen en son ay tercih edilir
+        w = Window.partitionBy("asset", "horizon").orderBy(
+            F.col("real_try").isNull().asc(), F.col("month").desc()
+        )
         return r.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
 
 
