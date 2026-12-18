@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 
 from pyspark.sql import DataFrame, SparkSession
@@ -50,22 +51,45 @@ BRONZE_DATASETS: list[tuple[str, str]] = [
 
 
 @functools.cache
-def available(source: str, dataset: str) -> bool:
-    """Veri setinde en az bir parquet var mı?
+@functools.lru_cache(maxsize=1)
+def _files_api():
+    """Databricks SDK Files API; yerel testlerde (SDK kimliği yoksa) None."""
+    try:
+        from databricks.sdk import WorkspaceClient
 
-    os.walk volume (FUSE) üzerinde her girdiye stat attığı için binlerce dosyalı klasörlerde
-    pipeline başlangıcını saatlerce uzatabiliyor. Bu yüzden yalnızca isim listesi (listdir) ve
-    en fazla iki seviye, her seviyede tek alt klasör.
+        return WorkspaceClient().files
+    except Exception:
+        return None
+
+
+def _entries(path: str) -> list[tuple[str, bool]] | None:
+    """Klasörün ilk birkaç girdisi (ad, klasör mü). Yoksa None.
+
+    Volume'u FUSE üzerinden listelemek (os.listdir/os.walk) binlerce dosyalı ve yazılmakta olan
+    klasörlerde dakikalarca kilitleniyor ve pipeline başlangıcını saatlerce bekletiyordu (ADR-015).
+    Files API ilk sayfayı ~0,2 sn'de döndürür; yalnızca ilk sayfa okunur.
     """
+    api = _files_api()
+    try:
+        if api is not None:
+            it = api.list_directory_contents(path, page_size=20)
+            return [(e.name, bool(e.is_directory)) for e in itertools.islice(it, 20)]
+        return [(n, os.path.isdir(f"{path}/{n}")) for n in sorted(os.listdir(path))[:20]]
+    except Exception:
+        return None
+
+
+@functools.lru_cache(maxsize=None)
+def available(source: str, dataset: str) -> bool:
+    """Veri setinde en az bir parquet var mı? (en fazla üç seviye, her seviyede ilk alt klasör)"""
     path = f"{RAW_ROOT}/{source}/{dataset}"
     for _ in range(3):
-        try:
-            names = os.listdir(path)
-        except OSError:
+        entries = _entries(path)
+        if not entries:
             return False
-        if any(n.endswith(".parquet") for n in names):
+        if any(name.endswith(".parquet") and not is_dir for name, is_dir in entries):
             return True
-        subdirs = sorted(n for n in names if "=" in n and not n.endswith(".parquet"))
+        subdirs = sorted(name.rstrip("/") for name, is_dir in entries if is_dir and "=" in name)
         if not subdirs:
             return False
         path = f"{path}/{subdirs[0]}"

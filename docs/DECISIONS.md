@@ -69,3 +69,7 @@ Massive grouped daily tek istekte tüm ABD hisselerini verir ama ücretsiz pland
 ## ADR-014: BIST 1998-2015 bültenleri (2026-12-18)
 
 2015-11 sonuna kadar günlük bülten iki seans halinde ayrı .xls dosyalarındadır. Gün sonu satırı: açılış 1. seanstan, kapanış son işlem gören seanstan, en düşük/en yüksek iki seansın min/max'ı, tutar/adet/işlem sayısı toplamı. 1 Ocak 2005 YTL geçişi öncesi değerler çevrilir (fiyat /1.000, tutar /1.000.000, adet /1.000); 2004-12-29 kapanışı ile 2005-01-03 önceki kapanışının eşleşmesiyle doğrulandı. Yalnızca `.E` (pay) ve `.F` (ETF) kodları alınır.
+
+## ADR-015: Pipeline'da volume listesi Files API ile (2026-12-18)
+
+Pipeline, hangi bronze tablolarının tanımlanacağına volume'daki dosyalara bakarak karar verir. Bu kontrol `os.walk` ile FUSE üzerinden yapılıyordu; binlerce dosyalı ve backfill sırasında yazılmakta olan klasörlerde (`bist/equity_daily`, `bist/gold_daily`) FUSE listelemesi 20 sn'den uzun kilitlendi ve güncellemeler saatlerce "Initializing" aşamasında kaldı. Artık Databricks SDK Files API'si ile yalnızca ilk sayfa (20 girdi) okunuyor (~0,2 sn); sonuçlar önbellekte.
