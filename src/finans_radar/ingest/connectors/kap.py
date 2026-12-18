@@ -20,7 +20,7 @@ import pandas as pd
 from bs4 import BeautifulSoup
 
 from finans_radar.core.frames import conform
-from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext
+from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext, month_starts
 from finans_radar.ingest.registry import register
 
 log = logging.getLogger(__name__)
@@ -144,12 +144,64 @@ def parse_report_html(html: str, meta: dict) -> pd.DataFrame:
     return conform(df, REPORT_SCHEMA)
 
 
+DISCLOSURE_CLASSES = ("ODA", "DG")
+# özel durum açıklamaları ve diğer bildirimler
+DISCLOSURE_SCHEMA = {
+    "disclosure_index": "long",
+    "publish_ts": "timestamp",
+    "stock_codes": "string",
+    "company": "string",
+    "subject": "string",
+    "summary": "string",
+    "disclosure_class": "string",
+    "disclosure_type": "string",
+    "disclosure_category": "string",
+    "is_late": "long",
+    "attachment_count": "long",
+    "url": "string",
+}
+
+
+def parse_disclosure_list(items: list[dict]) -> pd.DataFrame:
+    rows = [
+        {
+            "disclosure_index": d.get("disclosureIndex"),
+            "publish_ts": d.get("publishDate"),
+            "stock_codes": d.get("stockCodes"),
+            "company": d.get("kapTitle"),
+            "subject": d.get("subject"),
+            "summary": d.get("summary"),
+            "disclosure_class": d.get("disclosureClass"),
+            "disclosure_type": d.get("disclosureType"),
+            "disclosure_category": d.get("disclosureCategory"),
+            "is_late": int(bool(d.get("isLate"))),
+            "attachment_count": d.get("attachmentCount"),
+            "url": DISCLOSURE_URL.format(index=d.get("disclosureIndex")),
+        }
+        for d in items
+        if d.get("stockCodes") and not d.get("fundCode")
+    ]
+    df = pd.DataFrame(rows, columns=list(DISCLOSURE_SCHEMA))
+    # KAP saatleri İstanbul saatidir
+    df["publish_ts"] = pd.to_datetime(
+        df["publish_ts"], format="%d.%m.%Y %H:%M:%S", errors="coerce"
+    ).dt.tz_localize("Europe/Istanbul")
+    return conform(df.drop_duplicates("disclosure_index"), DISCLOSURE_SCHEMA)
+
+
 @register
 class KAP(Connector):
     name = "kap"
     description = "KAP şirket listesi ve finansal raporlar"
     datasets = {
         "companies": Dataset("companies", "BIST şirket listesi (KAP)", "weekly"),
+        "disclosures": Dataset(
+            "disclosures",
+            "Şirket bildirimleri: özel durum açıklamaları ve diğer bildirimler (başlık, özet, bağlantı)",
+            "daily",
+            lookback_days=3,
+            backfill_start=date(2019, 1, 1),
+        ),
         "financial_reports": Dataset(
             "financial_reports",
             "Finansal rapor bildirimlerinden bilanço, gelir tablosu ve nakit akışı kalemleri",
@@ -166,12 +218,18 @@ class KAP(Connector):
         df = parse_companies_excel(self.http.get(COMPANIES_URL).content)
         yield Batch(df, f"snapshot={date.today().isoformat()}")
 
-    def _search(self, start: date, end: date) -> list[dict]:
+    def _search(
+        self,
+        start: date,
+        end: date,
+        disclosure_class: str = "FR",
+        subjects: tuple[str, ...] = (FINANCIAL_REPORT_SUBJECT,),
+    ) -> list[dict]:
         payload = {
             "fromDate": start.isoformat(),
             "toDate": end.isoformat(),
-            "disclosureClass": "FR",
-            "subjectList": [FINANCIAL_REPORT_SUBJECT],
+            "disclosureClass": disclosure_class,
+            "subjectList": list(subjects),
             "mkkMemberOidList": [],
             "inactiveMkkMemberOidList": [],
             "bdkMemberOidList": [],
@@ -182,8 +240,34 @@ class KAP(Connector):
         if len(found) >= SEARCH_SPLIT_AT and start < end:
             # Olası sonuç sınırına karşı pencereyi ikiye böl
             mid = start + (end - start) // 2
-            return self._search(mid + timedelta(days=1), end) + self._search(start, mid)
+            return self._search(
+                mid + timedelta(days=1), end, disclosure_class, subjects
+            ) + self._search(start, mid, disclosure_class, subjects)
         return found
+
+    def _fetch_disclosures(self, ctx: FetchContext) -> Iterator[Batch]:
+        """Şirket bildirimleri (haber akışı): ay ay, haftalık aramalarla."""
+        for month in month_starts(ctx.start, ctx.end):
+            key = f"month={month:%Y-%m}"
+            month_end = min(
+                ctx.end,
+                date(month.year + (month.month == 12), month.month % 12 + 1, 1) - timedelta(days=1),
+            )
+            # Son bir haftaya değen ay her çalıştırmada baştan çekilir (dosya tüm ayı içerir)
+            recent = month_end >= ctx.end - timedelta(days=7)
+            if not recent and ctx.should_skip(key):
+                continue
+            try:
+                items: list[dict] = []
+                day, last = month, month_end
+                while day <= last:
+                    stop = min(last, day + timedelta(days=6))
+                    for cls in DISCLOSURE_CLASSES:
+                        items.extend(self._search(day, stop, cls, ()))
+                    day = stop + timedelta(days=1)
+                yield Batch(parse_disclosure_list(items), key)
+            except Exception as exc:
+                yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
 
     def iter_financial_reports(self, start: date, end: date) -> Iterator[dict]:
         """Yeniden eskiye aylık pencerelerle finansal rapor bildirimleri (fonlar hariç)."""

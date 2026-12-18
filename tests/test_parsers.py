@@ -536,3 +536,65 @@ def test_tuik_structure_codes():
     assert list(df["code_id"]) == ["TR100", "1103"]
     assert df.iloc[1]["name_tr"] == "Kadıköy" and df.iloc[1]["parent_id"] == "TR100"
     assert set(df["dimension_id"]) == {"REF_AREA"}
+
+
+def test_sec_filings_parse():
+    from finans_radar.ingest.connectors.sec import parse_filings
+
+    subs = {
+        "cik": "320193",
+        "filings": {
+            "recent": {
+                "accessionNumber": [
+                    "0000320193-26-000010",
+                    "0000320193-26-000009",
+                    "0000320193-08-000001",
+                ],
+                "filingDate": ["2026-11-01", "2026-10-30", "2008-01-01"],
+                "reportDate": ["2026-09-27", "2026-10-30", ""],
+                "acceptanceDateTime": ["2026-11-01T16:05:00.000Z", "2026-10-30T16:30:00.000Z", ""],
+                "form": ["10-K", "8-K", "8-K"],
+                "items": ["", "2.02,9.01", "8.01"],
+                "primaryDocument": ["aapl-20260927.htm", "a8k.htm", "x.htm"],
+                "primaryDocDescription": ["10-K", "8-K", "8-K"],
+            }
+        },
+    }
+    df = parse_filings(subs, "AAPL")
+    assert list(df["form"]) == ["10-K", "8-K"]  # 2010 öncesi elendi
+    assert df.iloc[1]["items"] == "2.02,9.01"
+    assert df.iloc[0]["url"] == (
+        "https://www.sec.gov/Archives/edgar/data/320193/000032019326000010/aapl-20260927.htm"
+    )
+    assert str(df.iloc[0]["filing_date"]) == "2026-11-01"
+
+
+def test_kap_disclosure_list():
+    from finans_radar.ingest.connectors.kap import parse_disclosure_list
+
+    items = [
+        {
+            "disclosureIndex": 2,
+            "publishDate": "16.12.2026 23:36:29",
+            "stockCodes": "METEN",
+            "kapTitle": "METGÜN",
+            "subject": "Pay Geri Alımı",
+            "summary": "Pay Geri Alımı",
+            "disclosureClass": "ODA",
+            "isLate": False,
+            "attachmentCount": 1,
+        },
+        {
+            "disclosureIndex": 3,
+            "publishDate": "16.12.2026 10:00:00",
+            "stockCodes": None,
+            "fundCode": "ABC",
+            "subject": "Fon",
+        },
+        {"disclosureIndex": 2, "publishDate": "16.12.2026 23:36:29", "stockCodes": "METEN"},
+    ]
+    df = parse_disclosure_list(items)
+    assert len(df) == 1
+    row = df.iloc[0]
+    assert row["url"] == "https://www.kap.org.tr/tr/Bildirim/2"
+    assert str(row["publish_ts"]) == "2026-12-16 20:36:29+00:00"  # TSİ -> UTC

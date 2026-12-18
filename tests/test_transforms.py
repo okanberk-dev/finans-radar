@@ -591,3 +591,12 @@ def test_bist_duplicate_rows_and_noise_ratios(spark):
     assert out[date(2026, 1, 6)]["close"] == 71.0
     assert out[date(2026, 1, 5)]["adj_close"] == pytest.approx(70.0)
     assert not any(r["corporate_action_day"] for r in out.values())
+
+
+def test_kap_disclosures_explode(spark):
+    df = spark.createDataFrame(
+        [(1, "AKBNK, AKGRT", "Özel durum", ts(1)), (1, "AKBNK, AKGRT", "Özel durum", ts(2))],
+        "disclosure_index long, stock_codes string, subject string, _ingested_at timestamp",
+    )
+    out = sorted(r["symbol"] for r in L.kap_disclosures(df).collect())
+    assert out == ["AKBNK", "AKGRT"]

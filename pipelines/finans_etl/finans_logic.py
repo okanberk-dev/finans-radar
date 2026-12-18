@@ -1372,3 +1372,15 @@ def housing_sales(tuik: DataFrame, codes: DataFrame) -> DataFrame:
         .withColumn("sales_12m", F.when(F.col("_months") == 12, F.col("sales_12m")))
         .drop("_months")
     )
+
+
+def kap_disclosures(df: DataFrame) -> DataFrame:
+    """KAP bildirimleri, her ilgili hisse için bir satır."""
+    d = drop_meta(latest(df, ["disclosure_index"]))
+    return d.withColumn(
+        "symbol", F.explode(F.split(F.regexp_replace("stock_codes", r"\s", ""), ","))
+    ).where(F.col("symbol") != "")
+
+
+def sec_filings(df: DataFrame) -> DataFrame:
+    return drop_meta(latest(df, ["accession", "ticker"]))

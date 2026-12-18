@@ -173,3 +173,17 @@ if has(("tuik", "codelists")):
         return L.drop_meta(
             L.latest(read("bronze.tuik_codelists"), ["dsd_id", "dimension_id", "code_id"])
         )
+
+
+if has(("kap", "disclosures")):
+
+    @mv("kap_disclosures", "KAP şirket bildirimleri (haber akışı), hisse başına satır")
+    def kap_disclosures():
+        return L.kap_disclosures(read("bronze.kap_disclosures"))
+
+
+if has(("sec", "filings")):
+
+    @mv("sec_filings", "ABD şirketlerinin önemli SEC başvuruları (8-K, 10-K, 10-Q)")
+    def sec_filings():
+        return L.sec_filings(read("bronze.sec_filings"))

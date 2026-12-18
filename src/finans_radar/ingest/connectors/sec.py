@@ -95,6 +95,64 @@ def latest_periodic_filing(submissions: dict) -> str | None:
     return None
 
 
+FILING_FORMS = {
+    "8-K",
+    "8-K/A",
+    "10-K",
+    "10-K/A",
+    "10-Q",
+    "20-F",
+    "6-K",
+    "DEF 14A",
+    "S-1",
+    "SC 13D",
+    "SC 13G",
+}
+FILING_SCHEMA = {
+    "cik": "string",
+    "ticker": "string",
+    "accession": "string",
+    "form": "string",
+    "filing_date": "date",
+    "report_date": "date",
+    "accepted_ts": "timestamp",
+    "items": "string",
+    "description": "string",
+    "url": "string",
+}
+
+
+def parse_filings(submissions: dict, ticker: str | None, since: str = "2010-01-01") -> pd.DataFrame:
+    """submissions.filings.recent: önemli formlar (8-K, 10-K, 10-Q, ...) ve EDGAR bağlantısı."""
+    cik = str(submissions.get("cik", "")).zfill(10)
+    recent = submissions.get("filings", {}).get("recent", {})
+    df = pd.DataFrame(recent)
+    if df.empty:
+        return conform(pd.DataFrame(columns=list(FILING_SCHEMA)), FILING_SCHEMA)
+    df = df[df["form"].isin(FILING_FORMS) & (df["filingDate"] >= since)]
+    acc_nodash = df["accessionNumber"].str.replace("-", "", regex=False)
+    out = pd.DataFrame(
+        {
+            "cik": cik,
+            "ticker": ticker,
+            "accession": df["accessionNumber"],
+            "form": df["form"],
+            "filing_date": pd.to_datetime(df["filingDate"], errors="coerce"),
+            "report_date": pd.to_datetime(df.get("reportDate"), errors="coerce"),
+            "accepted_ts": pd.to_datetime(df.get("acceptanceDateTime"), errors="coerce", utc=True),
+            "items": df.get("items"),
+            "description": df.get("primaryDocDescription"),
+            "url": "https://www.sec.gov/Archives/edgar/data/"
+            + str(int(cik or 0))
+            + "/"
+            + acc_nodash
+            + "/"
+            + df["primaryDocument"].fillna(""),
+        }
+    )
+    return conform(out, FILING_SCHEMA)
+
+
 def parse_companyfacts(payload: dict, ticker: str | None) -> pd.DataFrame:
     rows = []
     cik = str(payload.get("cik", "")).zfill(10)
@@ -143,6 +201,12 @@ class SEC(Connector):
             "weekly",
             requires=("sec_user_agent",),
         ),
+        "filings": Dataset(
+            "filings",
+            "Önemli SEC başvuruları (8-K gelişme bildirimleri, 10-K, 10-Q): tarih, kalemler, bağlantı",
+            "daily",
+            requires=("sec_user_agent",),
+        ),
     }
 
     def _headers(self) -> dict[str, str]:
@@ -163,6 +227,13 @@ class SEC(Connector):
                 subs = self.http.get(
                     SUBMISSIONS_URL.format(cik=row.cik), headers=self._headers()
                 ).json()
+                if dataset == "filings":
+                    filings = parse_filings(subs, row.ticker)
+                    latest = filings["accession"].max() if len(filings) else "none"
+                    key = f"cik={row.cik}/latest={latest}"
+                    if not ctx.should_skip(key):
+                        yield Batch(filings, key)
+                    continue
                 accn = latest_periodic_filing(subs) or "none"
                 key = f"cik={row.cik}/accn={accn}"
                 if ctx.should_skip(key):
