@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -98,8 +99,12 @@ def to_json(obj: Any) -> str:
 
 
 templates.env.filters.update(num=tr_num, pct=tr_pct, big=tr_big, sign=sign_class, tojs=to_json)
+# Statik dosyalar değişince tarayıcı önbelleği yenilensin: içerik özeti sürüm olarak eklenir
+STATIC_VER = hashlib.sha256(
+    b"".join((HERE / "static" / n).read_bytes() for n in ("app.js", "style.css"))
+).hexdigest()[:10]
 templates.env.globals.update(
-    DISCLAIMER=config.DISCLAIMER, TERMS=glossary.TERMS, term=glossary.short
+    DISCLAIMER=config.DISCLAIMER, TERMS=glossary.TERMS, term=glossary.short, STATIC_VER=STATIC_VER
 )
 
 
