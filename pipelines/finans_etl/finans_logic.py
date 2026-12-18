@@ -97,10 +97,23 @@ def bist_equity_daily(read: Reader) -> DataFrame:
     """
     df = read("bronze.bist_equity_daily").where(F.col("instrument_group") == "EQT")
     df = drop_meta(latest(df, ["trade_date", "code"])).where(F.col("close") > 0)
+    # Aynı gün aynı sembolün birden çok satırı olabiliyor (farklı işlem yöntemi/kod, ör. toptan
+    # işlem). Asıl satır en yüksek işlem hacimli olandır; diğerleri düzeltme oranını bozuyordu.
+    main = Window.partitionBy("symbol", "trade_date").orderBy(
+        F.col("traded_value").desc_nulls_last(), F.col("num_trades").desc_nulls_last()
+    )
+    df = df.withColumn("_rn", F.row_number().over(main)).where(F.col("_rn") == 1).drop("_rn")
     w = Window.partitionBy("symbol").orderBy("trade_date")
     prev = F.lag("close").over(w)
     ratio = F.when((prev > 0) & (F.col("prev_close") > 0), F.col("prev_close") / prev)
-    ratio = F.when(F.abs(ratio - 1) < 0.0005, F.lit(1.0)).otherwise(F.coalesce(ratio, F.lit(1.0)))
+    # Kurumsal işlemler baz fiyatı düşürür (oran < 1); oran > 1 yalnızca ters bölünmede (> 1,5)
+    # anlamlı, aradaki değerler askı/referans fiyat gürültüsü sayılır.
+    ratio = (
+        F.when(ratio.isNull(), F.lit(1.0))
+        .when(F.abs(ratio - 1) < 0.0005, F.lit(1.0))
+        .when((ratio > 1) & (ratio < 1.5), F.lit(1.0))
+        .otherwise(ratio)
+    )
     after = w.rowsBetween(1, Window.unboundedFollowing)
     return (
         df.withColumn("adj_ratio", ratio)

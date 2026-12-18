@@ -540,3 +540,54 @@ def test_housing_sales(spark):
     assert last["mortgage_share_12m"] == pytest.approx(240 / 2400)
     assert last["first_hand_share_12m"] == pytest.approx(360 / 2400)
     assert out[date(2025, 6, 1)]["sales_12m"] is None  # 12 ay dolmadan yok
+
+
+def test_bist_duplicate_rows_and_noise_ratios(spark):
+    cols = (
+        "trade_date date, code string, symbol string, name string, market string, market_group string, "
+        "instrument_group string, open double, high double, low double, close double, prev_close double, "
+        "vwap double, traded_value double, traded_volume double, num_trades double, in_bist100 long, "
+        "in_bist30 long, in_participation_all long, _ingested_at timestamp"
+    )
+
+    def row(d, code, close, prev, value):
+        return (
+            d,
+            code,
+            "Y",
+            "Y AS",
+            "Z",
+            None,
+            "EQT",
+            close,
+            close,
+            close,
+            close,
+            prev,
+            close,
+            value,
+            1.0,
+            1.0,
+            1,
+            0,
+            0,
+            ts(1),
+        )
+
+    rows = [
+        row(date(2026, 1, 5), "Y.E", 70.0, 70.0, 1e9),
+        # aynı gün ikinci satır (toptan işlem): küçük hacim, anlamsız baz fiyat
+        row(date(2026, 1, 6), "Y.E", 71.0, 70.0, 1e9),
+        row(date(2026, 1, 6), "Y.HE", 70.5, 6.9, 3e4),
+        # askı sonrası referans fiyat %8 yukarıda: düzeltme sayılmaz
+        row(date(2026, 1, 20), "Y.E", 77.0, 76.7, 1e9),
+    ]
+    df = spark.createDataFrame(rows, cols)
+    out = {
+        r["trade_date"]: r
+        for r in L.bist_equity_daily({"bronze.bist_equity_daily": df}.get).collect()
+    }
+    assert len(out) == 3
+    assert out[date(2026, 1, 6)]["close"] == 71.0
+    assert out[date(2026, 1, 5)]["adj_close"] == pytest.approx(70.0)
+    assert not any(r["corporate_action_day"] for r in out.values())
