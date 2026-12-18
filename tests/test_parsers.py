@@ -307,7 +307,12 @@ def test_redact_hides_keys():
 def _legacy_sheet(rows: list[list], with_open: bool) -> pd.DataFrame:
     header = [None, "HİSSE\nSENEDİNİN\nKODU", "HİSSE SENEDİNİN ADI", "ÖNCEKİ\nKAPANIŞ\nFİYATI"]
     header += ["AÇILIŞ\nFİYATI"] if with_open else []
-    header += ["EN DÜŞÜK\nFİYAT", "EN YÜKSEK\nFİYAT", "KAPANIŞ\nFİYATI", "AĞIRLIKLI\nORTALAMA\nFİYAT"]
+    header += [
+        "EN DÜŞÜK\nFİYAT",
+        "EN YÜKSEK\nFİYAT",
+        "KAPANIŞ\nFİYATI",
+        "AĞIRLIKLI\nORTALAMA\nFİYAT",
+    ]
     header += ["TOPLAM\nİŞLEM\nHACMİ", "TOPLAM\nİŞLEM \nADEDİ", "TOPLAM\nSÖZLEŞME\nSAYISI"]
     top = [[None] * len(header) for _ in range(9)]
     top[8][0] = "HİSSE SENETLERİ PİYASASI - ULUSAL PAZAR"
@@ -321,7 +326,19 @@ def test_legacy_two_sessions_and_redenomination():
         {
             "N1- 1": _legacy_sheet(
                 [
-                    [None, "AAAAA.E", "A ŞİRKETİ", 8300, 8200, 8400, 8350, 8300, 830e6, 100_000, 10],
+                    [
+                        None,
+                        "AAAAA.E",
+                        "A ŞİRKETİ",
+                        8300,
+                        8200,
+                        8400,
+                        8350,
+                        8300,
+                        830e6,
+                        100_000,
+                        10,
+                    ],
                     [None, "BBBBB.V", "VARANT", 10, 10, 10, 10, 10, 1e6, 100, 1],
                 ],
                 with_open=False,

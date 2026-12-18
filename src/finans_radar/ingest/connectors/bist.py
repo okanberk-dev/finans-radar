@@ -200,12 +200,16 @@ def parse_legacy_session(sheets: dict[str, pd.DataFrame]) -> pd.DataFrame:
             ),
             None,
         )
-        cols = [snake(v) if isinstance(v, str) else f"_c{j}" for j, v in enumerate(raw.loc[header_idx])]
+        cols = [
+            snake(v) if isinstance(v, str) else f"_c{j}" for j, v in enumerate(raw.loc[header_idx])
+        ]
         body = raw.loc[header_idx + 1 :].copy()
         body.columns = cols
         code_col = next(c for c in cols if c.endswith("kodu"))
         name_col = next((c for c in cols if c.endswith("adi")), None)
-        body = body[body[code_col].map(lambda v: isinstance(v, str) and bool(LEGACY_CODE.match(v.strip())))]
+        body = body[
+            body[code_col].map(lambda v: isinstance(v, str) and bool(LEGACY_CODE.match(v.strip())))
+        ]
         if body.empty:
             continue
         out = pd.DataFrame({"code": body[code_col].str.strip()})
@@ -216,7 +220,9 @@ def parse_legacy_session(sheets: dict[str, pd.DataFrame]) -> pd.DataFrame:
         out["market_sub"] = sheet_name.strip()[0]
         frames.append(out)
     if not frames:
-        return pd.DataFrame(columns=["code", "name", *LEGACY_COLUMNS.values(), "market", "market_sub"])
+        return pd.DataFrame(
+            columns=["code", "name", *LEGACY_COLUMNS.values(), "market", "market_sub"]
+        )
     return pd.concat(frames, ignore_index=True).drop_duplicates("code")
 
 
