@@ -152,6 +152,61 @@ def parse_sdmx_csv(text: str, dataflow_id: str) -> pd.DataFrame:
     return conform(out.dropna(subset=["value"]), DATA_SCHEMA)
 
 
+CODE_SCHEMA = {
+    "dsd_id": "string",
+    "dimension_id": "string",
+    "codelist_id": "string",
+    "code_id": "string",
+    "name_tr": "string",
+    "name_en": "string",
+    "parent_id": "string",
+}
+
+XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+
+
+def parse_structure(xml: bytes, dsd_id: str) -> pd.DataFrame:
+    """DSD + bağlı kod listeleri: her boyutun kodlarına Türkçe/İngilizce ad."""
+    root = etree.fromstring(xml)
+    st = f"{{{NS['structure']}}}"
+    codelists: dict[str, list[dict]] = {}
+    for cl in root.iter(f"{st}Codelist"):
+        codes = []
+        for code in cl.iter(f"{st}Code"):
+            names = {
+                n.get(XML_LANG): (n.text or "").strip() for n in code.findall("common:Name", NS)
+            }
+            parent = code.find(f"{st}Parent/Ref")
+            if parent is None:
+                parent = code.find(f"{st}Parent/{{*}}Ref")
+            codes.append(
+                {
+                    "code_id": code.get("id"),
+                    "name_tr": names.get("tr"),
+                    "name_en": names.get("en"),
+                    "parent_id": parent.get("id") if parent is not None else None,
+                }
+            )
+        codelists[cl.get("id")] = codes
+    rows = []
+    for dim in root.iter(f"{st}Dimension"):
+        ref = dim.find(f"{st}LocalRepresentation/{st}Enumeration/Ref")
+        if ref is None:
+            ref = dim.find(f"{st}LocalRepresentation/{st}Enumeration/{{*}}Ref")
+        if ref is None or ref.get("id") not in codelists:
+            continue
+        for code in codelists[ref.get("id")]:
+            rows.append(
+                {
+                    "dsd_id": dsd_id,
+                    "dimension_id": dim.get("id"),
+                    "codelist_id": ref.get("id"),
+                    **code,
+                }
+            )
+    return conform(pd.DataFrame(rows, columns=list(CODE_SCHEMA)), CODE_SCHEMA)
+
+
 GENERIC_NS = "http://www.sdmx.org/resources/sdmxml/schemas/v2_1/data/generic"
 CSV_ACCEPT = "application/vnd.sdmx.data+csv;version=1.0.0"
 
@@ -208,6 +263,12 @@ class Tuik(Connector):
             "monthly",
             requires=("tuik_api_key",),
         ),
+        "codelists": Dataset(
+            "codelists",
+            "Seçili akışların boyut kodları ve adları (il/ilçe, satış türü, marka...)",
+            "monthly",
+            requires=("tuik_api_key",),
+        ),
         "vehicles": Dataset(
             "vehicles",
             "Trafiğe kayıt ve devirler: marka, model yılı, il (motorlu kara taşıtları)",
@@ -236,6 +297,22 @@ class Tuik(Connector):
         month = date.today().strftime("%Y-%m")
         if dataset == "dataflows":
             yield Batch(flows, f"snapshot={date.today().isoformat()}")
+            return
+        if dataset == "codelists":
+            chosen = flows[flows["group"].notna()].drop_duplicates(["dsd_id", "dsd_version"])
+            for row in chosen.itertuples():
+                key = f"dsd={row.dsd_id}/month={month}"
+                if ctx.should_skip(key):
+                    continue
+                try:
+                    resp = self.http.get(
+                        f"{BASE}/datastructure/TR/{row.dsd_id}/{row.dsd_version}",
+                        params={"references": "children"},
+                        headers=self._auth(),
+                    )
+                    yield Batch(parse_structure(resp.content, row.dsd_id), key)
+                except Exception as exc:
+                    yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
             return
         for row in flows[flows["group"] == dataset].itertuples():
             key = f"dataflow={row.dataflow_id}/month={month}"

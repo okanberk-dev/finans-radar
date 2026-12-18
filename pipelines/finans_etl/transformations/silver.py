@@ -164,3 +164,12 @@ if has(("tuik", "vehicles")):
     @mv("tuik_vehicles", "TÜİK motorlu taşıt kayıtları ve devirleri (marka, model yılı, il)")
     def tuik_vehicles():
         return L.tuik_series(read("bronze.tuik_vehicles"), read("bronze.tuik_dataflows"))
+
+
+if has(("tuik", "codelists")):
+
+    @mv("tuik_codes", "TÜİK boyut kodlarının adları (il/ilçe, satış türü, marka...)")
+    def tuik_codes():
+        return L.drop_meta(
+            L.latest(read("bronze.tuik_codelists"), ["dsd_id", "dimension_id", "code_id"])
+        )

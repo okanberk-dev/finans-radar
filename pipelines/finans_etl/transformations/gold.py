@@ -266,3 +266,29 @@ if has(("evds", "datagroups")) and HAS_FX and HAS_CPI:
             .dropDuplicates(["datagroup_code", "series_key"])
             .withColumn("chg_12m", F.try_divide(F.col("value"), F.col("value_12m_ago")) - 1)
         )
+
+
+if has(("evds", "datagroups")) and HAS_FX and HAS_CPI:
+
+    @mv(
+        "konut_il",
+        "İl bazında konut m² fiyatı, m² kira, brüt kira getirisi; nominal/reel/USD değişim",
+    )
+    def konut_il():
+        return L.housing_by_province(
+            read("silver.evds_series"), read("silver.cpi_monthly"), read("silver.fx_daily")
+        )
+
+    @mv("konut_il_latest", "İl bazında son çeyrek konut fiyatı, kira getirisi ve 12 aylık değişim")
+    def konut_il_latest():
+        return L.latest_per(read("gold.konut_il"), ["il_key"])
+
+    @mv("konut_kfe", "TCMB Konut Fiyat Endeksi: bölge bazında aylık, nominal/reel/USD değişim")
+    def konut_kfe():
+        return L.housing_price_index(
+            read("silver.evds_series"), read("silver.cpi_monthly"), read("silver.fx_daily")
+        )
+
+    @mv("konut_kfe_latest", "Konut fiyat endeksi: her bölgenin son ayı")
+    def konut_kfe_latest():
+        return L.latest_per(read("gold.konut_kfe"), ["region_code"])

@@ -1,5 +1,3 @@
 # Her satır ayrı paralel iş olarak çalışır; main'e push edilince tetiklenir.
 # Biçim: finans-ingest alt komutu (run ... / schedule ...). Var olan dosyalar atlanır.
-# 2026-12-18 14:20 TSİ: TÜİK XML ayrıştırma düzeltmesinden sonra yeniden
-run tuik.housing
-run tuik.vehicles
+run tuik.codelists

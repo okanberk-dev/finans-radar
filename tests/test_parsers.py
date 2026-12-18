@@ -506,3 +506,33 @@ def test_tuik_generic_xml():
     assert list(df["value"]) == [20000.0, 21000.5]
     assert df.iloc[0]["series_key"] == "M.TR100" and df.iloc[0]["obs_status"] == "A"
     assert df.iloc[0]["dimensions"] == "FREQ=M;REF_AREA=TR100"
+
+
+def test_tuik_structure_codes():
+    from finans_radar.ingest.connectors.tuik import parse_structure
+
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<message:Structure xmlns:message="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message"
+  xmlns:structure="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/structure"
+  xmlns:common="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common">
+ <message:Structures>
+  <structure:Codelists>
+   <structure:Codelist id="CL_ILCE" agencyID="TR" version="1.0">
+    <structure:Code id="TR100"><common:Name xml:lang="tr">İstanbul</common:Name></structure:Code>
+    <structure:Code id="1103"><common:Name xml:lang="tr">Kadıköy</common:Name>
+      <structure:Parent><Ref id="TR100"/></structure:Parent></structure:Code>
+   </structure:Codelist>
+  </structure:Codelists>
+  <structure:DataStructures><structure:DataStructure id="DSD_X" version="1.0">
+   <structure:DataStructureComponents><structure:DimensionList id="DimensionDescriptor">
+    <structure:Dimension id="REF_AREA" position="1"><structure:LocalRepresentation>
+     <structure:Enumeration><Ref id="CL_ILCE" version="1.0" agencyID="TR"/></structure:Enumeration>
+    </structure:LocalRepresentation></structure:Dimension>
+   </structure:DimensionList></structure:DataStructureComponents>
+  </structure:DataStructure></structure:DataStructures>
+ </message:Structures>
+</message:Structure>""".encode()
+    df = parse_structure(xml, "DSD_X")
+    assert list(df["code_id"]) == ["TR100", "1103"]
+    assert df.iloc[1]["name_tr"] == "Kadıköy" and df.iloc[1]["parent_id"] == "TR100"
+    assert set(df["dimension_id"]) == {"REF_AREA"}

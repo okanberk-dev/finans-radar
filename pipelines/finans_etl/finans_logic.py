@@ -228,6 +228,7 @@ def evds_series(read: Reader) -> DataFrame:
     parsed = F.coalesce(
         to_date_safe(p, "dd-MM-yyyy"),
         to_date_safe(p, "yyyy-MM"),
+        to_date_safe(p, "yyyy-M"),  # EVDS aylık: '2010-1'
         F.when(
             quarter != "",
             F.make_date(
@@ -1091,3 +1092,201 @@ def tuik_series(data: DataFrame, flows: DataFrame) -> DataFrame:
     df = drop_meta(latest(data, ["dataflow_id", "series_key", "time_period"]))
     names = latest_snapshot(flows).select("dataflow_id", "name_tr", "name_en").distinct()
     return df.join(names, "dataflow_id", "left").withColumn("period_start", sdmx_period_start())
+
+
+# ---------------------------------------------------------------- konut (EVDS)
+IL_NAMES = {
+    "TR": "Türkiye",
+    "ADANA": "Adana",
+    "ADIYAMAN": "Adıyaman",
+    "AFYONKARAHISAR": "Afyonkarahisar",
+    "AGRI": "Ağrı",
+    "AKSARAY": "Aksaray",
+    "AMASYA": "Amasya",
+    "ANKARA": "Ankara",
+    "ANTALYA": "Antalya",
+    "ARDAHAN": "Ardahan",
+    "ARTVIN": "Artvin",
+    "AYDIN": "Aydın",
+    "BALIKESIR": "Balıkesir",
+    "BARTIN": "Bartın",
+    "BATMAN": "Batman",
+    "BAYBURT": "Bayburt",
+    "BILECIK": "Bilecik",
+    "BINGOL": "Bingöl",
+    "BITLIS": "Bitlis",
+    "BOLU": "Bolu",
+    "BURDUR": "Burdur",
+    "BURSA": "Bursa",
+    "CANAKKALE": "Çanakkale",
+    "CANKIRI": "Çankırı",
+    "CORUM": "Çorum",
+    "DENIZLI": "Denizli",
+    "DIYARBAKIR": "Diyarbakır",
+    "DUZCE": "Düzce",
+    "EDIRNE": "Edirne",
+    "ELAZIG": "Elazığ",
+    "ERZINCAN": "Erzincan",
+    "ERZURUM": "Erzurum",
+    "ESKISEHIR": "Eskişehir",
+    "GAZIANTEP": "Gaziantep",
+    "GIRESUN": "Giresun",
+    "GUMUSHANE": "Gümüşhane",
+    "HAKKARI": "Hakkari",
+    "HATAY": "Hatay",
+    "IGDIR": "Iğdır",
+    "ISPARTA": "Isparta",
+    "ISTANBUL": "İstanbul",
+    "IZMIR": "İzmir",
+    "KAHRAMANMARAS": "Kahramanmaraş",
+    "KARABUK": "Karabük",
+    "KARAMAN": "Karaman",
+    "KARS": "Kars",
+    "KASTAMONU": "Kastamonu",
+    "KAYSERI": "Kayseri",
+    "KILIS": "Kilis",
+    "KIRIKKALE": "Kırıkkale",
+    "KIRKLARELI": "Kırklareli",
+    "KIRSEHIR": "Kırşehir",
+    "KOCAELI": "Kocaeli",
+    "KONYA": "Konya",
+    "KUTAHYA": "Kütahya",
+    "MALATYA": "Malatya",
+    "MANISA": "Manisa",
+    "MARDIN": "Mardin",
+    "MERSIN": "Mersin",
+    "MUGLA": "Muğla",
+    "MUS": "Muş",
+    "NEVSEHIR": "Nevşehir",
+    "NIGDE": "Niğde",
+    "ORDU": "Ordu",
+    "OSMANIYE": "Osmaniye",
+    "RIZE": "Rize",
+    "SAKARYA": "Sakarya",
+    "SAMSUN": "Samsun",
+    "SANLIURFA": "Şanlıurfa",
+    "SIIRT": "Siirt",
+    "SINOP": "Sinop",
+    "SIRNAK": "Şırnak",
+    "SIVAS": "Sivas",
+    "TEKIRDAG": "Tekirdağ",
+    "TOKAT": "Tokat",
+    "TRABZON": "Trabzon",
+    "TUNCELI": "Tunceli",
+    "USAK": "Uşak",
+    "VAN": "Van",
+    "YALOVA": "Yalova",
+    "YOZGAT": "Yozgat",
+    "ZONGULDAK": "Zonguldak",
+}
+# EVDS birim fiyat serilerindeki kısaltmalar -> il anahtarı
+IL_ALIASES = {
+    "AFYON": "AFYONKARAHISAR",
+    "ANK": "ANKARA",
+    "ANTEP": "GAZIANTEP",
+    "IST": "ISTANBUL",
+    "IZM": "IZMIR",
+    "MARAS": "KAHRAMANMARAS",
+    "URFA": "SANLIURFA",
+}
+KFE_REGIONS = {
+    "TR": "Türkiye",
+    "TR10": "İstanbul",
+    "TR21": "Tekirdağ, Edirne, Kırklareli",
+    "TR22": "Balıkesir, Çanakkale",
+    "TR31": "İzmir",
+    "TR32": "Aydın, Denizli, Muğla",
+    "TR33": "Manisa, Afyonkarahisar, Kütahya, Uşak",
+    "TR41": "Bursa, Eskişehir, Bilecik",
+    "TR42": "Kocaeli, Sakarya, Düzce, Bolu, Yalova",
+    "TR51": "Ankara",
+    "TR52": "Konya, Karaman",
+    "TR61": "Antalya, Isparta, Burdur",
+    "TR62": "Adana, Mersin",
+    "TR63": "Hatay, Kahramanmaraş, Osmaniye",
+    "TR7": "Orta Anadolu",
+    "TR8": "Batı Karadeniz",
+    "TR9": "Doğu Karadeniz",
+    "TRA": "Kuzeydoğu Anadolu",
+    "TRB": "Ortadoğu Anadolu",
+    "TRC": "Güneydoğu Anadolu",
+}
+
+
+def _map(d: dict[str, str]) -> Column:
+    return F.create_map(*[F.lit(x) for kv in d.items() for x in kv])
+
+
+def _deflators(cpi: DataFrame, fx: DataFrame) -> DataFrame:
+    """Ay başı -> TÜFE endeksi ve ay sonu USD/TRY."""
+    t = cpi.where(F.col("index_type") == "tufe").select(
+        F.trunc("date", "month").alias("month"), F.col("index_level").alias("cpi")
+    )
+    u = month_end_values(fx.where(F.col("currency") == "USD"), "date", "mid", []).select(
+        "month", F.col("value").alias("usdtry")
+    )
+    return t.join(u, "month", "full")
+
+
+def _with_changes(
+    df: DataFrame, keys: list[str], value: str, months: int, defl: DataFrame
+) -> DataFrame:
+    """`months` önceki değere göre nominal, reel (TÜFE) ve USD bazlı değişim."""
+    d0 = defl.select(
+        F.col("month").alias("_m0"), F.col("cpi").alias("_c0"), F.col("usdtry").alias("_u0")
+    )
+    d1 = defl.select(
+        F.col("month").alias("_m1"), F.col("cpi").alias("_c1"), F.col("usdtry").alias("_u1")
+    )
+    prev = df.select(*keys, F.add_months("month", months).alias("month"), F.col(value).alias("_v0"))
+    out = (
+        df.join(prev, [*keys, "month"], "left")
+        .join(d1, F.col("month") == F.col("_m1"), "left")
+        .join(d0, F.add_months(F.col("month"), -months) == F.col("_m0"), "left")
+    )
+    nominal = div(value, "_v0") - 1
+    return (
+        out.withColumn(f"chg_{months}m_nominal", nominal)
+        .withColumn(f"chg_{months}m_real", div(div(value, "_v0"), div("_c1", "_c0")) - 1)
+        .withColumn(f"chg_{months}m_usd", div(div(value, "_v0"), div("_u1", "_u0")) - 1)
+        .withColumn("usd_value", div(value, "_u1"))
+        .drop("_v0", "_m0", "_c0", "_u0", "_m1", "_c1", "_u1")
+    )
+
+
+def housing_by_province(evds: DataFrame, cpi: DataFrame, fx: DataFrame) -> DataFrame:
+    """İl bazında konut m² fiyatı, m² kirası, brüt kira getirisi ve 12 aylık değişimler (çeyreklik)."""
+    key = F.regexp_extract("series_key", r"^TP_[A-Z]+_(.*)$", 1)
+    key = F.coalesce(_map(IL_ALIASES)[key], key)
+    base = evds.withColumn("il_key", key).withColumn("month", F.trunc("date", "month"))
+    price = base.where(F.col("datagroup_code") == "bie_birimfiyat").select(
+        "il_key", "month", F.col("value").alias("price_m2")
+    )
+    rent = base.where(F.col("datagroup_code") == "bie_bk").select(
+        "il_key", "month", F.col("value").alias("rent_m2")
+    )
+    df = price.join(rent, ["il_key", "month"], "left")
+    df = df.withColumn("il", F.coalesce(_map(IL_NAMES)[F.col("il_key")], F.col("il_key")))
+    df = df.withColumn("gross_yield", div(F.col("rent_m2") * 12, "price_m2")).withColumn(
+        "payback_years", div("price_m2", F.col("rent_m2") * 12)
+    )
+    return _with_changes(df, ["il_key"], "price_m2", 12, _deflators(cpi, fx))
+
+
+def housing_price_index(evds: DataFrame, cpi: DataFrame, fx: DataFrame) -> DataFrame:
+    """TCMB Konut Fiyat Endeksi: bölge bazında aylık, 12 aylık nominal/reel/USD değişim."""
+    df = evds.where(F.col("datagroup_code") == "bie_kfe").select(
+        F.regexp_extract("series_key", r"^TP_KFE_(.*)$", 1).alias("region_code"),
+        F.trunc("date", "month").alias("month"),
+        F.col("value").alias("kfe"),
+    )
+    df = df.withColumn(
+        "region", F.coalesce(_map(KFE_REGIONS)[F.col("region_code")], F.col("region_code"))
+    )
+    return _with_changes(df, ["region_code"], "kfe", 12, _deflators(cpi, fx))
+
+
+def latest_per(df: DataFrame, keys: list[str], order: str = "month") -> DataFrame:
+    """Her anahtar için en son dönemin satırı."""
+    w = Window.partitionBy(*keys).orderBy(F.col(order).desc())
+    return df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")

@@ -462,3 +462,51 @@ def test_cpi_chain_with_oecd_prefix(spark):
     assert out[date(2004, 12, 1)] == (pytest.approx(200.0), "oecd")
     assert out[date(2005, 1, 1)] == (pytest.approx(220.0), "tcmb")
     assert date(2004, 11, 1) not in out  # ilk OECD ayının değişimi bilinmiyor
+
+
+def _defl(spark):
+    cpi = spark.createDataFrame(
+        [(date(2025, 7, 1), "tufe", 100.0), (date(2026, 7, 1), "tufe", 130.0)],
+        "date date, index_type string, index_level double",
+    )
+    fx = spark.createDataFrame(
+        [(date(2025, 7, 31), "USD", 40.0), (date(2026, 7, 31), "USD", 50.0)],
+        "date date, currency string, mid double",
+    )
+    return cpi, fx
+
+
+def test_housing_by_province(spark):
+    evds = spark.createDataFrame(
+        [
+            ("bie_birimfiyat", "TP_BIRIMFIYAT_IST", date(2025, 7, 1), 50000.0),
+            ("bie_birimfiyat", "TP_BIRIMFIYAT_IST", date(2026, 7, 1), 65000.0),
+            ("bie_bk", "TP_BK_ISTANBUL", date(2026, 7, 1), 325.0),
+        ],
+        "datagroup_code string, series_key string, date date, value double",
+    )
+    cpi, fx = _defl(spark)
+    out = {r["month"]: r for r in L.housing_by_province(evds, cpi, fx).collect()}
+    r = out[date(2026, 7, 1)]
+    assert r["il"] == "İstanbul"
+    assert r["gross_yield"] == pytest.approx(325 * 12 / 65000)
+    assert r["chg_12m_nominal"] == pytest.approx(0.30)
+    assert r["chg_12m_real"] == pytest.approx(0.0)  # %30 fiyat, %30 enflasyon
+    assert r["chg_12m_usd"] == pytest.approx(1.3 / 1.25 - 1)
+    latest = L.latest_per(L.housing_by_province(evds, cpi, fx), ["il_key"]).collect()
+    assert len(latest) == 1 and latest[0]["month"] == date(2026, 7, 1)
+
+
+def test_housing_price_index_regions(spark):
+    evds = spark.createDataFrame(
+        [
+            ("bie_kfe", "TP_KFE_TR10", date(2025, 7, 1), 100.0),
+            ("bie_kfe", "TP_KFE_TR10", date(2026, 7, 1), 120.0),
+        ],
+        "datagroup_code string, series_key string, date date, value double",
+    )
+    cpi, fx = _defl(spark)
+    r = [
+        x for x in L.housing_price_index(evds, cpi, fx).collect() if x["month"] == date(2026, 7, 1)
+    ][0]
+    assert r["region"] == "İstanbul" and r["chg_12m_real"] == pytest.approx(1.2 / 1.3 - 1)
