@@ -16,7 +16,7 @@
   <div class="table-wrap tall">
   <table class="data sortable" id="screen">
     <thead><tr>
-      {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}">{{ label }}</th>{% endfor %}
+      {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}"{% if COL_TERMS.get(key) %} title="{{ term(COL_TERMS[key]) }}"{% endif %}>{{ label }}</th>{% endfor %}
     </tr></thead>
     <tbody>
     {% for r in rows %}

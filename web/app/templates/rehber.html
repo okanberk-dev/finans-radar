@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Rehber{% endblock %}
+{% block content %}
+{% set groups = [
+  ('temel', 'Nominal, reel, dolar', ['nominal', 'reel', 'usd', 'tufe']),
+  ('grafik', 'Grafikleri okumak', ['adjusted', 'drawdown', 'crisis', 'market', 'relative']),
+  ('risk', 'Risk ve getiri ölçüleri', ['cagr', 'vol', 'max_dd', 'recovery', 'pos_months', 'after_1y']),
+  ('deger', 'Şirketi değerlemek', ['pe', 'pb', 'roe', 'op_margin', 'debt_to_equity']),
+  ('radar', 'Radar skorları', ['scores', 'momentum', 'liquid']),
+  ('haber', 'Haberler ve veri', ['kap', 'sec', 'delayed']),
+] %}
+<section class="page-head">
+  <div>
+    <h1>Kavramlar rehberi</h1>
+    <p class="lede">Bu sitedeki her sayının ne anlama geldiği, finans bilgisi gerektirmeden. En önemli fikir ilk bölümde: TL'nin değeri sürekli değiştiği için bir getiriye her zaman üç ayrı gözle bakıyoruz.</p>
+  </div>
+</section>
+
+<div class="guide">
+  <nav aria-label="Rehber bölümleri">
+    {% for id, title, keys in groups %}<a href="#{{ id }}">{{ title }}</a>{% endfor %}
+  </nav>
+  <article>
+    {% for id, title, keys in groups %}
+    <section id="{{ id }}">
+      <h2>{{ title }}</h2>
+      {% if id == 'temel' %}
+        <p style="margin:10px 0 18px">Bir yatırımın "ne kadar kazandırdığı" sorusunun tek cevabı yoktur. Türkiye gibi enflasyonun yüksek, kurun oynak olduğu bir ülkede aynı hisse TL olarak ikiye katlanırken dolar bazında yerinde sayabilir, enflasyona göre ise kaybettirebilir. Sitedeki grafiklerde "Nominal TL", "Reel TL" ve "Dolar" düğmeleri bu üç gözü temsil eder.</p>
+        <div class="panel" id="realcalc" style="margin-bottom:22px">
+          <h3 style="margin-bottom:12px">Kendiniz deneyin: reel getiri hesaplayıcı</h3>
+          <div class="calc">
+            <label>Yatırımınızın TL getirisi (%)<input name="nom" inputmode="decimal" value="50"></label>
+            <label>Aynı dönemde enflasyon (%)<input name="inf" inputmode="decimal" value="60"></label>
+            <div><span class="small muted">Reel getiri</span><br><output>–</output></div>
+            <p class="verdict"></p>
+          </div>
+        </div>
+      {% endif %}
+      {% for k in keys %}{% set tt = TERMS[k] %}
+        <div style="margin-top:18px">
+          <h3>{{ tt[0] }}</h3>
+          <p class="short">{{ tt[1] }}</p>
+          <p>{{ tt[2] }}</p>
+        </div>
+      {% endfor %}
+    </section>
+    {% endfor %}
+    <section>
+      <h2>Bu site ne değildir?</h2>
+      <p style="margin-top:8px">Burada gördüğünüz skorlar ve listeler, binlerce hisse arasından incelemeye değer olanları bulmak için bir tarama aracıdır. Geçmiş getiriler geleceği garanti etmez; bir hisseyi almadan önce şirketin işini, borcunu, yönetimini ve size uygun risk düzeyini değerlendirin. {{ DISCLAIMER }}</p>
+    </section>
+  </article>
+</div>
+{% endblock %}

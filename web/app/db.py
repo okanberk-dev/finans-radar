@@ -48,6 +48,18 @@ def rows(sql: str, params: list[Any] | None = None) -> list[dict[str, Any]]:
         cur.close()
 
 
+def execute(sql: str) -> None:
+    global _conn
+    with _lock:
+        if _conn is None:
+            _conn = _build()
+        cur = _conn.cursor()
+    try:
+        cur.execute(sql)
+    finally:
+        cur.close()
+
+
 def one(sql: str, params: list[Any] | None = None) -> dict[str, Any] | None:
     r = rows(sql, params)
     return r[0] if r else None

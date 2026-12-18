@@ -1,0 +1,37 @@
+{% macro heat(v, scale=0.8, digits=1) -%}
+{%- if v is none -%}<td class="muted">–</td>
+{%- else -%}{% set a = [((v if v > 0 else -v) / scale), 1]|min %}<td class="heat {{ 'p' if v > 0 else 'm' }}" style="--a:{{ '%.3f'|format(a) }}" data-v="{{ v }}"><b>{{ v|pct(digits) }}</b></td>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro t(key, label=None) -%}
+<abbr class="t" title="{{ term(key) }}">{{ label or TERMS[key][0] }}</abbr>
+{%- endmacro %}
+
+{% macro explain(keys, summary="Bu ne demek?") -%}
+<details class="explain"><summary>{{ summary }}</summary><div class="body">
+{% for k in keys %}<p><b>{{ TERMS[k][0] }}.</b> {{ TERMS[k][1] }} {{ TERMS[k][2] }}</p>{% endfor %}
+<p><a href="/rehber">Tüm kavramlar</a></p>
+</div></details>
+{%- endmacro %}
+
+{% macro stock_chart(id, payload, lenses, market, crisis_list, height=520, bench_label=None, default_range='5Y', compare=False, log=False) -%}
+<div class="controls" id="{{ id }}-controls">
+  <div class="seg" role="group" aria-label="Mercek">
+    {% for key, label, color, _ in lenses %}<button type="button" data-lens="{{ key }}" data-c="{{ color }}" class="{{ 'on' if loop.first }}">{{ label }}</button>{% endfor %}
+  </div>
+  <div class="toggles">
+    {% if compare %}<button type="button" class="toggle" data-compare>Piyasaya karşı</button>{% endif %}
+    <button type="button" class="toggle{{ ' on' if log }}" data-log title="Logaritmik ölçek: eşit yüzde değişimler eşit yükseklikte görünür; uzun dönemleri karşılaştırmak için">Log ölçek</button>
+    <button type="button" class="toggle on" data-crises>Krizler</button>
+  </div>
+  <div class="ranges" role="group" aria-label="Tarih aralığı">
+    {% for r in ['1A','3A','6A','YB','1Y','3Y','5Y','10Y','Tümü'] %}<button type="button" data-range="{{ r }}" class="{{ 'on' if r == default_range }}">{{ r }}</button>{% endfor %}
+  </div>
+</div>
+<div class="chart" id="{{ id }}" style="height:{{ height }}px" role="img" aria-label="Fiyat grafiği"></div>
+<div class="window-stats" id="{{ id }}-stats" aria-live="polite"></div>
+<script>window.addEventListener('load', () => FR.stock('{{ id }}', {{ payload|tojs }}, {
+  lenses: {{ lenses|tojs }}, market: '{{ market }}', crises: {{ crisis_list|tojs }},
+  benchLabel: {{ (bench_label or '')|tojs }}, defaultRange: '{{ default_range }}', log: {{ 'true' if log else 'false' }} }));</script>
+{%- endmacro %}

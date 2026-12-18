@@ -1,42 +1,77 @@
 {% extends "base.html" %}
+{% from "_macros.html" import t, explain, stock_chart %}
 {% block title %}Radar{% endblock %}
 {% block content %}
-<section class="hero">
-  <div>
-    <h1>Fırsat radarı</h1>
-    <p class="muted">Likit hisseler arasında değer, kalite, reel büyüme, momentum ve risk skorlarının bileşimi. Skorlar yüzdeliktir (0–1); en üstteki 30 hisse listelenir.</p>
+
+<section>
+  <div class="page-head">
+    <div>
+      <h1>Son 12 ayda enflasyonu kim yendi?</h1>
+      <p class="lede">
+        {% if cpi12 and cpi12.yoy is not none %}Yıllık enflasyon {{ cpi12.yoy|pct }} ({{ cpi12.date.strftime('%m.%Y') }}, TÜFE). {% endif %}
+        Gri çubuk TL olarak artışı, renkli çubuk enflasyondan arındırılmış (reel) getiriyi gösterir.
+        Renkli çubuk sıfırın sağındaysa, o varlığı tutan birinin satın alma gücü artmıştır.
+      </p>
+    </div>
+    {% if stats %}
+    <div class="figures" style="min-width:320px; border-top:0">
+      <div><span>Taranan likit BIST hissesi</span><b>{{ stats.liquid }}</b></div>
+      <div><span>Son BIST işlem günü</span><b>{{ stats.last_day.strftime('%d.%m.%Y') if stats.last_day else '–' }}</b></div>
+    </div>
+    {% endif %}
   </div>
-  <div class="stats">
-    <div class="stat"><span>Taranan likit BIST hissesi</span><b>{{ stats.liquid if stats else '–' }}</b></div>
-    <div class="stat"><span>Son BIST günü</span><b>{{ stats.last_day if stats else '–' }}</b></div>
-    <div class="stat"><span>ABD'de taranan</span><b>{{ us|length }}</b></div>
-  </div>
+  {% if assets %}
+    <div class="chart" id="race" style="height:{{ 70 + assets|length * 34 }}px; margin-top:18px"></div>
+    <script>window.addEventListener('load', () => FR.race('race', {{ assets|tojs }}));</script>
+    {{ explain(['nominal', 'reel', 'usd'], 'Nominal ve reel getiri arasındaki fark nedir?') }}
+  {% else %}
+    <p class="empty">Varlık getirileri henüz hesaplanmadı.</p>
+  {% endif %}
 </section>
 
-{% if assets %}
-<section class="card">
-  <h2>Son 12 ayda varlıklar <small class="muted">({{ assets[0].month.strftime('%Y-%m') }})</small></h2>
-  <div class="chart" id="assets12" style="height:300px"></div>
-  <script>window.addEventListener('load', () => FR.bars('assets12', {{ assets|tojs }}, 'asset', [['real_try','Reel TL'],['usd','USD'],['nominal_try','Nominal TL']]));</script>
+<section>
+  <div class="sec-head"><div><h2>Şu an piyasalar</h2>
+    <p>Döviz, altın ve endeks fiyatları anlık; ABD hisseleri 15 dakika gecikmeli. Borsa İstanbul'un anlık verisi ücretsiz yayın araçlarında bulunmadığı için BIST bilgileri son işlem gününün kapanışıdır.</p></div></div>
+  <div class="live"><div id="tape"></div></div>
+  <p class="small muted" style="margin-top:6px"><a href="https://tr.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a> ile anlık piyasa verisi</p>
+  <script>window.addEventListener('load', () => FR.tv('tape', 'embed-widget-ticker-tape.js', {
+    symbols: [
+      {proName: 'FX_IDC:USDTRY', title: 'Dolar/TL'}, {proName: 'FX_IDC:EURTRY', title: 'Euro/TL'},
+      {proName: 'FX_IDC:XAUTRYG', title: 'Gram altın'}, {proName: 'OANDA:XAUUSD', title: 'Ons altın $'},
+      {proName: 'FOREXCOM:SPXUSD', title: 'S&P 500'}, {proName: 'FOREXCOM:NSXUSD', title: 'Nasdaq 100'},
+      {proName: 'XETR:DAX', title: 'DAX'}, {proName: 'TVC:UKOIL', title: 'Brent petrol'},
+      {proName: 'BITSTAMP:BTCUSD', title: 'Bitcoin'}
+    ], showSymbolLogo: false, displayMode: 'adaptive'}));</script>
+</section>
+
+{% if mkt %}
+<section>
+  <div class="sec-head"><div><h2>Borsa İstanbul, 1998'den bugüne</h2>
+    <p>İşlem gören tüm hisselerin eşit ağırlıklı ortalaması. "Reel TL" ve "Dolar" mercekleriyle bakınca, TL olarak yükselen borsanın enflasyon ve kur karşısında ne yaptığı görülür. Gölgeli alanlar krizlerdir.</p></div></div>
+  {{ stock_chart('mkt', mkt.chart, mkt.lenses, 'bist', crisis_list, 480, None, '10Y', False, True) }}
+  {{ explain(['market', 'crisis', 'drawdown']) }}
 </section>
 {% endif %}
 
-{% for title, rows, prefix, key in [('BIST: ilk 30', bist, '/bist/', 'symbol'), ('ABD: ilk 30', us, '/abd/', 'symbol')] %}
-<section class="card">
-  <h2>{{ title }}</h2>
+{% for title, rows, prefix, desc in [
+  ('Radarda öne çıkan BIST hisseleri', bist, '/bist/', 'Değer, kalite, reel büyüme, momentum ve risk skorlarının bileşimine göre ilk 30 likit hisse.'),
+  ('Radarda öne çıkan ABD hisseleri', us, '/abd/', 'S&P 500 ve Nasdaq-100 üyeleri arasında aynı yöntemle ilk 30.')] %}
+<section>
+  <div class="sec-head"><div><h2>{{ title }}</h2><p>{{ desc }} Bu bir tarama sinyalidir, al-sat önerisi değildir.</p></div>
+    <a href="{{ prefix }}">Tüm listeyi aç</a></div>
   {% if rows %}
-  <div class="table-wrap">
+  <div class="panel flush table-wrap">
   <table class="data sortable">
     <thead><tr>
-      <th data-type="num">#</th><th>Sembol</th><th>Şirket</th><th data-type="num">Kapanış</th><th data-type="num">Skor</th>
-      <th data-type="num">F/K</th><th data-type="num">PD/DD</th><th data-type="num">ROE</th><th data-type="num">12 ay</th>
-      <th data-type="num">Oynaklık</th><th>Gerekçe</th><th>Uyarı</th>
+      <th data-type="num" class="l">Sıra</th><th class="l">Sembol</th><th class="l">Şirket</th><th data-type="num">Kapanış</th>
+      <th data-type="num">{{ t('scores', 'Skor') }}</th><th data-type="num">{{ t('pe', 'F/K') }}</th><th data-type="num">{{ t('pb', 'PD/DD') }}</th>
+      <th data-type="num">{{ t('roe', 'ROE') }}</th><th data-type="num">12 ay</th><th data-type="num">{{ t('vol', 'Oynaklık') }}</th><th class="l">Öne çıkanlar</th>
     </tr></thead>
     <tbody>
     {% for r in rows %}
       <tr>
-        <td data-v="{{ r.rank }}">{{ r.rank }}</td>
-        <td><a class="sym" href="{{ prefix }}{{ r.symbol }}">{{ r.symbol }}</a></td>
+        <td class="l" data-v="{{ r.rank }}">{{ r.rank }}</td>
+        <td class="l"><a class="sym" href="{{ prefix }}{{ r.symbol }}">{{ r.symbol }}</a></td>
         <td class="name">{{ r.name or '' }}</td>
         <td data-v="{{ r.close }}">{{ r.close|num }}</td>
         <td data-v="{{ r.composite_score }}"><span class="score" style="--s:{{ r.composite_score or 0 }}">{{ r.composite_score|num(2) }}</span></td>
@@ -45,16 +80,30 @@
         <td data-v="{{ r.roe }}" class="{{ r.roe|sign }}">{{ r.roe|pct }}</td>
         <td data-v="{{ r.ret_12m }}" class="{{ r.ret_12m|sign }}">{{ r.ret_12m|pct }}</td>
         <td data-v="{{ r.vol_3m }}">{{ r.vol_3m|pct }}</td>
-        <td class="note">{{ r.reasons or '' }}</td>
-        <td class="note warn">{{ r.warnings or '' }}</td>
+        <td class="note">{{ r.reasons or '' }}{% if r.warnings %}<br><span class="warn">{{ r.warnings }}</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
   {% else %}
-  <p class="muted">Henüz veri yok. ABD için Massive/Tiingo fiyatları ve SEC bilançoları gerekir.</p>
+  <p class="empty">Henüz veri yok.</p>
   {% endif %}
 </section>
 {% endfor %}
+
+{% if news %}
+<section>
+  <div class="sec-head"><div><h2>Son özel durum açıklamaları</h2><p>{{ term('kap') }}</p></div><a href="/haberler">Tüm bildirimler</a></div>
+  <ul class="feed">
+  {% for n in news %}
+    <li>
+      <time>{{ n.publish_ts.strftime('%d.%m %H:%M') if n.publish_ts else '' }}</time>
+      <div><div class="title"><a class="sym" href="/bist/{{ n.symbol }}">{{ n.symbol }}</a> <a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.subject or 'Bildirim' }}</a></div>
+      {% if n.summary and n.summary != n.subject %}<div class="sum">{{ n.summary }}</div>{% endif %}</div>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

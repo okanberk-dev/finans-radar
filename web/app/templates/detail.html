@@ -1,96 +1,218 @@
 {% extends "base.html" %}
+{% from "_macros.html" import heat, t, explain, stock_chart %}
 {% block title %}{{ symbol }}{% endblock %}
 {% block content %}
-{% set last = series[-1] if series else None %}
-<section class="hero">
+{% set last = series_last %}
+{% set cur = 'TL' if market == 'bist' else '$' %}
+
+<section class="ticker-head">
   <div>
-    <h1><span class="sym big">{{ symbol }}</span> {{ name }}</h1>
-    <p class="muted">
-      {% if s and s.sector %}{{ s.sector }}{% endif %}
-      {% if last %}{{ ' · ' if s and s.sector }}Son kapanış {{ last.close|num }} {{ currency }} ({{ last.date }}){% endif %}
-      {% if s and s.rank %} · Radar sırası <b>{{ s.rank }}</b>{% endif %}
+    <span class="sym">{{ symbol }}</span>
+    <p class="company">{{ name }}</p>
+    <p class="meta">
+      {% if s and s.sector %}{{ s.sector }}. {% endif %}
+      {% if market == 'bist' and s and s.in_bist100 %}BIST 100 üyesi. {% endif %}
+      {% if s and s.indices %}{{ s.indices }}. {% endif %}
+      {% if first_date %}Fiyat geçmişi {{ first_date.strftime('%d.%m.%Y') }} tarihinden beri.{% endif %}
     </p>
   </div>
-  {% if s %}
-  <div class="scores">
-    {% for key, label in [('composite_score','Bileşik'),('value_score','Değer'),('quality_score','Kalite'),('growth_score','Büyüme'),('momentum_score','Momentum'),('risk_score','Risk')] %}
-      <div class="scorebox"><span>{{ label }}</span><b class="score" style="--s:{{ s[key] or 0 }}">{{ s[key]|num(2) }}</b></div>
+  {% if last %}
+  <div class="quote">
+    <div class="px">{{ last.close|num }}<small>{{ cur }}</small></div>
+    {% if a.day_change is not none %}<div class="chg {{ a.day_change|sign }}">{{ '+' if a.day_change > 0 }}{{ a.day_change|pct(2) }} son işlem gününde</div>{% endif %}
+    <div class="asof">{{ last.date.strftime('%d.%m.%Y') }} kapanışı</div>
+  </div>
+  {% endif %}
+</section>
+
+{% if a.perf %}
+<section>
+  <div class="lens-strip">
+    {% for key, label, color, term_key in a.lenses %}{% set p = a.perf[key] %}
+    <div data-c="{{ color }}">
+      <div class="lens-name">{{ label }} getirisi</div>
+      <dl>
+        {% for k, l in [('1a','1 ay'),('1y','1 yıl'),('3y','3 yıl'),('5y','5 yıl'),('10y','10 yıl')] %}
+        <dt>{{ l }}</dt><dd class="{{ p[k]|sign }}">{{ p[k]|pct(0 if k in ('5y','10y') else 1) }}</dd>
+        {% endfor %}
+      </dl>
+    </div>
     {% endfor %}
   </div>
-  {% endif %}
-</section>
-
-{% if s %}
-<section class="grid metrics">
-  <div class="metric"><span>Piyasa değeri</span><b>{{ s.market_cap|big }} {{ currency }}</b></div>
-  <div class="metric"><span>F/K</span><b>{{ s.pe|num(1) }}</b></div>
-  <div class="metric"><span>PD/DD</span><b>{{ s.pb|num(2) }}</b></div>
-  <div class="metric"><span>ROE</span><b class="{{ s.roe|sign }}">{{ s.roe|pct }}</b></div>
-  <div class="metric"><span>Faaliyet marjı</span><b>{{ s.op_margin|pct }}</b></div>
-  <div class="metric"><span>Borç / özkaynak</span><b>{{ s.debt_to_equity|num(2) }}</b></div>
-  {% if market == 'bist' %}
-  <div class="metric"><span>Net borç</span><b>{{ s.net_debt|big }} TL</b></div>
-  <div class="metric"><span>Reel satış büyümesi</span><b class="{{ s.revenue_growth_real|sign }}">{{ s.revenue_growth_real|pct }}</b></div>
-  <div class="metric"><span>FD / esas faaliyet kârı</span><b>{{ s.ev_ebit|num(1) }}</b></div>
-  <div class="metric"><span>Bilanço dönemi</span><b>{{ s.report_end or '–' }}</b></div>
-  {% else %}
-  <div class="metric"><span>Serbest nakit getirisi</span><b>{{ s.fcf_yield|pct }}</b></div>
-  <div class="metric"><span>Son 10-K/10-Q</span><b>{{ s.last_filed or '–' }}</b></div>
-  {% endif %}
-  <div class="metric"><span>12 ay - 1 ay momentum</span><b class="{{ s.mom_12_1|sign }}">{{ s.mom_12_1|pct }}</b></div>
-  <div class="metric"><span>1 yılda en büyük düşüş</span><b class="neg">{{ s.max_dd_1y|pct }}</b></div>
-</section>
-{% if s.reasons or s.warnings %}
-<section class="card notes">
-  {% if s.reasons %}<p><b>Gerekçe:</b> {{ s.reasons }}</p>{% endif %}
-  {% if s.warnings %}<p class="warn"><b>Uyarı:</b> {{ s.warnings }}</p>{% endif %}
+  {{ explain(['nominal', 'reel', 'usd'], 'Aynı hisse neden üç farklı getiri gösteriyor?') }}
 </section>
 {% endif %}
+
+{% if tv_symbol %}
+<section>
+  <div class="sec-head"><div><h2>Gün içi fiyat</h2><p>ABD borsalarından 15 dakika gecikmeli fiyat; TradingView tarafından sağlanır. Aşağıdaki analizler gün sonu verisiyle yapılır.</p></div></div>
+  <div class="panel tv-box">
+    <div id="tv-mini" style="height:220px"></div>
+    <script>window.addEventListener('load', () => FR.tv('tv-mini', 'embed-widget-mini-symbol-overview.js', {symbol: {{ tv_symbol|tojs }}, width: '100%', height: '100%', dateRange: '1D', autosize: true}));</script>
+  </div>
+  <p class="small muted" style="margin-top:6px"><a href="https://tr.tradingview.com/" rel="noopener nofollow" target="_blank">TradingView</a> ile anlık piyasa verisi</p>
+</section>
 {% endif %}
 
-<section class="card">
-  <div class="card-head">
-    <h2>Fiyat geçmişi <small class="muted">(bölünme/bedelsiz düzeltmeli)</small></h2>
-    <div class="seg" id="pxmode">
-      {% if market == 'bist' %}
-        <button data-mode="adj_close" class="on">Nominal TL</button>
-        <button data-mode="real_try">Reel TL (bugünün TL'si)</button>
-        <button data-mode="usd">USD</button>
-      {% else %}
-        <button data-mode="adj_close" class="on">USD</button>
-        <button data-mode="try_px">TL</button>
-      {% endif %}
-      <button data-log="1">Log</button>
+<section>
+  <div class="sec-head">
+    <div>
+      <h2>Fiyat geçmişi</h2>
+      <p>{{ t('adjusted', 'Düzeltilmiş') }} fiyat. Alttaki şerit, fiyatın o güne kadarki zirvesinin ne kadar altında olduğunu gösterir. Gölgeli alanlar {{ t('crisis', 'kriz dönemleri') }}dir; üzerine gelince adı görünür.</p>
     </div>
   </div>
-  <div class="chart" id="px" style="height:420px"></div>
-  <table class="data compact perf">
-    <thead><tr><th></th><th>1 ay</th><th>1 yıl</th><th>3 yıl</th><th>5 yıl</th><th>10 yıl</th></tr></thead>
-    <tbody>
-      {% for label, p in [('Nominal ' ~ currency, perf_nom), ('Reel TL', perf_real), (('USD' if market == 'bist' else 'TL'), perf_usd)] %}
-        {% if p %}<tr><th>{{ label }}</th>{% for k in ['1a','1y','3y','5y','10y'] %}<td class="{{ p[k]|sign }}">{{ p[k]|pct }}</td>{% endfor %}</tr>{% endif %}
-      {% endfor %}
-    </tbody>
-  </table>
-  <script>window.addEventListener('load', () => FR.price('px', {{ series|tojs }}, '{{ market }}'));</script>
+  {{ stock_chart('px', a.chart, a.lenses, market, a.crisis_list, 540, a.bench_label if a.has_bench else None, '5Y', a.has_bench) }}
+  {{ explain(['adjusted', 'drawdown', 'relative', 'market', 'crisis']) }}
 </section>
 
-<section class="card">
+<section>
+  <div class="sec-head"><div><h2>Risk ve getiri profili</h2>
+    <p>Fiyat geçmişinin tamamı üzerinden. Her sütun aynı hisseye farklı bir mercekle bakar.</p></div></div>
+  <div class="panel flush table-wrap">
+    <table class="data">
+      <thead><tr><th class="l"></th>
+        {% for key, label, color, _ in a.lenses %}<th>{{ label }}</th>{% endfor %}
+        {% if a.bench_risk %}<th>Piyasa</th>{% endif %}
+      </tr></thead>
+      <tbody>
+      {% set cols = [] %}
+      {% for key, label, color, tk in a.lenses %}{% set _ = cols.append(a.risk[key]) %}{% endfor %}
+      {% if a.bench_risk %}{% set _ = cols.append(a.bench_risk) %}{% endif %}
+      <tr><td class="l">{{ t('cagr') }}</td>{% for r in cols %}<td class="{{ (r.cagr if r else None)|sign }}">{{ (r.cagr if r else None)|pct }}</td>{% endfor %}</tr>
+      <tr><td class="l">Toplam getiri</td>{% for r in cols %}<td class="{{ (r.total if r else None)|sign }}">{{ (r.total if r else None)|pct(0) }}</td>{% endfor %}</tr>
+      <tr><td class="l">{{ t('vol') }}</td>{% for r in cols %}<td>{{ (r.vol if r else None)|pct }}</td>{% endfor %}</tr>
+      <tr><td class="l">{{ t('max_dd') }}</td>{% for r in cols %}<td class="neg">{{ (r.max_dd if r else None)|pct }}{% if r %}<br><small class="muted">{{ r.dd_peak.strftime('%m.%Y') }} – {{ r.dd_trough.strftime('%m.%Y') }}</small>{% endif %}</td>{% endfor %}</tr>
+      <tr><td class="l">{{ t('recovery') }}</td>{% for r in cols %}<td>{% if r and r.recovery_days is not none %}{{ (r.recovery_days / 30.4)|round|int }} ay{% elif r %}<span class="muted">dönmedi</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
+      <tr><td class="l">Bugün zirveden uzaklık</td>{% for r in cols %}<td class="{{ 'neg' if r and r.current_dd < -0.001 }}">{{ (r.current_dd if r else None)|pct }}</td>{% endfor %}</tr>
+      <tr><td class="l">{{ t('pos_months') }}</td>{% for r in cols %}<td>{{ (r.pos_months if r else None)|pct(0) }}</td>{% endfor %}</tr>
+      </tbody>
+    </table>
+  </div>
+  {{ explain(['cagr', 'vol', 'max_dd', 'recovery', 'pos_months']) }}
+</section>
+
+{% if a.yearly %}
+<section>
+  <div class="sec-head"><div><h2>Yıl yıl getiri</h2>
+    <p>Takvim yılı getirileri. Yeşil kazanç, kırmızı kayıp; renk koyulaştıkça hareket büyür. Reel sütun enflasyonu yenip yenmediğini, dolar sütunu kur karşısındaki durumu gösterir.</p></div></div>
+  <div class="panel flush table-wrap tall">
+    <table class="data">
+      <thead><tr><th class="l">Yıl</th>
+        {% for key, label, color, tk in a.lenses %}<th>{{ label }}</th>{% endfor %}
+        {% if a.has_bench %}<th>Piyasa</th><th>Piyasaya göre</th>{% endif %}
+      </tr></thead>
+      <tbody>
+      {% for y in a.yearly %}
+        <tr>
+          <td class="l"><b>{{ y.year }}</b>{% if y.since %} <small class="muted">{{ y.since.strftime('%d.%m') }}'den</small>{% elif y.until %} <small class="muted">{{ y.until.strftime('%d.%m') }}'e kadar</small>{% endif %}</td>
+          {% for key, label, color, tk in a.lenses %}{{ heat(y[key]) }}{% endfor %}
+          {% if a.has_bench %}
+            {{ heat(y.b) }}
+            {% set d = (y.n - y.b) if (y.n is not none and y.b is not none) else None %}
+            <td class="{{ d|sign }}">{{ ('+' if d and d > 0 else '') }}{{ d|pct }}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if a.crisis_rows %}
+<section>
+  <div class="sec-head"><div><h2>Krizlerde nasıl davrandı?</h2>
+    <p>Her kriz penceresinde hissenin ve piyasanın getirisi, pencere içindeki en derin düşüş ve krizin sonunda alan birinin bir yıl sonraki getirisi.</p></div></div>
+  <div class="panel flush table-wrap">
+    <table class="data">
+      <thead><tr><th class="l">Olay</th><th class="l">Pencere</th>
+        <th>Hisse ({{ 'TL' if market == 'bist' else '$' }})</th>
+        <th>Hisse ({{ '$' if market == 'bist' else 'TL' }})</th>
+        {% if a.has_bench %}<th>Piyasa</th>{% endif %}
+        <th>İçerideki en derin düşüş</th><th>{{ t('after_1y', '1 yıl sonra') }}</th></tr></thead>
+      <tbody>
+      {% for c in a.crisis_rows %}
+        <tr>
+          <td class="l"><b>{{ c.name }}</b><br><small class="muted">{{ c.note }}</small></td>
+          <td class="l">{{ c.from.strftime('%d.%m.%Y') }} – {{ c.to.strftime('%d.%m.%Y') }}</td>
+          {{ heat(c.n, 0.5) }}
+          {{ heat(c[a.crisis_second], 0.5) }}
+          {% if a.has_bench %}{{ heat(c.b, 0.5) }}{% endif %}
+          <td class="neg">{{ c.max_dd|pct }}</td>
+          {{ heat(c.after_1y, 1.0) }}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ explain(['crisis', 'after_1y']) }}
+</section>
+{% endif %}
+
+{% if s %}
+<section>
+  <div class="sec-head"><div><h2>Radar skorları</h2>
+    <p>Likit hisseler arasında yüzdelik sıra: 1 en iyi, 0 en kötü.{% if s.rank %} Bileşik skorla sıralamada <b>{{ s.rank }}.</b>{% endif %}</p></div></div>
+  <div class="scores">
+    {% for key, label in [('composite_score','Bileşik'),('value_score','Değer'),('quality_score','Kalite'),('growth_score','Büyüme'),('momentum_score','Momentum'),('risk_score','Düşük risk')] %}
+      {% if s[key] is defined %}<div><span>{{ label }}</span><b>{{ s[key]|num(2) }}</b><div class="meter"><i style="--s:{{ s[key] or 0 }}"></i></div></div>{% endif %}
+    {% endfor %}
+  </div>
+  {% if s.reasons or s.warnings %}
+  <div style="margin-top:16px; display:grid; gap:6px; max-width:90ch">
+    {% if s.reasons %}<p><b>Öne çıkanlar:</b> {{ s.reasons }}</p>{% endif %}
+    {% if s.warnings %}<p class="warn"><b>Dikkat:</b> {{ s.warnings }}</p>{% endif %}
+  </div>
+  {% endif %}
+  <div class="figures" style="margin-top:18px">
+    <div><span>Piyasa değeri</span><b>{{ s.market_cap|big }} {{ cur }}</b></div>
+    <div><span>{{ t('pe', 'F/K') }}</span><b>{{ s.pe|num(1) }}</b></div>
+    <div><span>{{ t('pb', 'PD/DD') }}</span><b>{{ s.pb|num(2) }}</b></div>
+    <div><span>{{ t('roe', 'Özkaynak kârlılığı') }}</span><b class="{{ s.roe|sign }}">{{ s.roe|pct }}</b></div>
+    <div><span>{{ t('op_margin') }}</span><b>{{ s.op_margin|pct }}</b></div>
+    <div><span>{{ t('debt_to_equity') }}</span><b>{{ s.debt_to_equity|num(2) }}</b></div>
+    {% if market == 'bist' %}
+    <div><span>Net borç</span><b>{{ s.net_debt|big }} TL</b></div>
+    <div><span>Reel satış büyümesi</span><b class="{{ s.revenue_growth_real|sign }}">{{ s.revenue_growth_real|pct }}</b></div>
+    <div><span>FD / esas faaliyet kârı</span><b>{{ s.ev_ebit|num(1) }}</b></div>
+    <div><span>Son bilanço dönemi</span><b>{{ s.report_end or '–' }}</b></div>
+    {% else %}
+    <div><span>Serbest nakit getirisi</span><b>{{ s.fcf_yield|pct }}</b></div>
+    <div><span>Son 10-K / 10-Q</span><b>{{ s.last_filed or '–' }}</b></div>
+    {% endif %}
+    <div><span>{{ t('momentum') }}</span><b class="{{ s.mom_12_1|sign }}">{{ s.mom_12_1|pct }}</b></div>
+    <div><span>1 yılda en büyük düşüş</span><b class="neg">{{ s.max_dd_1y|pct }}</b></div>
+  </div>
+  {{ explain(['scores', 'pe', 'pb', 'roe', 'momentum']) }}
+</section>
+{% endif %}
+
+{% if valuation %}
+<section>
+  <div class="sec-head"><div><h2>Değerleme geçmişi</h2>
+    <p>Her finansal raporun yayın gününde, o günkü fiyat ve sermayeyle hesaplanan F/K ve PD/DD. Kesikli çizgiler hissenin kendi geçmiş ortancasıdır: bugünkü değer bunun altındaysa hisse kendi tarihine göre ucuz fiyatlanıyor demektir.</p></div></div>
+  <div class="panel"><div class="chart" id="val" style="height:300px"></div></div>
+  <script>window.addEventListener('load', () => FR.valuation('val', {{ valuation|tojs }}, {{ val_median|tojs }}));</script>
+</section>
+{% endif %}
+
+<section>
   {% if market == 'bist' %}
-    <h2>Bilanço ve gelir tablosu <small class="muted">(KAP finansal raporları, yayın tarihine göre)</small></h2>
+    <div class="sec-head"><div><h2>Gelir tablosu ve bilanço</h2>
+      <p>KAP'taki finansal raporlardan, yayın tarihine göre. Tutarlar son 12 ay toplamıdır.</p></div></div>
     {% if fundamentals %}
-      <div class="chart" id="fund" style="height:340px"></div>
+      <div class="panel"><div class="chart" id="fund" style="height:320px"></div></div>
       <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'report_end',
-        [['revenue_q','Çeyreklik satış','bar'],['net_income_parent_q','Çeyreklik net kâr (ana ortaklık)','bar'],['revenue_ann','Yıllık satış (son 12 ay)','line'],['net_income_parent_ann','Yıllık net kâr','line']]));</script>
-      <div class="table-wrap">
+        [['revenue_ann','Satış (12 ay)','bar'],['net_income_parent_ann','Net kâr (12 ay)','bar'],['cfo_ann','Faaliyet nakit akışı (12 ay)','line']]));</script>
+      <div class="panel flush table-wrap" style="margin-top:14px">
       <table class="data compact">
-        <thead><tr><th>Dönem</th><th>Yayın</th><th>Satış (12 ay)</th><th>Esas faaliyet kârı (12 ay)</th><th>Net kâr (12 ay)</th><th>Net marj</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Finansal borç</th><th>Faaliyet nakit akışı (12 ay)</th></tr></thead>
+        <thead><tr><th class="l">Dönem</th><th class="l">Yayın</th><th>Satış</th><th>Esas faaliyet kârı</th><th>Net kâr</th><th>Net marj</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Finansal borç</th><th>Faaliyet nakit akışı</th></tr></thead>
         <tbody>
         {% for f in fundamentals|reverse %}
           {% set debt = (f.st_debt or 0) + (f.lt_debt or 0) + (f.lt_debt_current or 0) %}
           <tr>
-            <td>{{ f.report_end }} <small class="muted">{{ f.period_type }}</small></td>
-            <td>{{ f.publish_ts.strftime('%Y-%m-%d') if f.publish_ts else '' }}</td>
+            <td class="l">{{ f.report_end }} <small class="muted">{{ f.period_type }}</small></td>
+            <td class="l">{{ f.publish_ts.strftime('%d.%m.%Y') if f.publish_ts else '' }}</td>
             <td>{{ f.revenue_ann|big }}</td>
             <td>{{ f.operating_profit_ann|big }}</td>
             <td class="{{ f.net_income_parent_ann|sign }}">{{ f.net_income_parent_ann|big }}</td>
@@ -106,21 +228,21 @@
       </table>
       </div>
     {% else %}
-      <p class="muted">Bu şirketin KAP raporları henüz işlenmedi. Geçmiş raporlar her gece kademeli olarak (gecede 800 rapor) indiriliyor.</p>
+      <p class="empty">Bu şirketin KAP raporları henüz işlenmedi. Geçmiş raporlar her gece kademeli olarak indiriliyor.</p>
     {% endif %}
   {% else %}
-    <h2>Yıllık finansallar <small class="muted">(SEC 10-K, milyon $)</small></h2>
+    <div class="sec-head"><div><h2>Yıllık finansallar</h2><p>SEC'e verilen 10-K raporlarından.</p></div></div>
     {% if fundamentals %}
-      <div class="chart" id="fund" style="height:340px"></div>
+      <div class="panel"><div class="chart" id="fund" style="height:320px"></div></div>
       <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'year',
         [['revenue','Satış','bar'],['net_income','Net kâr','bar'],['cfo','Faaliyet nakit akışı','line']]));</script>
-      <div class="table-wrap">
+      <div class="panel flush table-wrap" style="margin-top:14px">
       <table class="data compact">
-        <thead><tr><th>Yıl</th><th>Satış</th><th>Faaliyet kârı</th><th>Net kâr</th><th>Net marj</th><th>Faal. nakit akışı</th><th>Yatırım harcaması</th><th>Serbest nakit akışı</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Uzun vadeli borç</th></tr></thead>
+        <thead><tr><th class="l">Yıl</th><th>Satış</th><th>Faaliyet kârı</th><th>Net kâr</th><th>Net marj</th><th>Faal. nakit akışı</th><th>Yatırım harcaması</th><th>Serbest nakit akışı</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Uzun vadeli borç</th></tr></thead>
         <tbody>
         {% for f in fundamentals|reverse %}
           <tr>
-            <td>{{ f.year }}</td>
+            <td class="l">{{ f.year }}</td>
             <td>{{ f.revenue|big }}</td>
             <td>{{ f.operating_income|big }}</td>
             <td class="{{ f.net_income|sign }}">{{ f.net_income|big }}</td>
@@ -138,15 +260,55 @@
       </table>
       </div>
     {% else %}
-      <p class="muted">SEC verisi bulunamadı.</p>
+      <p class="empty">SEC verisi bulunamadı.</p>
     {% endif %}
   {% endif %}
 </section>
 
+<section>
+  <div class="sec-head"><div>
+    <h2>{{ 'KAP bildirimleri' if market == 'bist' else 'SEC başvuruları' }}</h2>
+    <p>{{ term('kap' if market == 'bist' else 'sec') }}</p>
+  </div>
+  {% if news %}<input class="field filter" data-target="feed" placeholder="Bildirimlerde ara">{% endif %}
+  </div>
+  {% if news is none %}
+    <p class="empty">Haber akışı henüz yüklenmedi. Bildirimler veri çekme işi çalıştıktan sonra burada görünecek.</p>
+  {% elif not news %}
+    <p class="empty">Bu şirket için kayıtlı bildirim yok.</p>
+  {% else %}
+  <ul class="feed" id="feed">
+    {% for n in news %}
+      {% if market == 'bist' %}
+      <li data-search="{{ (n.subject or '')|lower }} {{ (n.summary or '')|lower }}">
+        <time datetime="{{ n.publish_ts }}">{{ n.publish_ts.strftime('%d.%m.%Y %H:%M') if n.publish_ts else '' }}</time>
+        <div>
+          <div class="title"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.subject or 'Bildirim' }}</a></div>
+          {% if n.summary and n.summary != n.subject %}<div class="sum">{{ n.summary }}</div>{% endif %}
+          <div class="tags"><span class="tag {{ 'oda' if n.disclosure_class == 'ODA' }}">{{ KAP_CLASSES.get(n.disclosure_class, n.disclosure_class) }}</span>{% if n.is_late %}<span class="tag">Gecikmeli</span>{% endif %}</div>
+        </div>
+      </li>
+      {% else %}
+      <li data-search="{{ n.form|lower }} {{ (n['items'] or '')|lower }} {{ (n.description or '')|lower }}">
+        <time datetime="{{ n.filing_date }}">{{ n.filing_date.strftime('%d.%m.%Y') if n.filing_date else '' }}</time>
+        <div>
+          <div class="title"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.form }}: {{ SEC_FORMS.get(n.form, n.description or '') }}</a></div>
+          {% set labels = n['items']|sec_items %}
+          {% if labels %}<div class="sum">{{ labels|join(', ') }}</div>{% endif %}
+          {% if n.report_date %}<div class="tags"><span class="tag">Dönem {{ n.report_date.strftime('%d.%m.%Y') }}</span></div>{% endif %}
+        </div>
+      </li>
+      {% endif %}
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
 {% if actions %}
-<section class="card">
-  <h2>Kurumsal işlem günleri <small class="muted">(temettü, bedelsiz, bölünme; fiyatlar bu günlere göre düzeltildi)</small></h2>
-  <p>{% for a in actions %}<span class="chip">{{ a.date }}</span>{% endfor %}</p>
+<section>
+  <div class="sec-head"><div><h2>Kurumsal işlem günleri</h2>
+    <p>Temettü, bedelsiz ya da bölünme nedeniyle fiyatın düzeltildiği günler.</p></div></div>
+  <p>{% for x in actions %}<span class="chip">{{ x.date.strftime('%d.%m.%Y') }}</span>{% endfor %}</p>
 </section>
 {% endif %}
 {% endblock %}

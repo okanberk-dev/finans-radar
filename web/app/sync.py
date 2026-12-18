@@ -12,14 +12,25 @@ import threading
 import time
 from datetime import UTC, datetime
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import config, db
-from .databricks import query_arrow
+from . import analytics, config, db
+from .databricks import NeedsSplit, is_missing_table, query_arrow
 
 log = logging.getLogger(__name__)
 
 C = config.CATALOG
+
+# Büyük sonuçlar tek parçaya sığacak şekilde bu anahtarın özetine göre bölünür
+SPLIT_KEYS = {
+    "bist_prices": "symbol",
+    "us_prices": "ticker",
+    "sec_annual": "ticker",
+    "kap_news": "symbol",
+    "sec_filings": "ticker",
+    "kasko_models": "brand",
+}
 
 # yerel ad -> SQL
 TABLES: dict[str, str] = {
@@ -56,8 +67,19 @@ TABLES: dict[str, str] = {
     "cpi": f"SELECT date, index_level FROM {C}.silver.cpi_monthly WHERE index_type = 'tufe'",
     "usdtry": f"SELECT date, mid FROM {C}.silver.fx_daily WHERE currency = 'USD'",
     "evds_latest": f"SELECT * FROM {C}.gold.evds_latest",
+    "us_exchange": f"SELECT symbol, exchange FROM {C}.silver.us_listings",
     "de_universe": f"SELECT * FROM {C}.silver.de_universe",
     "dax_annual": f"SELECT * FROM {C}.silver.dax_annual",
+    # Haber akışı: KAP bildirimleri ve SEC başvuruları
+    "kap_news": (
+        f"SELECT disclosure_index, publish_ts, symbol, company, subject, summary, "
+        f"disclosure_class, disclosure_type, disclosure_category, is_late, url "
+        f"FROM {C}.silver.kap_disclosures"
+    ),
+    "sec_filings": (
+        f"SELECT ticker, form, filing_date, report_date, accepted_ts, items, description, url "
+        f"FROM {C}.silver.sec_filings"
+    ),
 }
 
 META_FILE = "_sync.json"
@@ -80,6 +102,55 @@ def _write_meta(meta: dict) -> None:
     tmp.replace(config.DATA_DIR / META_FILE)
 
 
+MAX_PARTS = 256
+
+
+def _download(name: str, sql: str) -> int:
+    """Tabloyu indirip Parquet olarak yazar; büyükse anahtara göre bölerek indirir."""
+    tmp = config.DATA_DIR / f"{name}.parquet.tmp"
+    try:
+        table = query_arrow(sql)
+        pq.write_table(table, tmp, compression="zstd")
+        tmp.replace(config.DATA_DIR / f"{name}.parquet")
+        return table.num_rows
+    except NeedsSplit as exc:
+        key = SPLIT_KEYS.get(name)
+        if not key:
+            raise
+        parts = max(2, exc.chunks * 2)
+    while parts <= MAX_PARTS:
+        try:
+            rows = _download_parts(sql, key, parts, tmp)
+            tmp.replace(config.DATA_DIR / f"{name}.parquet")
+            log.info("senkron %s: %d parçada indirildi", name, parts)
+            return rows
+        except NeedsSplit:
+            parts *= 2
+    raise RuntimeError(f"{name}: {MAX_PARTS} parçaya bölünce de sığmadı")
+
+
+def _download_parts(sql: str, key: str, parts: int, tmp) -> int:  # type: ignore[no-untyped-def]
+    writer: pq.ParquetWriter | None = None
+    schema: pa.Schema | None = None
+    rows = 0
+    try:
+        for i in range(parts):
+            part = query_arrow(f"SELECT * FROM ({sql}) WHERE pmod(hash({key}), {parts}) = {i}")
+            if part.num_rows == 0:
+                continue
+            if writer is None:
+                schema = part.schema
+                writer = pq.ParquetWriter(tmp, schema, compression="zstd")
+            writer.write_table(part.cast(schema))
+            rows += part.num_rows
+    finally:
+        if writer is not None:
+            writer.close()
+    if writer is None:  # hiç satır yok
+        pq.write_table(query_arrow(f"SELECT * FROM ({sql}) LIMIT 0"), tmp)
+    return rows
+
+
 def sync_all() -> dict:
     """Tüm tabloları indirir; hata veren tablo eski kopyasıyla kalır."""
     if not config.databricks_configured():
@@ -94,24 +165,31 @@ def sync_all() -> dict:
         for name, sql in TABLES.items():
             t0 = time.monotonic()
             try:
-                table = query_arrow(sql)
-                tmp = config.DATA_DIR / f"{name}.parquet.tmp"
-                pq.write_table(table, tmp, compression="zstd")
-                tmp.replace(config.DATA_DIR / f"{name}.parquet")
+                rows = _download(name, sql)
                 tables[name] = {
-                    "rows": table.num_rows,
+                    "rows": rows,
                     "synced_at": datetime.now(UTC).isoformat(),
                     "seconds": round(time.monotonic() - t0, 1),
                     "error": None,
                 }
-                log.info("senkron %s: %d satır", name, table.num_rows)
-            except Exception as exc:  # tablo henüz yoksa ya da sorgu hatası
+                log.info("senkron %s: %d satır", name, rows)
+            except Exception as exc:
+                if is_missing_table(exc):
+                    # Tablo pipeline'da henüz üretilmedi: hata sayılmaz, kısa aralıkla yeniden denenmez
+                    tables[name] = {**tables.get(name, {}), "error": None, "missing": True}
+                    log.info("senkron %s: tablo henüz yok", name)
+                    continue
                 log.warning("senkron %s başarısız: %s", name, exc)
                 prev = tables.get(name, {})
                 tables[name] = {**prev, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        db.reload()
+        try:
+            analytics.build_derived()
+            db.reload()
+        except Exception:
+            log.exception("türetilmiş tablolar")
         meta["finished_at"] = datetime.now(UTC).isoformat()
         _write_meta(meta)
-        db.reload()
         return meta
     finally:
         _lock.release()

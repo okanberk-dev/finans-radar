@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from "_macros.html" import heat, t, explain, stock_chart %}
+{% block title %}Krizler{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Krizler ve piyasalar</h1>
+    <p class="lede">Türkiye'yi ve dünyayı sarsan şoklarda Borsa İstanbul ve ABD hisseleri ne yaşadı, ne kadar sürede toparlandı? Getiriler, işlem gören tüm hisselerin eşit ağırlıklı ortalamasıyla hesaplanır. Pencereler yaklaşıktır: başlangıç şokun ilk günü, bitiş piyasanın dip yaptığı ya da politika yanıtının geldiği gündür.</p>
+  </div>
+</section>
+
+{% if bist %}
+<section>
+  <div class="sec-head"><div><h2>Borsa İstanbul</h2><p>Dolar merceği, TL'nin değer kaybını ayıklayarak krizlerin gerçek tahribatını gösterir.</p></div></div>
+  {{ stock_chart('kb', bist.chart, bist.lenses, 'bist', crisis_list|selectattr('region', 'ne', 'US')|list, 460, None, 'Tümü', False, True) }}
+</section>
+{% endif %}
+
+{% if us %}
+<section>
+  <div class="sec-head"><div><h2>ABD hisseleri</h2><p>Bugünkü S&P 500 ve Nasdaq-100 üyeleri; geçmişte batan şirketler dahil olmadığı için düşüşler gerçekte olduğundan hafif görünebilir.</p></div></div>
+  {{ stock_chart('ku', us.chart, us.lenses, 'abd', crisis_list|selectattr('region', 'ne', 'TR')|list, 420, None, 'Tümü', False, True) }}
+</section>
+{% endif %}
+
+<section>
+  <div class="sec-head"><div><h2>Kriz takvimi</h2>
+    <p>Pencere boyunca getiri, pencere içindeki en derin düşüş ve krizin sonunda alan birinin bir yıl sonraki getirisi.</p></div></div>
+  <div class="panel flush table-wrap">
+    <table class="data">
+      <thead><tr>
+        <th class="l">Olay</th><th class="l">Pencere</th><th>Gün</th>
+        <th>BIST (TL)</th><th>BIST ($)</th><th>BIST en derin</th><th>BIST 1 yıl sonra</th>
+        <th>ABD ($)</th><th>ABD en derin</th><th>ABD 1 yıl sonra</th>
+      </tr></thead>
+      <tbody>
+      {% for c in rows %}
+        <tr>
+          <td class="l"><b>{{ c.name }}</b> <small class="muted">{{ {'TR': 'Türkiye', 'US': 'ABD', 'G': 'küresel'}[c.region] }}</small><br><small class="muted">{{ c.note }}</small></td>
+          <td class="l">{{ c.start.strftime('%d.%m.%Y') }} – {{ c.end.strftime('%d.%m.%Y') }}</td>
+          <td>{{ c.days }}</td>
+          {{ heat(c.bist_n, 0.5) }}{{ heat(c.bist_u, 0.5) }}
+          <td class="neg">{{ c.bist_dd|pct }}</td>
+          {{ heat(c.bist_after, 1.0) }}
+          {{ heat(c.us_n, 0.5) }}
+          <td class="neg">{{ c.us_dd|pct }}</td>
+          {{ heat(c.us_after, 1.0) }}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ explain(['crisis', 'max_dd', 'after_1y', 'market']) }}
+</section>
+{% endblock %}

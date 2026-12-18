@@ -18,9 +18,11 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Undefined
 from markupsafe import Markup
 
-from . import auth, config, db, sync
+from . import analytics, auth, config, crises, db, glossary, sync
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx her isteği önceden imzalı (gizli) adresleriyle yazar; yalnızca uyarılar
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 HERE = Path(__file__).parent
 app = FastAPI(title="Finans Radarı", docs_url=None, redoc_url=None, openapi_url=None)
@@ -43,8 +45,14 @@ def tr_num(x: Any, digits: int = 2) -> str:
 
 
 def tr_pct(x: Any, digits: int = 1) -> str:
-    """Oran (0,123) -> %12,3"""
-    return "–" if not _ok(x) else f"%{tr_num(float(x) * 100, digits)}"
+    """Oran (0,123) -> %12,3 ; (-0,05) -> −%5,0"""
+    if not _ok(x):
+        return "–"
+    v = float(x) * 100
+    text = tr_num(abs(v), digits)
+    if text.strip("0,") == "":  # yuvarlanınca sıfır
+        return f"%{text}"
+    return f"−%{text}" if v < 0 else f"%{text}"
 
 
 def tr_big(x: Any) -> str:
@@ -90,7 +98,9 @@ def to_json(obj: Any) -> str:
 
 
 templates.env.filters.update(num=tr_num, pct=tr_pct, big=tr_big, sign=sign_class, tojs=to_json)
-templates.env.globals.update(DISCLAIMER=config.DISCLAIMER)
+templates.env.globals.update(
+    DISCLAIMER=config.DISCLAIMER, TERMS=glossary.TERMS, term=glossary.short
+)
 
 
 def render(request: Request, template: str, /, **ctx: Any) -> HTMLResponse:
@@ -230,28 +240,83 @@ def _need(*tables: str) -> bool:
     return db.has(*tables)
 
 
-def price_series(table: str, key_col: str, key: str, date_col: str = "date") -> list[dict]:
-    """Düzeltilmiş kapanış + bugünün TL'si ile reel + USD (BIST) / TL (ABD) serisi."""
+# Mercekler: aynı fiyat serisine üç farklı gözle bakmak (nominal, reel, dolar)
+# (anahtar, etiket, renk, sözlük terimi)
+LENSES = {
+    "bist": [
+        ("n", "Nominal TL", "nom", "nominal"),
+        ("r", "Reel TL", "real", "reel"),
+        ("u", "Dolar", "usd", "usd"),
+    ],
+    "abd": [
+        ("n", "Dolar", "usd", "nominal"),
+        ("t", "TL", "nom", "nominal"),
+        ("r", "Reel TL", "real", "reel"),
+    ],
+}
+BENCH = {"bist": "bist_ew", "abd": "us_ew"}
+BENCH_LABEL = {
+    "bist": "BIST eşit ağırlıklı",
+    "abd": "ABD eşit ağırlıklı (S&P 500 + Nasdaq-100)",
+}
+
+
+def price_series(
+    table: str, key_col: str, key: str, value_col: str = "adj_close", bench: str | None = None
+) -> list[dict]:
+    """Düzeltilmiş kapanış; TÜFE çarpanı (bugünün TL'si), USD/TRY ve piyasa endeksi ile."""
     has_cpi, has_usd = db.has("cpi"), db.has("usdtry")
-    real = (
-        "p.adj_close * (SELECT index_level FROM cpi ORDER BY date DESC LIMIT 1) / c.index_level"
+    use_bench = bench is not None and db.has(bench)
+    cpi_f = (
+        "(SELECT index_level FROM cpi ORDER BY date DESC LIMIT 1) / c.index_level"
         if has_cpi
         else "NULL"
     )
-    cpi_join = "ASOF LEFT JOIN cpi c ON p.d >= c.date" if has_cpi else ""
-    usd_join = "ASOF LEFT JOIN usdtry u ON p.d >= u.date" if has_usd else ""
-    usd_val = "u.mid" if has_usd else "NULL"
+    joins = []
+    if has_cpi:
+        joins.append("ASOF LEFT JOIN cpi c ON p.d >= c.date")
+    if has_usd:
+        joins.append("ASOF LEFT JOIN usdtry u ON p.d >= u.date")
+    if use_bench:
+        joins.append(f"ASOF LEFT JOIN {bench} b ON p.d >= b.date")
+    where = f"WHERE {key_col} = ? AND " if key_col else "WHERE "
+    params = [key] if key_col else []
+    close = "close" if value_col == "adj_close" else value_col
     return db.rows(
         f"""
         WITH p AS (
-            SELECT {date_col}::DATE AS d, close, adj_close FROM {table}
-            WHERE {key_col} = ? AND adj_close IS NOT NULL ORDER BY 1
+            SELECT date::DATE AS d, {close} AS close, {value_col} AS adj_close FROM {table}
+            {where}{value_col} IS NOT NULL AND {value_col} > 0 ORDER BY 1
         )
-        SELECT p.d AS date, p.close, p.adj_close, {real} AS real_try, {usd_val} AS usdtry
-        FROM p {cpi_join} {usd_join} ORDER BY p.d
+        SELECT p.d AS date, p.close, p.adj_close, {cpi_f} AS cpi_f,
+               {"u.mid" if has_usd else "NULL"} AS usdtry,
+               {"b.idx" if use_bench else "NULL"} AS bench
+        FROM p {" ".join(joins)} ORDER BY p.d
         """,
-        [key],
+        params,
     )
+
+
+def add_lenses(series: list[dict], market: str) -> None:
+    """Her satıra mercek değerlerini ekler: n (nominal), r (reel TL), u (USD) / t (TL)."""
+    for r in series:
+        n, f, fx = r["adj_close"], r.get("cpi_f"), r.get("usdtry")
+        r["n"] = n
+        r["b"] = r.get("bench")
+        if market == "bist":
+            r["r"] = n * f if _ok(f) else None
+            r["u"] = n / fx if _ok(fx) and fx else None
+        else:
+            r["t"] = n * fx if _ok(fx) else None
+            r["r"] = r["t"] * f if _ok(r["t"]) and _ok(f) else None
+
+
+def chart_payload(series: list[dict], keys: list[str]) -> dict[str, list]:
+    """Grafik için sütun biçimi (satır biçiminden çok daha küçük sayfa)."""
+    out: dict[str, list] = {"d": [r["date"] for r in series]}
+    for k in keys:
+        out[k] = [r.get(k) for r in series]
+    return out
 
 
 def perf_summary(series: list[dict], value_key: str) -> dict[str, float | None]:
@@ -274,10 +339,59 @@ def perf_summary(series: list[dict], value_key: str) -> dict[str, float | None]:
     return out
 
 
+def day_change(series: list[dict]) -> float | None:
+    if len(series) < 2:
+        return None
+    a, b = series[-2].get("close"), series[-1].get("close")
+    return b / a - 1 if _ok(a) and _ok(b) and a else None
+
+
+def stock_analysis(series: list[dict], market: str) -> dict[str, Any]:
+    """Hisse sayfasının analiz blokları: risk, yıllık getiriler, krizler."""
+    add_lenses(series, market)
+    lenses = LENSES[market]
+    keys = [k for k, *_ in lenses]
+    has_bench = any(_ok(r.get("b")) for r in series[-50:])
+    second = "u" if market == "bist" else "t"
+    return {
+        "lenses": lenses,
+        "chart": chart_payload(series, keys + (["b"] if has_bench else [])),
+        "has_bench": has_bench,
+        "bench_label": BENCH_LABEL[market],
+        "risk": {k: analytics.risk_stats(series, k) for k in keys},
+        "bench_risk": analytics.risk_stats(series, "b") if has_bench else None,
+        "yearly": analytics.yearly_returns(series, keys + (["b"] if has_bench else [])),
+        "crisis_list": crises.for_market(market),
+        "crisis_rows": analytics.crisis_rows(
+            series, crises.for_market(market), ["n", second] + (["b"] if has_bench else [])
+        ),
+        "crisis_second": second,
+        "perf": {k: perf_summary(series, k) for k in keys},
+        "day_change": day_change(series),
+    }
+
+
+def index_series(name: str, market: str) -> dict[str, Any] | None:
+    """Piyasa endeksi (eşit ağırlıklı) için mercekli seri."""
+    if not db.has(name):
+        return None
+    series = price_series(name, "", "", value_col="idx")
+    if not series:
+        return None
+    add_lenses(series, market)
+    keys = [k for k, *_ in LENSES[market]]
+    return {
+        "lenses": LENSES[market],
+        "chart": chart_payload(series, keys),
+        "risk": analytics.risk_stats(series, "n"),
+        "series": series,
+    }
+
+
 # ------------------------------------------------------------------ sayfalar
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request) -> HTMLResponse:
-    ctx: dict[str, Any] = {"bist": [], "us": [], "assets": [], "stats": {}}
+    ctx: dict[str, Any] = {"bist": [], "us": [], "assets": [], "stats": {}, "news": []}
     if _need("opportunities"):
         ctx["bist"] = db.rows("SELECT * FROM opportunities WHERE market = 'BIST' ORDER BY rank")
         ctx["us"] = db.rows("SELECT * FROM opportunities WHERE market = 'ABD' ORDER BY rank")
@@ -295,8 +409,36 @@ def home(request: Request) -> HTMLResponse:
             WHERE rn = 1 ORDER BY real_try DESC
             """
         )
+    if _need("cpi"):
+        ctx["cpi12"] = db.one(
+            "SELECT date, index_level / lag(index_level, 12) OVER (ORDER BY date) - 1 AS yoy "
+            "FROM cpi QUALIFY row_number() OVER (ORDER BY date DESC) = 1"
+        )
+    ctx["mkt"] = index_series("bist_ew", "bist")
+    ctx["crisis_list"] = crises.for_market("bist")
+    if _need("kap_news"):
+        ctx["news"] = db.rows(
+            "SELECT * FROM kap_news WHERE disclosure_class = 'ODA' "
+            "ORDER BY publish_ts DESC LIMIT 12"
+        )
     return render(request, "index.html", **ctx)
 
+
+COL_TERMS = {
+    "composite_score": "scores",
+    "value_score": "scores",
+    "quality_score": "scores",
+    "growth_score": "scores",
+    "momentum_score": "momentum",
+    "risk_score": "scores",
+    "pe": "pe",
+    "pb": "pb",
+    "roe": "roe",
+    "op_margin": "op_margin",
+    "vol_3m": "vol",
+    "revenue_growth_real": "reel",
+}
+templates.env.globals.update(COL_TERMS=COL_TERMS)
 
 BIST_COLS = [
     ("rank", "Sıra", "int"),
@@ -350,7 +492,7 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         if _need("bist_screen")
         else None
     )
-    series = price_series("bist_prices", "symbol", symbol)
+    series = price_series("bist_prices", "symbol", symbol, bench="bist_ew")
     if not series and not screen:
         raise HTTPException(404, f"{symbol} bulunamadı")
     fundamentals = []
@@ -367,9 +509,18 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         )
     actions = db.rows(
         "SELECT date, close FROM bist_prices WHERE symbol = ? AND corporate_action_day "
-        "ORDER BY date DESC LIMIT 12",
+        "ORDER BY date DESC LIMIT 40",
         [symbol],
     )
+    news = (
+        db.rows(
+            "SELECT * FROM kap_news WHERE symbol = ? ORDER BY publish_ts DESC LIMIT 300",
+            [symbol],
+        )
+        if _need("kap_news")
+        else None
+    )
+    valuation = analytics.valuation_history(fundamentals, series)
     name = (screen or {}).get("name") or symbol
     return render(
         request,
@@ -378,18 +529,17 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         symbol=symbol,
         name=name,
         s=screen,
-        series=series,
-        perf_nom=perf_summary(series, "adj_close"),
-        perf_real=perf_summary(series, "real_try"),
-        perf_usd=perf_summary(
-            [
-                {**r, "usd_px": (r["adj_close"] / r["usdtry"]) if _ok(r.get("usdtry")) else None}
-                for r in series
-            ],
-            "usd_px",
-        ),
+        series_last=series[-1] if series else None,
+        first_date=series[0]["date"] if series else None,
+        a=stock_analysis(series, "bist"),
         fundamentals=fundamentals,
+        valuation=valuation,
+        val_median={
+            "pe": analytics.median([v["pe"] for v in valuation]),
+            "pb": analytics.median([v["pb"] for v in valuation]),
+        },
         actions=actions,
+        news=news,
         currency="TL",
     )
 
@@ -465,6 +615,55 @@ def sec_history(ticker: str) -> list[dict]:
     return [by_year[y] for y in sorted(by_year)]
 
 
+SEC_FORMS = {
+    "10-K": "Yıllık rapor",
+    "10-K/A": "Yıllık rapor (düzeltme)",
+    "10-Q": "Çeyreklik rapor",
+    "8-K": "Önemli gelişme",
+    "8-K/A": "Önemli gelişme (düzeltme)",
+    "20-F": "Yabancı şirket yıllık raporu",
+    "6-K": "Yabancı şirket ara bildirimi",
+    "DEF 14A": "Genel kurul vekâlet beyanı",
+    "S-1": "Halka arz kaydı",
+    "SC 13D": "%5 üzeri pay (aktif yatırımcı)",
+    "SC 13G": "%5 üzeri pay (pasif yatırımcı)",
+}
+SEC_ITEMS = {
+    "1.01": "Önemli sözleşme",
+    "1.02": "Önemli sözleşmenin sona ermesi",
+    "1.03": "İflas ya da kayyum",
+    "1.05": "Siber güvenlik olayı",
+    "2.01": "Varlık alımı ya da satışı",
+    "2.02": "Finansal sonuçlar",
+    "2.03": "Yeni borçlanma",
+    "2.04": "Borcu hızlandıran olay",
+    "2.05": "Yeniden yapılanma maliyetleri",
+    "2.06": "Değer düşüklüğü",
+    "3.01": "Kottan çıkma bildirimi",
+    "3.02": "Kayıt dışı pay satışı",
+    "3.03": "Pay sahibi haklarında değişiklik",
+    "4.01": "Denetçi değişikliği",
+    "4.02": "Önceki tablolara güvenilmemesi",
+    "5.01": "Kontrol değişikliği",
+    "5.02": "Yönetici değişikliği",
+    "5.03": "Esas sözleşme değişikliği",
+    "5.07": "Genel kurul oy sonuçları",
+    "7.01": "Kamuya açıklama (Reg FD)",
+    "8.01": "Diğer önemli olaylar",
+    "9.01": "Finansal tablolar ve ekler",
+}
+
+
+def sec_item_labels(items: str | None) -> list[str]:
+    if not items:
+        return []
+    return [SEC_ITEMS.get(i.strip(), i.strip()) for i in str(items).split(",") if i.strip()]
+
+
+templates.env.filters.update(sec_items=sec_item_labels)
+templates.env.globals.update(SEC_FORMS=SEC_FORMS)
+
+
 @app.get("/abd/{ticker}", response_class=HTMLResponse)
 def us_detail(request: Request, ticker: str) -> HTMLResponse:
     ticker = ticker.upper()
@@ -473,12 +672,17 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
     screen = (
         db.one("SELECT * FROM us_screen WHERE ticker = ?", [ticker]) if _need("us_screen") else None
     )
-    series = price_series("us_prices", "ticker", ticker)
+    series = price_series("us_prices", "ticker", ticker, bench="us_ew")
     if not series and not screen:
         raise HTTPException(404, f"{ticker} bulunamadı")
-    # ABD: TL karşılığı = USD fiyat x USD/TRY
-    for r in series:
-        r["try_px"] = r["adj_close"] * r["usdtry"] if _ok(r.get("usdtry")) else None
+    news = (
+        db.rows(
+            "SELECT * FROM sec_filings WHERE ticker = ? ORDER BY filing_date DESC LIMIT 200",
+            [ticker],
+        )
+        if _need("sec_filings")
+        else None
+    )
     return render(
         request,
         "detail.html",
@@ -486,14 +690,97 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         symbol=ticker,
         name=(screen or {}).get("name") or ticker,
         s=screen,
-        series=series,
-        perf_nom=perf_summary(series, "adj_close"),
-        perf_real=None,
-        perf_usd=perf_summary(series, "try_px"),
+        series_last=series[-1] if series else None,
+        first_date=series[0]["date"] if series else None,
+        a=stock_analysis(series, "abd"),
         fundamentals=sec_history(ticker),
+        valuation=[],
+        val_median={},
         actions=[],
+        news=news,
         currency="$",
+        tv_symbol=tv_symbol(ticker, screen),
     )
+
+
+TV_EXCHANGES = {"NASDAQ": "NASDAQ", "NYSE": "NYSE", "NYSE American": "AMEX", "NYSE Arca": "AMEX"}
+
+
+def tv_symbol(ticker: str, screen: dict | None) -> str:
+    """TradingView sembolü borsa önekiyle (ör. NASDAQ:AAPL, NYSE:JPM)."""
+    exchange = "NASDAQ"
+    if _need("us_exchange"):
+        for cand in (ticker, ticker.replace("-", "."), ticker.replace(".", "-")):
+            row = db.one("SELECT exchange FROM us_exchange WHERE symbol = ?", [cand])
+            if row:
+                exchange = TV_EXCHANGES.get(str(row["exchange"]), "NASDAQ")
+                break
+    return f"{exchange}:{ticker.replace('-', '.')}"
+
+
+@app.get("/krizler", response_class=HTMLResponse)
+def crisis_page(request: Request) -> HTMLResponse:
+    bist = index_series("bist_ew", "bist")
+    us = index_series("us_ew", "abd")
+    rows = []
+    for c in crises.all_crises():
+        row = {**c, "days": (c["end"] - c["start"]).days}
+        for k in ("bist_n", "bist_u", "bist_dd", "bist_after", "us_n", "us_dd", "us_after"):
+            row[k] = None
+        for name, idx, keys in (("bist", bist, ["n", "u"]), ("us", us, ["n"])):
+            if not idx:
+                continue
+            res = analytics.crisis_rows(idx["series"], [c], keys)
+            if res:
+                for k in keys:
+                    row[f"{name}_{k}"] = res[0][k]
+                row[f"{name}_dd"] = res[0]["max_dd"]
+                row[f"{name}_after"] = res[0]["after_1y"]
+        rows.append(row)
+    return render(
+        request,
+        "krizler.html",
+        rows=list(reversed(rows)),
+        bist=bist,
+        us=us,
+        crisis_list=crises.all_crises(),
+    )
+
+
+KAP_CLASSES = {"ODA": "Özel durum", "DG": "Diğer", "FR": "Finansal rapor", "DUY": "Duyuru"}
+templates.env.globals.update(KAP_CLASSES=KAP_CLASSES)
+
+
+@app.get("/haberler", response_class=HTMLResponse)
+def news_page(request: Request, sinif: str = "ODA", q: str = "") -> HTMLResponse:
+    kap, sec = None, None
+    if _need("kap_news"):
+        like = f"%{q.strip().upper()}%"
+        kap = db.rows(
+            """
+            SELECT disclosure_index, any_value(publish_ts) AS publish_ts,
+                   string_agg(DISTINCT symbol, ', ') AS symbols, any_value(company) AS company,
+                   any_value(subject) AS subject, any_value(summary) AS summary,
+                   any_value(disclosure_class) AS disclosure_class, any_value(url) AS url
+            FROM kap_news
+            WHERE (? = '' OR disclosure_class = ?)
+              AND (? = '%%' OR upper(symbol || ' ' || coalesce(subject, '') || ' '
+                   || coalesce(summary, '') || ' ' || coalesce(company, '')) LIKE ?)
+            GROUP BY disclosure_index ORDER BY publish_ts DESC LIMIT 400
+            """,
+            [sinif, sinif, like, like],
+        )
+    if _need("sec_filings"):
+        sec = db.rows(
+            "SELECT * FROM sec_filings WHERE form IN ('8-K', '10-K', '10-Q') "
+            "ORDER BY coalesce(accepted_ts, filing_date) DESC LIMIT 200"
+        )
+    return render(request, "haberler.html", kap=kap, sec=sec, sinif=sinif, q=q)
+
+
+@app.get("/rehber", response_class=HTMLResponse)
+def guide(request: Request) -> HTMLResponse:
+    return render(request, "rehber.html")
 
 
 @app.get("/varliklar", response_class=HTMLResponse)

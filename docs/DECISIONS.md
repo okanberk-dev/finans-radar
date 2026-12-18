@@ -77,3 +77,15 @@ Pipeline, hangi bronze tablolarının tanımlanacağına volume'daki dosyalara b
 ## ADR-016: Web sitesi (finans.okanberk.com, Coolify) (2026-12-18)
 
 `web/` klasöründe FastAPI + DuckDB uygulaması. Gold ve gerekli silver tablolarını Databricks SQL Statement API (EXTERNAL_LINKS, ARROW_STREAM) ile birkaç saatte bir sunucudaki kalıcı `/data` klasörüne Parquet olarak kopyalar; sayfalar yalnızca bu kopyayı okur, böylece Free Edition SQL ambarı sayfa açılışlarında uyanmaz. Site e-posta + parola ile giriş sayfası (imzalı, HttpOnly oturum çerezi, 30 gün; IP başına 15 dakikada 8 hatalı deneme sınırı) ile korunur ve arama motorlarına kapalıdır: Borsa İstanbul verisi yeniden dağıtılamaz (ADR-006), site yalnızca repo sahibinin kişisel kullanımı içindir. Sırlar (DATABRICKS_TOKEN, SITE_PASSWORD) yalnızca Coolify ortam değişkenlerindedir; site token'ı Databricks'te yalnızca `sql` kapsamlı (restricted query); repoda veri yoktur.
+
+## ADR-017: Site senkronu büyük tabloları böler (2026-12-18)
+
+Site token'ı yalnızca "restricted query" kapsamlıdır; bu kapsam sonuç parçası uç noktasına (`/result/chunks/N`) GET atamaz (403). İlk yanıt yalnızca ilk parçayı içerdiği için büyük tablolar (BIST ve ABD fiyatları, SEC kalemleri, haberler) eksik iniyordu. Token kapsamını genişletmek yerine sorgu, sonuç tek parçaya sığana kadar `pmod(hash(anahtar), n) = i` ile bölünür ve parçalar tek Parquet dosyasına yazılır. Pipeline'da henüz olmayan tablolar hata sayılmaz (15 dakikalık yeniden deneme döngüsüne girmez).
+
+## ADR-018: Anlık piyasa verisi TradingView bileşenleriyle (2026-12-18)
+
+Anlık ya da gecikmeli fiyatlar sunucuya alınmaz; TradingView'in ücretsiz gömülebilir bileşenleri veriyi doğrudan kullanıcının tarayıcısına getirir (atıf bağlantısı korunur). TradingView'in yayımladığı listeye göre bileşenlerde döviz, altın ve endeks CFD'leri anlık, ABD hisseleri 15 dakika gecikmelidir; Borsa İstanbul bileşenlerde yoktur (BIST:THYAO denemesi "izin reddedildi" döndü). BIST anlık/gecikmeli verisi lisanslı veri dağıtıcılarından ücretli alınabilir; ücretli adım olduğu için repo sahibine sorulmadan eklenmez. Bu nedenle BIST sayfaları son işlem gününün kapanışını gösterir.
+
+## ADR-019: Karşılaştırma endeksi ve kriz takvimi (2026-12-18)
+
+Resmî BIST 100 endeks verisi lisanslı olduğundan site, senkron sonrası yerelde eşit ağırlıklı bir vekil endeks hesaplar: her gün işlem gören hisselerin günlük getirilerinin ortalaması (|r| ≥ %35 ve 10 günden uzun işlem arası sonrası getiriler elenir, günde en az 20 hisse). ABD için aynı yöntem bugünkü S&P 500 ve Nasdaq-100 üyeleriyle uygulanır (hayatta kalma yanlılığı sayfada belirtilir). Kriz pencereleri `web/app/crises.py` içindedir; başlangıç şokun ilk günü ya da piyasa zirvesi, bitiş piyasa dibi ya da politika yanıtıdır ve yaklaşıktır.

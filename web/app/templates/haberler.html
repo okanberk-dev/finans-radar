@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import explain %}
+{% block title %}Haberler{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Şirket haberleri</h1>
+    <p class="lede">Fiyatı etkileyen haberlerin resmî ilk kaynağı: Borsa İstanbul şirketlerinin KAP bildirimleri ve ABD şirketlerinin SEC başvuruları. Bağlantılar bildirimin aslını açar.</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head"><div><h2>KAP bildirimleri</h2><p>{{ TERMS['kap'][2] }}</p></div></div>
+  <form class="controls" method="get">
+    <div class="seg" role="group" aria-label="Bildirim türü">
+      {% for code, label in [('ODA', 'Özel durum'), ('DG', 'Diğer'), ('FR', 'Finansal rapor'), ('', 'Tümü')] %}
+        <button name="sinif" value="{{ code }}" class="{{ 'on' if sinif == code }}">{{ label }}</button>
+      {% endfor %}
+    </div>
+    <input class="field" name="q" value="{{ q }}" placeholder="Sembol, şirket ya da konu ara">
+  </form>
+  {% if kap is none %}
+    <p class="empty">KAP haber akışı henüz yüklenmedi. 2019'dan bugüne tüm bildirimler veri çekme işiyle indirilecek; ilk yüklemeden sonra burada görünür.</p>
+  {% elif not kap %}
+    <p class="empty">Bu filtreyle bildirim bulunamadı.</p>
+  {% else %}
+  <ul class="feed">
+    {% for n in kap %}
+    <li>
+      <time>{{ n.publish_ts.strftime('%d.%m.%Y %H:%M') if n.publish_ts else '' }}</time>
+      <div>
+        <div class="title">
+          {% for sym in (n.symbols or '').split(', ') if sym %}<a class="sym" href="/bist/{{ sym }}">{{ sym }}</a> {% endfor %}
+          <a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.subject or 'Bildirim' }}</a>
+        </div>
+        {% if n.summary and n.summary != n.subject %}<div class="sum">{{ n.summary }}</div>{% endif %}
+        <div class="tags"><span class="tag {{ 'oda' if n.disclosure_class == 'ODA' }}">{{ KAP_CLASSES.get(n.disclosure_class, n.disclosure_class) }}</span>{% if n.company %}<span class="tag">{{ n.company }}</span>{% endif %}</div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section>
+  <div class="sec-head"><div><h2>SEC başvuruları</h2><p>{{ TERMS['sec'][2] }}</p></div></div>
+  {% if sec is none %}
+    <p class="empty">SEC haber akışı henüz yüklenmedi.</p>
+  {% elif not sec %}
+    <p class="empty">Kayıt yok.</p>
+  {% else %}
+  <ul class="feed">
+    {% for n in sec %}
+    <li>
+      <time>{{ n.filing_date.strftime('%d.%m.%Y') if n.filing_date else '' }}</time>
+      <div>
+        <div class="title"><a class="sym" href="/abd/{{ n.ticker }}">{{ n.ticker }}</a> <a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.form }}: {{ SEC_FORMS.get(n.form, n.description or '') }}</a></div>
+        {% set labels = n['items']|sec_items %}
+        {% if labels %}<div class="sum">{{ labels|join(', ') }}</div>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endblock %}

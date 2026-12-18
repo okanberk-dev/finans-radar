@@ -1,22 +1,38 @@
-/* Finans Radarı: tablo sıralama/filtre ve ECharts yardımcıları */
+/* Finans Radarı: grafikler (ECharts), tablo sıralama/filtre, küçük hesaplayıcılar */
 (function () {
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const trNum = (v, d = 2) => (v === null || v === undefined || isNaN(v)) ? '–'
+  const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(v) && Number.isFinite(v);
+  const trNum = (v, d = 2) => !isNum(v) ? '–'
     : Number(v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const trPct = (v, d = 1) => (v === null || v === undefined || isNaN(v)) ? '–' : '%' + trNum(v * 100, d);
-  const palette = ['#0f766e', '#2563eb', '#d97706', '#dc2626', '#7c3aed', '#059669', '#db2777', '#4b5563', '#0891b2', '#65a30d', '#9333ea', '#ea580c'];
+  const trPct = (v, d = 1) => !isNum(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + '%' + trNum(Math.abs(v) * 100, d);
+  const trDate = (t) => new Date(t).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const DAY = 864e5;
   const charts = {};
+  const font = 'Archivo, system-ui, sans-serif';
+
+  function palette() {
+    return [css('--nom'), css('--real'), css('--usd'), '#6b8f3a', '#8a4f9e', '#c25b3a', '#3a8f8a', css('--bench'), '#b08a2e', '#4f6fb0'];
+  }
 
   function base(id) {
     const el = document.getElementById(id);
     if (!el || !window.echarts) return null;
-    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-    const c = echarts.init(el, dark ? 'dark' : null, { renderer: 'canvas' });
+    const c = echarts.init(el, null, { renderer: 'canvas' });
     charts[id] = c;
-    window.addEventListener('resize', () => c.resize());
+    new ResizeObserver(() => c.resize()).observe(el);
     return c;
   }
-  const axisCommon = () => ({ axisLine: { lineStyle: { color: css('--line') } }, axisLabel: { color: css('--muted') }, splitLine: { lineStyle: { color: css('--line') } } });
+  const axis = () => ({
+    axisLine: { lineStyle: { color: css('--rule') } },
+    axisTick: { show: false },
+    axisLabel: { color: css('--muted'), fontFamily: font, fontSize: 12 },
+    splitLine: { lineStyle: { color: css('--rule-soft') } },
+  });
+  const tip = () => ({
+    backgroundColor: css('--panel'), borderColor: css('--rule'),
+    textStyle: { color: css('--ink'), fontFamily: font, fontSize: 13 },
+    extraCssText: 'box-shadow:none;border-radius:4px;',
+  });
 
   // ---------------------------------------------------------------- tablolar
   function sortTable(th) {
@@ -44,13 +60,14 @@
     rows.forEach((r) => body.appendChild(r));
   }
 
-  function applyFilters(tableId) {
-    const table = document.getElementById(tableId);
-    if (!table) return;
-    const q = (document.querySelector(`.filter[data-target="${tableId}"]`)?.value || '').toLocaleLowerCase('tr').trim();
-    const liquid = document.querySelector(`.only-liquid[data-target="${tableId}"]`)?.checked;
-    const xu = document.querySelector(`.only-xu100[data-target="${tableId}"]`)?.checked;
-    [...table.tBodies[0].rows].forEach((r) => {
+  function applyFilters(targetId) {
+    const box = document.getElementById(targetId);
+    if (!box) return;
+    const q = (document.querySelector(`.filter[data-target="${targetId}"]`)?.value || '').toLocaleLowerCase('tr').trim();
+    const liquid = document.querySelector(`.only-liquid[data-target="${targetId}"]`)?.checked;
+    const xu = document.querySelector(`.only-xu100[data-target="${targetId}"]`)?.checked;
+    const items = box.tBodies ? [...box.tBodies[0].rows] : [...box.children];
+    items.forEach((r) => {
       let show = true;
       if (q) show = (r.dataset.search || r.textContent).toLocaleLowerCase('tr').includes(q);
       if (show && liquid && r.dataset.liquid === '0') show = false;
@@ -65,62 +82,292 @@
       el.addEventListener('input', () => applyFilters(el.dataset.target));
       applyFilters(el.dataset.target);
     });
-    document.querySelectorAll('[data-log][data-chart]').forEach((b) => b.addEventListener('click', () => toggleLog(b.dataset.chart, b)));
+    document.querySelectorAll('[data-log][data-chart]').forEach((b) => b.addEventListener('click', () => {
+      const c = charts[b.dataset.chart];
+      if (!c) return;
+      const on = !b.classList.contains('on');
+      b.classList.toggle('on', on);
+      c.setOption({ yAxis: { type: on ? 'log' : 'value', scale: true } });
+    }));
+    realCalc();
   });
 
-  function toggleLog(id, btn) {
-    const c = charts[id];
-    if (!c) return;
-    const log = !btn.classList.contains('on');
-    btn.classList.toggle('on', log);
-    c.setOption({ yAxis: { type: log ? 'log' : 'value', scale: true } });
+  // ---------------------------------------------------------------- hisse grafiği
+  // P: {d: [tarih], n: [...], r: [...], u|t: [...], b?: [...]} ; opt.lenses: [[anahtar, etiket, renk, terim]]
+  function stock(id, P, opt) {
+    const c = base(id);
+    if (!c || !P.d || !P.d.length) {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = '<p class="empty">Fiyat verisi yok.</p>';
+      return;
+    }
+    const T = P.d.map((s) => Date.parse(s));
+    const N = T.length;
+    const colorOf = { nom: css('--nom'), real: css('--real'), usd: css('--usd') };
+    const lensMeta = Object.fromEntries(opt.lenses.map(([k, label, color]) => [k, { label, color: colorOf[color] }]));
+    const ctrl = document.getElementById(id + '-controls');
+    const stats = document.getElementById(id + '-stats');
+    const crises = (opt.crises || []).map((k) => ({ ...k, s: Date.parse(k.start), e: Date.parse(k.end) }));
+    const state = { lens: opt.lenses[0][0], compare: false, log: !!opt.log, crises: true, t0: T[0], t1: T[N - 1] };
+
+    const values = () => P[state.lens];
+    const benchValues = () => {
+      if (!P.b) return null;
+      const v = values();
+      return P.b.map((b, i) => (isNum(b) && isNum(v[i]) && P.n[i] ? b * v[i] / P.n[i] : null));
+    };
+    const indexAt = (t) => { // t'ye eşit ya da sonraki ilk indeks
+      let lo = 0, hi = N - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; }
+      return lo;
+    };
+    const firstValid = (arr, i) => { while (i < N && !isNum(arr[i])) i++; return i; };
+
+    function drawdown(v) {
+      let peak = null;
+      return v.map((x, i) => {
+        if (!isNum(x)) return [T[i], null];
+        peak = peak === null || x > peak ? x : peak;
+        return [T[i], x / peak - 1];
+      });
+    }
+
+    // Birbirine yakın kriz etiketlerini alt alta diz (en çok 3 sıra)
+    function labelRows() {
+      const span = Math.max(state.t1 - state.t0, DAY);
+      const lastInRow = [-Infinity, -Infinity, -Infinity];
+      return crises.map((k) => {
+        let row = lastInRow.findIndex((t) => (k.s - t) / span > 0.09);
+        if (row < 0) row = 2;
+        lastInRow[row] = k.s;
+        return [k, row];
+      });
+    }
+
+    function seriesData() {
+      const v = values();
+      const out = [];
+      const lensColor = lensMeta[state.lens].color;
+      const band = css('--band');
+      const showLabels = (state.t1 - state.t0) / DAY < 365 * 14 && c.getWidth() >= 640;
+      const markArea = state.crises ? {
+        silent: true,
+        itemStyle: { color: band },
+        label: { show: showLabels, position: 'insideTop', color: css('--muted'), fontFamily: font, fontSize: 11,
+          width: 110, overflow: 'truncate' },
+        data: labelRows().map(([k, row]) => [{ name: k.name, xAxis: k.s, label: { offset: [0, row * 14] } }, { xAxis: k.e }]),
+      } : { data: [] };
+      if (state.compare && P.b) {
+        const i0 = indexAt(state.t0);
+        const bv = benchValues();
+        const s0 = v[firstValid(v, i0)], b0 = bv[firstValid(bv, i0)];
+        out.push({ name: lensMeta[state.lens].label, type: 'line', showSymbol: false, sampling: 'lttb',
+          lineStyle: { width: 1.8, color: lensColor }, itemStyle: { color: lensColor },
+          data: v.map((x, i) => [T[i], isNum(x) && s0 ? 100 * x / s0 : null]), markArea });
+        out.push({ name: opt.benchLabel || 'Piyasa', type: 'line', showSymbol: false, sampling: 'lttb',
+          lineStyle: { width: 1.4, color: css('--bench'), type: [5, 3] }, itemStyle: { color: css('--bench') },
+          data: bv.map((x, i) => [T[i], isNum(x) && b0 ? 100 * x / b0 : null]) });
+      } else {
+        out.push({ name: lensMeta[state.lens].label, type: 'line', showSymbol: false, sampling: 'lttb',
+          lineStyle: { width: 1.8, color: lensColor }, itemStyle: { color: lensColor },
+          areaStyle: { color: lensColor, opacity: 0.05 },
+          data: v.map((x, i) => [T[i], x]), markArea });
+      }
+      out.push({ name: 'Zirveden uzaklık', type: 'line', xAxisIndex: 1, yAxisIndex: 1, showSymbol: false,
+        sampling: 'lttb', lineStyle: { width: 1, color: css('--loss') }, itemStyle: { color: css('--loss') },
+        areaStyle: { color: css('--loss'), opacity: 0.16 }, data: drawdown(v) });
+      return out;
+    }
+
+    function tooltipFormatter(params) {
+      if (!params.length) return '';
+      const t = params[0].value[0];
+      const k = crises.find((x) => t >= x.s && t <= x.e);
+      let html = `<b>${trDate(t)}</b>`;
+      params.forEach((p) => {
+        const val = p.value[1];
+        const txt = p.seriesName === 'Zirveden uzaklık' ? trPct(val) : (state.compare ? trNum(val, 1) : trNum(val, 2));
+        html += `<br><span style="display:inline-block;width:10px;height:3px;background:${p.color};margin:0 6px 3px 0"></span>${p.seriesName}: <b>${txt}</b>`;
+      });
+      if (k) html += `<br><span style="color:${css('--loss')}">${k.name}</span>`;
+      return html;
+    }
+
+    function draw(full) {
+      const option = {
+        animation: false,
+        textStyle: { fontFamily: font },
+        grid: [{ left: 64, right: 18, top: 16, height: '62%' }, { left: 64, right: 18, top: '74%', height: '15%' }],
+        tooltip: { trigger: 'axis', axisPointer: { type: 'line', link: [{ xAxisIndex: 'all' }], lineStyle: { color: css('--muted') } }, formatter: tooltipFormatter, ...tip() },
+        xAxis: [
+          { type: 'time', gridIndex: 0, ...axis(), axisLabel: { show: false }, splitLine: { show: false } },
+          { type: 'time', gridIndex: 1, ...axis(), splitLine: { show: false } },
+        ],
+        yAxis: [
+          { type: state.log ? 'log' : 'value', scale: true, gridIndex: 0, ...axis(),
+            axisLabel: { ...axis().axisLabel, formatter: (v) => trNum(v, v >= 100 || v === 0 ? 0 : v >= 10 ? 1 : 2) } },
+          { type: 'value', gridIndex: 1, max: 0, ...axis(), splitNumber: 2,
+            axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
+        ],
+        dataZoom: [
+          { type: 'inside', xAxisIndex: [0, 1], startValue: state.t0, endValue: state.t1 },
+          { type: 'slider', xAxisIndex: [0, 1], bottom: 6, height: 18, startValue: state.t0, endValue: state.t1,
+            borderColor: css('--rule'), fillerColor: 'rgba(128,128,128,0.10)', handleSize: '90%',
+            dataBackground: { lineStyle: { color: css('--rule') }, areaStyle: { color: css('--rule-soft') } },
+            textStyle: { color: css('--muted'), fontFamily: font }, labelFormatter: (v) => trDate(v) },
+        ],
+        series: seriesData(),
+      };
+      c.setOption(option, full ? { notMerge: true } : { replaceMerge: ['series'] });
+      updateStats();
+    }
+
+    function updateStats() {
+      if (!stats) return;
+      const v = values();
+      const i0 = firstValid(v, indexAt(state.t0));
+      let i1 = Math.min(indexAt(state.t1 + 1), N - 1);
+      if (T[i1] > state.t1 && i1 > 0) i1--;
+      while (i1 > i0 && !isNum(v[i1])) i1--;
+      if (i0 >= N || i1 <= i0) { stats.innerHTML = ''; return; }
+      const ret = v[i1] / v[i0] - 1;
+      const yrs = (T[i1] - T[i0]) / DAY / 365.25;
+      let peak = v[i0], mdd = 0;
+      for (let i = i0; i <= i1; i++) { if (!isNum(v[i])) continue; peak = Math.max(peak, v[i]); mdd = Math.min(mdd, v[i] / peak - 1); }
+      const cls = (x) => (x > 0 ? 'pos' : x < 0 ? 'neg' : '');
+      let html = `<div><span>Seçili dönem</span><b>${trDate(T[i0])} – ${trDate(T[i1])}</b></div>`
+        + `<div><span>${lensMeta[state.lens].label} getirisi</span><b class="${cls(ret)}">${trPct(ret)}</b></div>`;
+      if (yrs >= 1) html += `<div><span>Yıllık bileşik</span><b class="${cls(ret)}">${trPct(Math.pow(1 + ret, 1 / yrs) - 1)}</b></div>`;
+      html += `<div><span>Dönem içi en büyük düşüş</span><b class="neg">${trPct(mdd)}</b></div>`;
+      const bv = benchValues();
+      if (bv) {
+        const b0 = firstValid(bv, i0), b1 = i1;
+        if (isNum(bv[b0]) && isNum(bv[b1])) {
+          const br = bv[b1] / bv[b0] - 1;
+          html += `<div><span>Piyasa aynı dönemde</span><b class="${cls(br)}">${trPct(br)}</b></div>`;
+          const rel = (1 + ret) / (1 + br) - 1;
+          html += `<div><span>Piyasaya göre</span><b class="${cls(rel)}">${trPct(rel)}</b></div>`;
+        }
+      }
+      stats.innerHTML = html;
+    }
+
+    function setRange(code) {
+      const last = T[N - 1];
+      const days = { '1A': 30, '3A': 91, '6A': 182, '1Y': 365, '3Y': 1096, '5Y': 1826, '10Y': 3653 };
+      let t0 = T[0];
+      if (code === 'YB') t0 = Date.UTC(new Date(last).getUTCFullYear(), 0, 1);
+      else if (days[code]) t0 = last - days[code] * DAY;
+      state.t0 = Math.max(t0, T[0]); state.t1 = last;
+      ctrl?.querySelectorAll('[data-range]').forEach((b) => b.classList.toggle('on', b.dataset.range === code));
+      c.dispatchAction({ type: 'dataZoom', startValue: state.t0, endValue: state.t1 });
+    }
+
+    let refresh = null, labelsOn = null;
+    c.on('datazoom', () => {
+      const ext = c.getModel().getComponent('xAxis', 0).axis.scale.getExtent();
+      state.t0 = ext[0]; state.t1 = ext[1];
+      updateStats();
+      const wantLabels = (state.t1 - state.t0) / DAY < 365 * 14;
+      if (state.compare || wantLabels !== labelsOn) {
+        labelsOn = wantLabels;
+        clearTimeout(refresh);
+        refresh = setTimeout(() => c.setOption({ series: seriesData() }, { replaceMerge: ['series'] }), 140);
+      }
+    });
+    let userZoom = false;
+    c.getZr().on('mousewheel', () => { userZoom = true; });
+    c.on('datazoom', () => { if (userZoom) { ctrl?.querySelectorAll('[data-range]').forEach((b) => b.classList.remove('on')); userZoom = false; } });
+
+    ctrl?.querySelectorAll('[data-lens]').forEach((b) => b.addEventListener('click', () => {
+      state.lens = b.dataset.lens;
+      ctrl.querySelectorAll('[data-lens]').forEach((x) => x.classList.toggle('on', x === b));
+      draw(false);
+    }));
+    ctrl?.querySelector('[data-compare]')?.addEventListener('click', (e) => {
+      state.compare = !state.compare; e.currentTarget.classList.toggle('on', state.compare); draw(false);
+    });
+    ctrl?.querySelector('[data-log]')?.addEventListener('click', (e) => {
+      state.log = !state.log; e.currentTarget.classList.toggle('on', state.log); draw(true);
+    });
+    ctrl?.querySelector('[data-crises]')?.addEventListener('click', (e) => {
+      state.crises = !state.crises; e.currentTarget.classList.toggle('on', state.crises); draw(false);
+    });
+    ctrl?.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => setRange(b.dataset.range)));
+
+    // Başlangıç aralığı
+    const startCode = opt.defaultRange || '5Y';
+    const days0 = { '1Y': 365, '3Y': 1096, '5Y': 1826, '10Y': 3653 }[startCode];
+    if (days0) state.t0 = Math.max(T[0], T[N - 1] - days0 * DAY);
+    draw(true);
   }
 
-  // ---------------------------------------------------------------- grafikler
-  function price(id, rows, market) {
+  // ---------------------------------------------------------------- ana sayfa: TÜFE'yi kim yendi
+  function race(id, rows) {
     const c = base(id);
     if (!c || !rows.length) return;
-    const dates = rows.map((r) => r.date);
-    const series = {
-      adj_close: rows.map((r) => r.adj_close),
-      real_try: rows.map((r) => r.real_try),
-      usd: rows.map((r) => (r.usdtry ? r.adj_close / r.usdtry : null)),
-      try_px: rows.map((r) => r.try_px ?? null),
-    };
-    const labels = market === 'bist'
-      ? { adj_close: 'Düzeltilmiş kapanış (TL)', real_try: 'Bugünün TL\'si ile', usd: 'USD karşılığı' }
-      : { adj_close: 'Düzeltilmiş kapanış ($)', try_px: 'TL karşılığı' };
-    let mode = 'adj_close', log = false;
-    const draw = () => c.setOption({
+    const data = [...rows].sort((a, b) => (a.real_try ?? -9) - (b.real_try ?? -9));
+    c.setOption({
       animation: false,
-      grid: { left: 60, right: 20, top: 20, bottom: 70 },
-      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v, 2) },
-      xAxis: { type: 'category', data: dates, ...axisCommon() },
-      yAxis: { type: log ? 'log' : 'value', scale: true, ...axisCommon() },
-      dataZoom: [{ type: 'inside', start: dates.length > 1500 ? 70 : 0 }, { type: 'slider', height: 22, bottom: 14 }],
-      series: [{ name: labels[mode], type: 'line', data: series[mode], showSymbol: false, sampling: 'lttb', lineStyle: { width: 1.6, color: css('--accent') }, areaStyle: { opacity: 0.06, color: css('--accent') } }],
-    }, { replaceMerge: ['series'] });
-    draw();
-    document.querySelectorAll('#pxmode button').forEach((b) => b.addEventListener('click', () => {
-      if (b.dataset.log) { log = !log; b.classList.toggle('on', log); }
-      else { mode = b.dataset.mode; document.querySelectorAll('#pxmode button[data-mode]').forEach((x) => x.classList.toggle('on', x === b)); }
-      draw();
-    }));
+      textStyle: { fontFamily: font },
+      color: [css('--rule'), css('--gain')],
+      grid: { left: 210, right: 70, top: 26, bottom: 24 },
+      legend: { top: 0, left: 210, textStyle: { color: css('--muted'), fontFamily: font }, itemWidth: 14, itemHeight: 8,
+        data: ['Reel (enflasyondan arındırılmış)', 'Nominal TL'] },
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => trPct(v), ...tip() },
+      xAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
+      yAxis: { type: 'category', data: data.map((r) => r.asset), ...axis(), axisLabel: { color: css('--ink'), fontFamily: font, fontSize: 13 } },
+      series: [
+        { name: 'Nominal TL', type: 'bar', barGap: '-100%', barWidth: 16, z: 1,
+          itemStyle: { color: css('--rule'), borderRadius: 2 }, data: data.map((r) => r.nominal_try) },
+        { name: 'Reel (enflasyondan arındırılmış)', type: 'bar', barWidth: 8, z: 2,
+          itemStyle: { borderRadius: 2, color: (p) => (p.value >= 0 ? css('--gain') : css('--loss')) },
+          label: { show: true, position: 'right', fontFamily: font, fontWeight: 650, color: css('--ink'), formatter: (p) => trPct(p.value) },
+          data: data.map((r) => r.real_try),
+          markLine: { silent: true, symbol: 'none', lineStyle: { color: css('--ink'), width: 1 }, label: { show: false }, data: [{ xAxis: 0 }] } },
+      ],
+    });
   }
 
+  // ---------------------------------------------------------------- değerleme (F/K, PD/DD)
+  function valuation(id, rows, med) {
+    const c = base(id);
+    if (!c || !rows.length) return;
+    const t = rows.map((r) => Date.parse(r.date));
+    const line = (key, name, color, yi) => ({
+      name, type: 'line', yAxisIndex: yi, showSymbol: true, symbolSize: 5, connectNulls: true,
+      lineStyle: { width: 1.8, color }, itemStyle: { color },
+      data: rows.map((r, i) => [t[i], r[key]]),
+      markLine: isNum(med[key]) ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color },
+        label: { formatter: `${name} ortancası ${trNum(med[key], 1)}`, position: yi ? 'insideEndTop' : 'insideStartTop', color, fontFamily: font, fontSize: 11 }, data: [{ yAxis: med[key] }] } : undefined,
+    });
+    c.setOption({
+      animation: false, textStyle: { fontFamily: font },
+      legend: { top: 0, textStyle: { color: css('--muted'), fontFamily: font } },
+      grid: { left: 50, right: 56, top: 36, bottom: 28 },
+      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v, 1), ...tip() },
+      xAxis: { type: 'time', ...axis(), splitLine: { show: false } },
+      yAxis: [{ type: 'value', name: 'F/K', ...axis(), nameTextStyle: { color: css('--muted') }, axisLabel: { ...axis().axisLabel, formatter: (v) => trNum(v, 0) } },
+              { type: 'value', name: 'PD/DD', ...axis(), splitLine: { show: false }, nameTextStyle: { color: css('--muted') }, axisLabel: { ...axis().axisLabel, formatter: (v) => trNum(v, 1) } }],
+      series: [line('pe', 'F/K', css('--nom'), 0), line('pb', 'PD/DD', css('--real'), 1)],
+    });
+  }
+
+  // ---------------------------------------------------------------- genel grafikler
   function fundamentals(id, rows, xKey, specs) {
     const c = base(id);
     if (!c || !rows.length) return;
     const x = rows.map((r) => String(r[xKey]).slice(0, 10));
+    const colors = [css('--nom'), css('--real'), css('--usd')];
     c.setOption({
-      animation: false,
-      color: palette,
-      legend: { top: 0, textStyle: { color: css('--muted') } },
+      animation: false, textStyle: { fontFamily: font }, color: colors,
+      legend: { top: 0, textStyle: { color: css('--muted'), fontFamily: font } },
       grid: { left: 70, right: 20, top: 40, bottom: 30 },
-      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v / 1e6, 0) + ' mn' },
-      xAxis: { type: 'category', data: x, ...axisCommon() },
-      yAxis: { type: 'value', ...axisCommon(), axisLabel: { color: css('--muted'), formatter: (v) => trNum(v / 1e6, 0) } },
-      series: specs.map(([key, name, type]) => ({ name, type, data: rows.map((r) => r[key] ?? null), showSymbol: type === 'line', connectNulls: true })),
+      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v / 1e6, 0) + ' mn', ...tip() },
+      xAxis: { type: 'category', data: x, ...axis() },
+      yAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => trNum(v / 1e6, 0) } },
+      series: specs.map(([key, name, type]) => ({ name, type, data: rows.map((r) => r[key] ?? null),
+        showSymbol: type === 'line', connectNulls: true, barMaxWidth: 22 })),
     });
   }
 
@@ -133,14 +380,13 @@
     const selected = {};
     if (preferred) names.forEach((n) => { selected[n] = preferred.some((p) => n.includes(p)); });
     c.setOption({
-      animation: false,
-      color: palette,
-      legend: { type: 'scroll', top: 0, textStyle: { color: css('--muted') }, selected: preferred ? selected : undefined },
+      animation: false, textStyle: { fontFamily: font }, color: palette(),
+      legend: { type: 'scroll', top: 0, textStyle: { color: css('--muted'), fontFamily: font }, selected: preferred ? selected : undefined },
       grid: { left: 60, right: 20, top: 40, bottom: 60 },
-      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v, 1) },
-      xAxis: { type: 'time', ...axisCommon() },
-      yAxis: { type: 'value', scale: true, ...axisCommon() },
-      dataZoom: [{ type: 'inside' }, { type: 'slider', height: 20, bottom: 10 }],
+      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v, 1), ...tip() },
+      xAxis: { type: 'time', ...axis() },
+      yAxis: { type: 'value', scale: true, ...axis() },
+      dataZoom: [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 10, borderColor: css('--rule') }],
       series: names.map((n) => ({ name: n, type: 'line', data: groups[n], showSymbol: false, connectNulls: true })),
     });
   }
@@ -149,13 +395,12 @@
     const c = base(id);
     if (!c || !rows.length) return;
     c.setOption({
-      animation: false,
-      color: palette,
-      legend: { top: 0, textStyle: { color: css('--muted') } },
+      animation: false, textStyle: { fontFamily: font }, color: palette(),
+      legend: { top: 0, textStyle: { color: css('--muted'), fontFamily: font } },
       grid: { left: 60, right: 60, top: 40, bottom: 30 },
-      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v, 1) },
-      xAxis: { type: 'category', data: rows.map((r) => String(r[xKey]).slice(0, 7)), ...axisCommon() },
-      yAxis: specs.map((_, i) => ({ type: 'value', scale: true, position: i ? 'right' : 'left', ...axisCommon() })),
+      tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v, 1), ...tip() },
+      xAxis: { type: 'category', data: rows.map((r) => String(r[xKey]).slice(0, 7)), ...axis() },
+      yAxis: specs.map((_, i) => ({ type: 'value', scale: true, position: i ? 'right' : 'left', ...axis() })),
       series: specs.map(([key, name], i) => ({ name, type: 'line', yAxisIndex: i, data: rows.map((r) => r[key]), showSymbol: false })),
     });
   }
@@ -164,16 +409,51 @@
     const c = base(id);
     if (!c || !rows.length) return;
     c.setOption({
-      animation: false,
-      color: palette,
-      legend: { top: 0, textStyle: { color: css('--muted') } },
+      animation: false, textStyle: { fontFamily: font }, color: [css('--real'), css('--usd'), css('--nom')],
+      legend: { top: 0, textStyle: { color: css('--muted'), fontFamily: font } },
       grid: { left: 50, right: 20, top: 40, bottom: 80 },
-      tooltip: { trigger: 'axis', valueFormatter: (v) => trPct(v) },
-      xAxis: { type: 'category', data: rows.map((r) => r[catKey]), ...axisCommon(), axisLabel: { color: css('--muted'), rotate: 25, interval: 0 } },
-      yAxis: { type: 'value', ...axisCommon(), axisLabel: { color: css('--muted'), formatter: (v) => trPct(v, 0) } },
-      series: specs.map(([key, name]) => ({ name, type: 'bar', data: rows.map((r) => r[key]) })),
+      tooltip: { trigger: 'axis', valueFormatter: (v) => trPct(v), ...tip() },
+      xAxis: { type: 'category', data: rows.map((r) => r[catKey]), ...axis(), axisLabel: { ...axis().axisLabel, rotate: 25, interval: 0 } },
+      yAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
+      series: specs.map(([key, name]) => ({ name, type: 'bar', data: rows.map((r) => r[key]), barMaxWidth: 18 })),
     });
   }
 
-  window.FR = { price, fundamentals, multiline, lines, bars };
+  // ---------------------------------------------------------------- rehber: reel getiri hesaplayıcı
+  function realCalc() {
+    const box = document.getElementById('realcalc');
+    if (!box) return;
+    const nom = box.querySelector('[name=nom]'), inf = box.querySelector('[name=inf]');
+    const out = box.querySelector('output'), verdict = box.querySelector('.verdict');
+    const parse = (el) => parseFloat(String(el.value).replace(',', '.')) / 100;
+    const run = () => {
+      const n = parse(nom), i = parse(inf);
+      if (!isNum(n) || !isNum(i) || i <= -1) { out.textContent = '–'; verdict.textContent = ''; return; }
+      const r = (1 + n) / (1 + i) - 1;
+      out.textContent = trPct(r);
+      out.className = r > 0 ? 'pos' : r < 0 ? 'neg' : '';
+      const k = 100 * (1 + n), p = 100 * (1 + i);
+      verdict.textContent = r >= 0
+        ? `Bugün 100 TL ile alınan sepet bir yıl sonra ${trNum(p, 0)} TL olur; paranız ${trNum(k, 0)} TL'ye çıktığı için sepetin ${trNum(k / p, 2)} katını alabilirsiniz. Satın alma gücünüz arttı.`
+        : `Paranız ${trNum(k, 0)} TL'ye çıktı ama aynı sepet ${trNum(p, 0)} TL oldu. Sepetin yalnızca ${trNum(k / p, 2)} katını alabilirsiniz: TL artsa da satın alma gücünüz azaldı.`;
+    };
+    [nom, inf].forEach((el) => el.addEventListener('input', run));
+    run();
+  }
+
+  // ---------------------------------------------------------------- TradingView (anlık/gecikmeli piyasa verisi)
+  function tv(containerId, file, config) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    box.classList.add('tradingview-widget-container');
+    box.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
+    const s = document.createElement('script');
+    s.src = `https://s3.tradingview.com/external-embedding/${file}`;
+    s.async = true;
+    s.text = JSON.stringify({ locale: 'tr', colorTheme: dark ? 'dark' : 'light', isTransparent: true, ...config });
+    box.appendChild(s);
+  }
+
+  window.FR = { stock, race, valuation, fundamentals, multiline, lines, bars, tv };
 })();

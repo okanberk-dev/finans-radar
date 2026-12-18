@@ -2,6 +2,15 @@
 
 ## 2026-12-18
 
+### Web sitesi: analiz ve tasarım (2026-12-18 akşam)
+
+- Yeni görsel dil: mürekkep laciverdi, kehribar (reel) ve çelik mavisi (dolar) mercek renkleri, Archivo yazı ailesi; açık ve koyu tema.
+- Hisse sayfası: üç mercekli getiri şeridi; fiyat grafiğinde mercek (nominal/reel/dolar), piyasaya karşı karşılaştırma, log ölçek, kriz bantları, 1A–Tümü tarih aralıkları, zirveden uzaklık şeridi ve seçili dönem özeti; risk profili, yıl yıl getiri ısı tablosu, krizlerde davranış, değerleme geçmişi (F/K, PD/DD), KAP/SEC haber akışı.
+- Yeni sayfalar: Krizler (BIST ve ABD eşit ağırlıklı endeksler, kriz takvimi), Haberler (KAP, SEC), Rehber (finans bilmeyenler için kavramlar ve reel getiri hesaplayıcı).
+- Ana sayfa: "Son 12 ayda enflasyonu kim yendi?", TradingView ile anlık döviz/altın/endeks şeridi, BIST 1998'den bugüne.
+- Haber verisi: `kap.disclosures` (2019'dan tüm KAP bildirimleri) ve `sec.filings` bağlayıcıları ile silver tabloları eklendi.
+- Engel: GitHub hesabı faturalama sorunu nedeniyle kilitli olduğundan 2026-12-18 17:26 TSİ'den beri Actions işleri başlamıyor (veri çekme, deploy). Kilit kalkınca haber backfill'i `ops/ingest_request.txt` ile yeniden tetiklenmeli.
+
 **Tamamlandı**
 
 - Unity Catalog: `finans` kataloğu, `bronze/silver/gold/ops` şemaları, `bronze.raw` ve `bronze.manual` volume'ları.

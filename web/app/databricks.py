@@ -23,6 +23,19 @@ class DatabricksError(RuntimeError):
     pass
 
 
+class NeedsSplit(DatabricksError):
+    """Sonuç birden çok parçaya bölündü ve sonraki parçalar alınamıyor.
+
+    Yalnızca "Restricted query" kapsamlı belirteç parça uç noktasına GET atamaz (403);
+    çağıran taraf sorguyu daha küçük parçalara bölerek yeniden çalıştırır.
+    """
+
+    def __init__(self, chunks: int, rows: int | None):
+        super().__init__(f"Sonuç {chunks} parça ({rows} satır); sorgu bölünmeli")
+        self.chunks = chunks
+        self.rows = rows
+
+
 def _client() -> httpx.Client:
     return httpx.Client(
         base_url=config.DATABRICKS_HOST,
@@ -37,6 +50,11 @@ def _read_chunk(url: str) -> list[pa.RecordBatch]:
     resp.raise_for_status()
     reader = ipc.open_stream(io.BytesIO(resp.content))
     return list(reader)
+
+
+def is_missing_table(exc: Exception) -> bool:
+    text = str(exc)
+    return "TABLE_OR_VIEW_NOT_FOUND" in text or "SCHEMA_NOT_FOUND" in text
 
 
 def query_arrow(sql: str, max_wait_s: int = 900) -> pa.Table:
@@ -81,6 +99,8 @@ def query_arrow(sql: str, max_wait_s: int = 900) -> pa.Table:
         while next_index is not None and next_index < total:
             path = next_link or f"/api/2.0/sql/statements/{sid}/result/chunks/{next_index}"
             resp = c.get(path)
+            if resp.status_code == 403:
+                raise NeedsSplit(total, expected_rows)
             if resp.status_code >= 400:
                 raise DatabricksError(
                     f"Parça {next_index}: HTTP {resp.status_code}: {resp.text[:300]}"
