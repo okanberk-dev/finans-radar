@@ -685,3 +685,29 @@ def test_bist_missed_bonus_issue_detected_from_price_jump(spark):
     assert out[date(2024, 1, 23)]["adj_close"] == pytest.approx(16.8 * (9.0 / 17.0) / (9.0 / 17.0))
     assert not out[date(2024, 3, 1)]["corporate_action_day"]
     assert out[date(2024, 3, 1)]["adj_close"] == pytest.approx(9.0)
+
+
+def test_rank_columns_matches_pct_rank(spark):
+    df = spark.createDataFrame(
+        [
+            ("A", True, 1.0, None),
+            ("B", True, 3.0, 5.0),
+            ("C", True, 2.0, None),
+            ("D", False, 9.0, 1.0),
+        ],
+        "symbol string, liquid boolean, x double, y double",
+    )
+    got = {
+        r["symbol"]: (r["_pr_x"], r["_pr_y"])
+        for r in L.rank_columns(df, "symbol", ["x", "y"], ["liquid"]).collect()
+    }
+    ref = {
+        r["symbol"]: (r["px"], r["py"])
+        for r in df.select(
+            "symbol",
+            L.pct_rank("x", ["liquid"]).alias("px"),
+            L.pct_rank("y", ["liquid"]).alias("py"),
+        ).collect()
+    }
+    assert got == ref
+    assert got["B"] == (1.0, 0.5) and got["A"][1] is None

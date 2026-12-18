@@ -86,6 +86,31 @@ def recent_only(df: DataFrame, date_col: str, days: int = 10) -> DataFrame:
 MISSING_SCORE = 0.4  # verisi olmayan metrik: nötrün biraz altı (eksik veri ödüllendirilmesin)
 
 
+def rank_columns(df: DataFrame, key: str, cols: list[str], partition: list[str]) -> DataFrame:
+    """Birçok sütunun 0-1 yüzdelik sırasını (`_pr_<sütun>`) tek pencereyle hesaplar.
+
+    Sütun başına ayrı pencere (pct_rank) onlarca Window düğümlü bir plan üretiyor, serverless
+    pipeline sürücüsü planlama sırasında belleksiz kalıyordu. Uzun biçime çevirip tek pencere
+    ile sıralamak aynı sonucu verir: boş değerler sıralanmaz (null), tek değer 0,5 alır.
+    """
+    items = F.array(
+        *[F.struct(F.lit(c).alias("_m"), F.col(c).cast("double").alias("_v")) for c in cols]
+    )
+    long = (
+        df.select(key, *partition, F.explode(items).alias("_x"))
+        .select(key, *partition, "_x._m", "_x._v")
+        .where(F.col("_v").isNotNull())
+    )
+    part = Window.partitionBy(*partition, "_m")
+    long = long.withColumn("_n", F.count(F.lit(1)).over(part)).withColumn(
+        "_pr",
+        F.when(F.col("_n") == 1, F.lit(0.5)).otherwise(F.percent_rank().over(part.orderBy("_v"))),
+    )
+    wide = long.groupBy(key).pivot("_m", cols).agg(F.first("_pr"))
+    wide = wide.select(key, *[F.col(c).alias(f"_pr_{c}") for c in cols])
+    return df.join(wide, key, "left")
+
+
 def pct_rank(col: str, partition: list[str] | None = None) -> Column:
     """Boş olmayan değerler arasında 0-1 yüzdelik; tek değer varsa 0.5; boşsa null."""
     flag = F.col(col).isNull()
@@ -603,14 +628,31 @@ def bist_screen(
         .withColumn("liquid", F.coalesce(F.col("avg_value_3m") >= min_value_try, F.lit(False)))
     )
     p = ["liquid"]
+    df = rank_columns(
+        df,
+        "symbol",
+        [
+            "earnings_yield",
+            "book_to_price",
+            "fcf_yield",
+            "roe",
+            "op_margin",
+            "debt_to_equity",
+            "revenue_growth_real",
+            "mom_12_1",
+            "ret_6m",
+            "vol_3m",
+        ],
+        p,
+    )
     df = (
         df.withColumn(
             "value_score",
             F.coalesce(
                 (
-                    F.coalesce(pct_rank("earnings_yield", p), F.lit(MISSING_SCORE))
-                    + F.coalesce(pct_rank("book_to_price", p), F.lit(MISSING_SCORE))
-                    + F.coalesce(pct_rank("fcf_yield", p), F.lit(MISSING_SCORE))
+                    F.coalesce(F.col("_pr_earnings_yield"), F.lit(MISSING_SCORE))
+                    + F.coalesce(F.col("_pr_book_to_price"), F.lit(MISSING_SCORE))
+                    + F.coalesce(F.col("_pr_fcf_yield"), F.lit(MISSING_SCORE))
                 )
                 / 3,
                 F.lit(MISSING_SCORE),
@@ -619,26 +661,27 @@ def bist_screen(
         .withColumn(
             "quality_score",
             (
-                F.coalesce(pct_rank("roe", p), F.lit(MISSING_SCORE))
-                + F.coalesce(pct_rank("op_margin", p), F.lit(MISSING_SCORE))
-                + (1 - F.coalesce(pct_rank("debt_to_equity", p), F.lit(MISSING_SCORE)))
+                F.coalesce(F.col("_pr_roe"), F.lit(MISSING_SCORE))
+                + F.coalesce(F.col("_pr_op_margin"), F.lit(MISSING_SCORE))
+                + (1 - F.coalesce(F.col("_pr_debt_to_equity"), F.lit(MISSING_SCORE)))
             )
             / 3,
         )
         .withColumn(
-            "growth_score", F.coalesce(pct_rank("revenue_growth_real", p), F.lit(MISSING_SCORE))
+            "growth_score", F.coalesce(F.col("_pr_revenue_growth_real"), F.lit(MISSING_SCORE))
         )
         .withColumn(
             "momentum_score",
             (
-                F.coalesce(pct_rank("mom_12_1", p), F.lit(MISSING_SCORE))
-                + F.coalesce(pct_rank("ret_6m", p), F.lit(MISSING_SCORE))
+                F.coalesce(F.col("_pr_mom_12_1"), F.lit(MISSING_SCORE))
+                + F.coalesce(F.col("_pr_ret_6m"), F.lit(MISSING_SCORE))
             )
             / 2,
         )
-        .withColumn("risk_score", 1 - F.coalesce(pct_rank("vol_3m", p), F.lit(MISSING_SCORE)))
+        .withColumn("risk_score", 1 - F.coalesce(F.col("_pr_vol_3m"), F.lit(MISSING_SCORE)))
     )
-    return add_composite(df, "symbol")
+    out = add_composite(df, "symbol")
+    return out.drop(*[c for c in out.columns if c.startswith("_pr_")])
 
 
 def add_composite(df: DataFrame, key: str) -> DataFrame:
@@ -955,22 +998,38 @@ def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame)
         .withColumn("max_dd_1y", F.col("max_dd_1y"))
     )
     p = ["liquid"]
+    df = rank_columns(
+        df,
+        "symbol",
+        [
+            "earnings_yield",
+            "book_to_price",
+            "fcf_yield",
+            "roe",
+            "op_margin",
+            "debt_to_equity",
+            "mom_12_1",
+            "ret_6m",
+            "vol_3m",
+        ],
+        p,
+    )
     df = (
         df.withColumn(
             "value_score",
             (
-                F.coalesce(pct_rank("earnings_yield", p), F.lit(MISSING_SCORE))
-                + F.coalesce(pct_rank("book_to_price", p), F.lit(MISSING_SCORE))
-                + F.coalesce(pct_rank("fcf_yield", p), F.lit(MISSING_SCORE))
+                F.coalesce(F.col("_pr_earnings_yield"), F.lit(MISSING_SCORE))
+                + F.coalesce(F.col("_pr_book_to_price"), F.lit(MISSING_SCORE))
+                + F.coalesce(F.col("_pr_fcf_yield"), F.lit(MISSING_SCORE))
             )
             / 3,
         )
         .withColumn(
             "quality_score",
             (
-                F.coalesce(pct_rank("roe", p), F.lit(MISSING_SCORE))
-                + F.coalesce(pct_rank("op_margin", p), F.lit(MISSING_SCORE))
-                + (1 - F.coalesce(pct_rank("debt_to_equity", p), F.lit(MISSING_SCORE)))
+                F.coalesce(F.col("_pr_roe"), F.lit(MISSING_SCORE))
+                + F.coalesce(F.col("_pr_op_margin"), F.lit(MISSING_SCORE))
+                + (1 - F.coalesce(F.col("_pr_debt_to_equity"), F.lit(MISSING_SCORE)))
             )
             / 3,
         )
@@ -978,14 +1037,15 @@ def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame)
         .withColumn(
             "momentum_score",
             (
-                F.coalesce(pct_rank("mom_12_1", p), F.lit(MISSING_SCORE))
-                + F.coalesce(pct_rank("ret_6m", p), F.lit(MISSING_SCORE))
+                F.coalesce(F.col("_pr_mom_12_1"), F.lit(MISSING_SCORE))
+                + F.coalesce(F.col("_pr_ret_6m"), F.lit(MISSING_SCORE))
             )
             / 2,
         )
-        .withColumn("risk_score", 1 - F.coalesce(pct_rank("vol_3m", p), F.lit(MISSING_SCORE)))
+        .withColumn("risk_score", 1 - F.coalesce(F.col("_pr_vol_3m"), F.lit(MISSING_SCORE)))
     )
-    return add_composite(df, "symbol")
+    out = add_composite(df, "symbol")
+    return out.drop(*[c for c in out.columns if c.startswith("_pr_")])
 
 
 # ---------------------------------------------------------------- TSB kasko
