@@ -217,6 +217,9 @@ if HAS_BIST or (HAS_US and HAS_SEC):
             )
         out = None
         for f in frames:
+            for c in cols:  # pazarlar arasında eksik metrik -> boş
+                if c not in f.columns:
+                    f = f.withColumn(c, F.lit(None).cast("double"))
             f = f.where(F.col("liquid") & (F.col("rank") <= 30)).select("as_of", *cols)
             out = f if out is None else out.unionByName(f)
         return out.withColumn("note", F.lit("Tarama sinyalidir, yatırım tavsiyesi değildir."))

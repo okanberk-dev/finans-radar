@@ -871,6 +871,7 @@ def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame)
         )
         .withColumn("earnings_yield", div("net_income_ttm", "market_cap"))
         .withColumn("book_to_price", div("equity", "market_cap"))
+        .withColumn("pb", F.when(F.col("equity") > 0, div("market_cap", "equity")))
         .withColumn(
             "fcf_yield", div(F.col("cfo_ttm") - F.coalesce("capex_ttm", F.lit(0)), "market_cap")
         )
