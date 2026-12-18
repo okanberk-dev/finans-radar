@@ -79,7 +79,7 @@ def _entries(path: str) -> list[tuple[str, bool]] | None:
         return None
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def available(source: str, dataset: str) -> bool:
     """Veri setinde en az bir parquet var mı? (en fazla üç seviye, her seviyede ilk alt klasör)"""
     path = f"{RAW_ROOT}/{source}/{dataset}"
