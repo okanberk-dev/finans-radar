@@ -1,0 +1,103 @@
+"""Kibar HTTP istemcisi: alan adı başına hız sınırı, yeniden deneme, açıklayıcı User-Agent."""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+log = logging.getLogger(__name__)
+
+# Alan adı başına iki istek arasındaki en az süre (saniye)
+DEFAULT_MIN_INTERVAL = 0.5
+HOST_MIN_INTERVAL: dict[str, float] = {
+    "www.tcmb.gov.tr": 0.5,
+    "evds3.tcmb.gov.tr": 0.5,
+    "www.kap.org.tr": 3.0,
+    "kap.org.tr": 3.0,
+    "data.sec.gov": 0.15,  # SEC sınırı saniyede 10 istek
+    "www.sec.gov": 0.15,
+    "fred.stlouisfed.org": 0.5,
+    "api.massive.com": 12.5,  # Ücretsiz plan: dakikada 5 istek
+    "api.polygon.io": 12.5,
+    "www.tsb.org.tr": 2.0,
+    "en.wikipedia.org": 1.0,
+    "eodhd.com": 0.2,
+}
+
+
+class RetryableHTTPError(Exception):
+    """429 ve 5xx gibi tekrar denenebilir yanıtlar."""
+
+
+class HttpClient:
+    def __init__(
+        self,
+        user_agent: str,
+        timeout: float = 60.0,
+        min_interval: dict[str, float] | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._client = httpx.Client(
+            headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"},
+            timeout=timeout,
+            follow_redirects=True,
+            transport=transport,
+        )
+        self._min_interval = {**HOST_MIN_INTERVAL, **(min_interval or {})}
+        self._last_call: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> HttpClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def _throttle(self, url: str) -> None:
+        host = urlparse(url).netloc
+        interval = self._min_interval.get(host, DEFAULT_MIN_INTERVAL)
+        with self._lock:
+            wait = self._last_call.get(host, 0.0) + interval - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self._last_call[host] = time.monotonic()
+
+    @retry(
+        retry=retry_if_exception_type((RetryableHTTPError, httpx.TransportError)),
+        wait=wait_exponential(multiplier=2, min=2, max=60),
+        stop=stop_after_attempt(5),
+        reraise=True,
+    )
+    def request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        self._throttle(url)
+        response = self._client.request(method, url, **kwargs)
+        if response.status_code == 429 or response.status_code >= 500:
+            raise RetryableHTTPError(f"{response.status_code} {url}")
+        return response
+
+    def get(self, url: str, *, allow_404: bool = False, **kwargs: Any) -> httpx.Response | None:
+        """GET isteği. allow_404=True ise 404'te None döner (ör. tatil günü dosyası yok)."""
+        response = self.request("GET", url, **kwargs)
+        if allow_404 and response.status_code == 404:
+            return None
+        response.raise_for_status()
+        return response
+
+    def post(self, url: str, **kwargs: Any) -> httpx.Response:
+        response = self.request("POST", url, **kwargs)
+        response.raise_for_status()
+        return response

@@ -8,4 +8,5 @@ def test_version():
 
 def test_cli_list(capsys):
     assert main(["list"]) == 0
-    assert "connector" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "bist:" in out and "equity_daily" in out

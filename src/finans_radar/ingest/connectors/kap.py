@@ -1,0 +1,206 @@
+"""KAP (Kamuyu Aydınlatma Platformu): şirket listesi ve finansal raporlar.
+
+Finansal raporlar: bildirim arama API'si ile tarih aralığındaki tüm "Finansal Rapor"
+bildirimleri listelenir, her bildirim sayfasındaki XBRL tabloları ayrıştırılır.
+Her rapor ayrı dosyaya yazılır (`disclosure=<id>`), daha önce indirilenler atlanır.
+Tek çalıştırmada en fazla KAP_MAX_REPORTS rapor indirilir; geçmiş kademeli dolar.
+KAP, yoğun taleplerin site yerine sözleşmeli API'den karşılanmasını istiyor; bu yüzden
+hacim düşük tutulur (istekler arası 3 sn, günlük üst sınır).
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import re
+from collections.abc import Iterator
+from datetime import date, datetime, timedelta
+
+import pandas as pd
+from bs4 import BeautifulSoup
+
+from finans_radar.core.frames import conform
+from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext
+from finans_radar.ingest.registry import register
+
+log = logging.getLogger(__name__)
+
+SEARCH_URL = "https://www.kap.org.tr/tr/api/disclosure/members/byCriteria"
+DISCLOSURE_URL = "https://www.kap.org.tr/tr/Bildirim/{index}"
+FINANCIAL_REPORT_SUBJECT = "4028328c594bfdca01594c0af9aa0057"
+
+COMPANIES_URL = "https://www.kap.org.tr/tr/api/company/generic/excel/IGS/A"
+COMPANY_SCHEMA = {"symbol": "string", "name": "string", "city": "string", "auditor": "string"}
+
+REPORT_SCHEMA = {
+    "disclosure_index": "long",
+    "stock_codes": "string",
+    "company": "string",
+    "year": "long",
+    "period_type": "string",
+    "period": "long",
+    "publish_ts": "timestamp",
+    "currency": "string",
+    "scale": "double",
+    "consolidation": "string",
+    "role": "string",
+    "row_no": "long",
+    "label": "string",
+    "col_no": "long",
+    "col_header": "string",
+    "value": "double",
+}
+
+_ROW_CLASS = re.compile(r"_role_.*data-input-row")
+_VALUE_CLASS = re.compile(r"taxonomy-context-value")
+_LABEL_CLASS = "gwt-Label multi-language-content content-tr"
+
+
+def parse_companies_excel(xlsx: bytes) -> pd.DataFrame:
+    """KAP şirket listesi: başlık satırı 'Kod' ile başlar, harf ayraç satırları atılır."""
+    raw = pd.read_excel(io.BytesIO(xlsx), header=None, dtype=str)
+    header = next(i for i in range(min(10, len(raw))) if str(raw.iat[i, 0]).strip() == "Kod")
+    df = raw.iloc[header + 1 :, :4]
+    df.columns = ["symbol", "name", "city", "auditor"]
+    df = df[df["name"].notna()]
+    return conform(df, COMPANY_SCHEMA)
+
+
+def parse_number(text: str | None) -> float | None:
+    """KAP sayı biçimi: '85.290' -> 85290, '1.234,56' -> 1234.56, '(1.234)' -> -1234."""
+    if text is None:
+        return None
+    t = text.strip().replace("\xa0", "").replace(" ", "")
+    if not t or t in {"-", "—"}:
+        return None
+    negative = t.startswith("(") and t.endswith(")")
+    t = t.strip("()").replace(".", "").replace(",", ".")
+    try:
+        value = float(t)
+    except ValueError:
+        return None
+    return -value if negative else value
+
+
+def parse_scale(page_text: str) -> tuple[str | None, float | None]:
+    m = re.search(r"Sunum Para Birimi\s+([\d.]*)\s*([A-ZÇĞİÖŞÜ]{2,4})", page_text)
+    if not m:
+        return None, None
+    scale = float(m.group(1).replace(".", "")) if m.group(1) else 1.0
+    return m.group(2), scale
+
+
+def parse_report_html(html: str, meta: dict) -> pd.DataFrame:
+    soup = BeautifulSoup(html, "lxml")
+    text = soup.get_text(" ", strip=True)
+    currency, scale = parse_scale(text)
+    cons = re.search(r"Finansal Tablo Niteliği\s+(\w+)", text)
+    rows = []
+    for table in soup.find_all("table", class_="financial-table"):
+        role = next((c[4:] for c in table.get("class", []) if c.startswith("tbl_")), None)
+        headers = [
+            re.split(r"Current|Previous", h.get_text(" ", strip=True))[0].strip()
+            for h in table.find_all("td", class_="context-header")
+        ]
+        for row_no, tr in enumerate(table.find_all("tr", class_=_ROW_CLASS)):
+            label_el = tr.find(class_=_LABEL_CLASS)
+            if label_el is None:
+                continue
+            label = " ".join(label_el.get_text(" ", strip=True).split())
+            for col_no, td in enumerate(tr.find_all("td", class_=_VALUE_CLASS)):
+                value = parse_number(td.get_text(strip=True))
+                if value is None:
+                    continue
+                rows.append(
+                    {
+                        "role": role,
+                        "row_no": row_no,
+                        "label": label,
+                        "col_no": col_no,
+                        "col_header": headers[col_no] if col_no < len(headers) else None,
+                        "value": value,
+                    }
+                )
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return conform(df, REPORT_SCHEMA)
+    df["disclosure_index"] = meta.get("disclosureIndex")
+    df["stock_codes"] = meta.get("stockCodes")
+    df["company"] = meta.get("kapTitle")
+    df["year"] = meta.get("year")
+    df["period_type"] = meta.get("ruleType") or meta.get("ruleTypeTerm")
+    df["period"] = meta.get("period")
+    publish = meta.get("publishDate")
+    df["publish_ts"] = (
+        pd.Timestamp(datetime.strptime(publish, "%d.%m.%Y %H:%M:%S"), tz="Europe/Istanbul")
+        if publish
+        else None
+    )
+    df["currency"] = currency
+    df["scale"] = scale
+    df["consolidation"] = cons.group(1) if cons else None
+    return conform(df, REPORT_SCHEMA)
+
+
+@register
+class KAP(Connector):
+    name = "kap"
+    description = "KAP şirket listesi ve finansal raporlar"
+    datasets = {
+        "companies": Dataset("companies", "BIST şirket listesi (KAP)", "weekly"),
+        "financial_reports": Dataset(
+            "financial_reports",
+            "Finansal rapor bildirimlerinden bilanço, gelir tablosu ve nakit akışı kalemleri",
+            "daily",
+            lookback_days=21,
+            backfill_start=date(2023, 1, 1),
+        ),
+    }
+
+    def fetch(self, dataset: str, ctx: FetchContext) -> Iterator[Batch]:
+        return getattr(self, f"_fetch_{dataset}")(ctx)
+
+    def _fetch_companies(self, ctx: FetchContext) -> Iterator[Batch]:
+        df = parse_companies_excel(self.http.get(COMPANIES_URL).content)
+        yield Batch(df, f"snapshot={date.today().isoformat()}")
+
+    def list_financial_reports(self, start: date, end: date) -> list[dict]:
+        found: list[dict] = []
+        window_end = end
+        while window_end >= start:
+            window_start = max(start, window_end - timedelta(days=6))
+            payload = {
+                "fromDate": window_start.isoformat(),
+                "toDate": window_end.isoformat(),
+                "disclosureClass": "FR",
+                "subjectList": [FINANCIAL_REPORT_SUBJECT],
+                "mkkMemberOidList": [],
+                "inactiveMkkMemberOidList": [],
+                "bdkMemberOidList": [],
+                "fromSrc": False,
+                "disclosureIndexList": [],
+            }
+            resp = self.http.post(SEARCH_URL, json=payload)
+            items = resp.json() or []
+            found.extend(d for d in items if d.get("stockCodes") and not d.get("fundCode"))
+            window_end = window_start - timedelta(days=1)
+        found.sort(key=lambda d: d.get("disclosureIndex", 0), reverse=True)
+        return found
+
+    def _fetch_financial_reports(self, ctx: FetchContext) -> Iterator[Batch]:
+        disclosures = self.list_financial_reports(ctx.start, ctx.end)
+        log.info("KAP: %d finansal rapor bildirimi bulundu", len(disclosures))
+        fetched = 0
+        for meta in disclosures:
+            key = f"disclosure={meta['disclosureIndex']}"
+            if ctx.should_skip(key):
+                continue
+            if fetched >= self.settings.kap_max_reports:
+                log.info("KAP: çalıştırma sınırına ulaşıldı (%d)", fetched)
+                break
+            fetched += 1
+            try:
+                resp = self.http.get(DISCLOSURE_URL.format(index=meta["disclosureIndex"]))
+                yield Batch(parse_report_html(resp.text, meta), key)
+            except Exception as exc:
+                yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")

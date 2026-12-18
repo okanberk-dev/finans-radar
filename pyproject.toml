@@ -5,23 +5,20 @@ description = "BIST, ABD borsaları, Türkiye konut ve otomobil fiyatları için
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "databricks-sdk",
-    "httpx",
-    "tenacity",
-    "pandas",
-    "pyarrow",
-    "pydantic-settings",
-    "python-dotenv",
-    "pyyaml",
+    "databricks-sdk>=0.70",
+    "httpx>=0.27",
+    "tenacity>=8",
+    "pandas>=2.2",
+    "pyarrow>=16",
+    "pydantic-settings>=2.4",
+    "python-dotenv>=1",
+    "pyyaml>=6",
+    "beautifulsoup4>=4.12",
+    "lxml>=5",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
-# Kaynaklara özel kütüphaneler; sürümleri Claude Code ilgili fazda doğrulayıp sabitleyecek
-sources = [
-    "borsapy",
-    "pykap",
-    "yfinance",
-]
 dev = [
     "pytest",
     "respx",
@@ -48,3 +45,5 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
+# Uzun satırları formatter yönetir; URL ve veri başlığı gibi bölünemeyen satırlar kalabilir
+ignore = ["E501"]

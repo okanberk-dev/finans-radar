@@ -1,0 +1,304 @@
+"""Ayrıştırıcı testleri: gerçek kaynaklardan kırpılmış örnek dosyalarla, ağ yok."""
+
+from __future__ import annotations
+
+import io
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from openpyxl import Workbook
+
+from finans_radar.core.redact import redact
+from finans_radar.ingest.connectors import bist, eodhd, fred, kap, massive, sec, tcmb, tsb
+
+FIX = Path(__file__).parent / "fixtures"
+
+
+def _xlsx(rows: list[list], sheet: str = "Sheet1") -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = sheet
+    for row in rows:
+        ws.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+# Borsa İstanbul verisi repoya konmaz: bülten testleri gerçek başlık yapısıyla sahte satırlar kullanır
+TR_HEADER_2026 = (
+    "TARIH;ISLEM  KODU;BULTEN ADI;PAZAR GRUBU;PAZAR;YAPISAL BAZDA PIYASA ALT BOLUMU;"
+    "ENSTRUMAN GRUBU;ENSTRUMAN TIPI;ENSTRUMAN SINIFI;ISLEM YONTEMI;PIYASA YAPICI;"
+    "BIST 100 ENDEKS;BIST 30 ENDEKS;BRUT TAKAS;OZSERMAYE HALI;GECICI DURDURMA;"
+    "ONCEKI KAPANIS FIYATI;ACILIS FIYATI;ACILIS SEANSI FIYATI;EN DUSUK FIYAT;EN YUKSEK FIYAT;"
+    "KAPANIS FIYATI;KAPANIS SEANSI FIYATI;DEGISIM (%);BEKLEYEN EN IYI ALIS;BEKLEYEN EN IYI SATIS;"
+    "A.O.F;TOPLAM ISLEM HACMI;TOPLAM ISLEM ADEDI;TOPLAM SOZLESME SAYISI;REFERANS FIYAT;"
+    "BIST KATILIM TUM ENDEKS"
+)
+EN_HEADER = "TRADE DATE;" + ";".join(["X"] * (TR_HEADER_2026.count(";")))
+
+
+def _bulletin(header: str, rows: list[str]) -> bytes:
+    return ("\n".join([header, EN_HEADER, *rows]) + "\n").encode("cp1254")
+
+
+def test_equity_bulletin_keeps_only_equities_and_etfs():
+    rows = [
+        "2026-12-17;AAAA.E;AAAA SANAYI;;Z;MSPOT;EQT;MSPOTEQT;C;SI;0;1;0;0;;0;"
+        "10.00;10.10;10.10;9.90;10.60;10.50;10.50;5.0;10.4;10.5;10.31;1000000;97000;850;0;1",
+        "2026-12-17;AAAA.AOF;AAAA AOF;;Z;MSPOT;AOF;MSPOTAOF;C;SI;0;0;0;0;;0;"
+        "0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0",
+        "2026-12-17;FONX.F;FON ETF;;Z;MSPOT;ETF;MSPOTETF;C;SI;0;0;0;0;;0;"
+        "5;5;5;5;5;5;5;0;5;5;5;100;20;2;0;0",
+    ]
+    df = bist.parse_equity_bulletin(_bulletin(TR_HEADER_2026, rows))
+    assert set(df["code"]) == {"AAAA.E", "FONX.F"}
+    row = df[df["symbol"] == "AAAA"].iloc[0]
+    assert row["trade_date"] == date(2026, 12, 17)
+    assert row["close"] == pytest.approx(10.50)
+    assert row["prev_close"] == pytest.approx(10.00)
+    assert row["in_bist100"] == 1 and row["in_participation_all"] == 1
+    assert list(df.columns) == list(bist.EQUITY_SCHEMA)
+
+
+def test_equity_bulletin_old_header_format():
+    header = TR_HEADER_2026.replace("PAZAR GRUBU", "A_B_C_D GRUBU").replace(
+        ";BIST KATILIM TUM ENDEKS", ""
+    )
+    row = (
+        "2016-01-04;BBBB.E;BBBB A.S.;A;Z;MSPOT;EQT;MSPOTEQT;C;SI;0;0;0;0;;0;"
+        "6.16;6.14;6.14;6.02;6.14;6.03;6.03;-2.11;6.02;6.03;6.05;290704;48025;200;0"
+    )
+    df = bist.parse_equity_bulletin(_bulletin(header, [row]))
+    assert df.iloc[0]["trade_date"] == date(2016, 1, 4)
+    assert df.iloc[0]["market_group"] == "A"
+    assert pd.isna(df.iloc[0]["in_participation_all"])
+
+
+def test_index_csv():
+    raw = (
+        "KAYIT SIRA;ENDEKS KODU;ENDEKSLER;ENDEKSLERIN INGILIZCE ISIMLERI;KUR TURU;TARIH;"
+        "KAPANIS;ACILIS;EN DUSUK;EN YUKSEK\n"
+        "ORDER;INDEX CODE;X;X;X;X;X;X;X;X\n"
+        "1;XTEST;TEST ENDEKS;TEST INDEX;TRY;17/12/2026;100.5;99;98;101\n"
+    ).encode("cp1254")
+    df = bist.parse_index_csv(raw, "price")
+    assert df.iloc[0]["date"] == date(2026, 12, 17)
+    assert df.iloc[0]["close"] == pytest.approx(100.5)
+    assert df.iloc[0]["index_kind"] == "price"
+
+
+def test_index_members():
+    raw = (
+        "BILESEN KODU;BULTEN_ADI;ENDEKS KODU;ENDEKS ADI;ENDEKS INGILIZCE ADI;TARIH(GG/AA/YYYY)\n"
+        "CONSTITUENT CODE;X;X;X;X;X\n"
+        "AAAA.E;AAAA SANAYI;XTEST;TEST;TEST;18/12/2026\n"
+    ).encode("cp1254")
+    df = bist.parse_index_members(raw)
+    assert df.iloc[0]["symbol"] == "AAAA" and df.iloc[0]["index_code"] == "XTEST"
+    assert df.iloc[0]["date"] == date(2026, 12, 18)
+
+
+def test_gold_bulletin():
+    rows = [
+        [None, None, None, None, None, None],
+        [None, "ALTIN", None, "TÜMÜ", "STANDART", "STANDART DIŞI"],
+        [None, "Kapanış Fiyatı", "TRY/KG", 6124000, 6124000, "-"],
+        [None, None, "USD/ONS", 3700.5, 3700.5, "-"],
+        [None, "GÜMÜŞ", None, "TÜMÜ", "STANDART", "STANDART DIŞI"],
+        [None, "Kapanış Fiyatı", "TRY/KG", 71500, 71500, "-"],
+    ]
+    df = bist.parse_gold_bulletin(_xlsx(rows, "T+0 Fiyat İstatistikleri"), date(2026, 12, 17))
+    gold = df[(df["metal"] == "ALTIN") & (df["unit"] == "TRY/KG")].iloc[0]
+    assert gold["value_all"] == 6124000
+    assert pd.isna(gold["value_non_standard"])
+    assert set(df["metal"]) == {"ALTIN", "GÜMÜŞ"}
+
+
+def test_tlref_utf16():
+    text = (
+        "Tarih (GG.AA.YYYY) / Date;Endeks Kodu;Endeksler;Endeksler EN;Kur;Seans;Kapanış;En Düşük;En Yüksek\n"
+        "14.06.2019;BISTTLREF;BIST TLREF ENDEKSI;BIST TLREF INDEX;TL;1;1000;1000;1000\n"
+    )
+    df = bist.parse_tlref_index(text.encode("utf-16"))
+    assert df.iloc[0]["date"] == date(2019, 6, 14)
+    assert df.iloc[0]["close"] == 1000
+
+
+def test_tcmb_fx_xml():
+    df = tcmb.parse_fx_xml((FIX / "tcmb_fx_sample.xml").read_bytes())
+    usd = df[df["currency"] == "USD"].iloc[0]
+    assert usd["date"] == date(2026, 12, 17)
+    assert usd["forex_buying"] == pytest.approx(51.2131)
+
+
+def test_fred_csv_handles_missing_dot():
+    df = fred.parse_fredgraph_csv((FIX / "fred_sample.csv").read_bytes(), "DGS10")
+    assert len(df) == 3
+    assert pd.isna(df.iloc[1]["value"])
+    assert df.iloc[2]["value"] == pytest.approx(4.20)
+
+
+KAP_HTML = """
+<html><body>
+<div>Sunum Para Birimi 1.000.000 TL Finansal Tablo Niteliği Konsolide</div>
+<table class="financial-table tbl_general_role_210015">
+ <tr><td class="context-header">Cari Dönem 30.09.2026 Current Period 30.09.2026</td>
+     <td class="context-header">Önceki Dönem 31.12.2025 Previous Period 31.12.2025</td></tr>
+ <tr class="general_role_210015-row-4 data-input-row presentation-enabled">
+   <td><div class="gwt-Label multi-language-content content-tr">Ödenmiş Sermaye</div></td>
+   <td class="taxonomy-context-value">1.380</td><td class="taxonomy-context-value">1.380</td></tr>
+ <tr class="general_role_210015-row-5 data-input-row presentation-enabled">
+   <td><div class="gwt-Label multi-language-content content-tr">Geçmiş Yıllar Zararları</div></td>
+   <td class="taxonomy-context-value">(1.234,5)</td><td class="taxonomy-context-value"></td></tr>
+</table></body></html>
+"""
+
+
+def test_kap_report_parser():
+    meta = {
+        "disclosureIndex": 1,
+        "stockCodes": "THYAO",
+        "year": 2026,
+        "ruleType": "9 Aylık",
+        "period": 3,
+        "publishDate": "10.11.2026 18:30:00",
+        "kapTitle": "THY",
+    }
+    df = kap.parse_report_html(KAP_HTML, meta)
+    assert set(df["currency"]) == {"TL"}
+    assert set(df["scale"]) == {1_000_000.0}
+    capital = df[(df["label"] == "Ödenmiş Sermaye") & (df["col_no"] == 0)].iloc[0]
+    assert capital["value"] == 1380
+    assert capital["col_header"].startswith("Cari Dönem")
+    loss = df[df["label"] == "Geçmiş Yıllar Zararları"]
+    assert len(loss) == 1 and loss.iloc[0]["value"] == pytest.approx(-1234.5)
+    assert str(df["publish_ts"].iloc[0].tz) == "UTC"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("85.290", 85290.0), ("1.234,56", 1234.56), ("(12)", -12.0), ("-", None), ("", None)],
+)
+def test_kap_number(text, expected):
+    assert kap.parse_number(text) == expected
+
+
+def test_tsb_kasko_excel():
+    rows = [
+        ["Aralık 2026"] + [None] * 5,
+        ["Marka Kodu", "Tip Kodu", "Marka Adı", "Tip Adı", 2026, 2025],
+        [3, 210, "ALFA ROMEO", "MITO 1.4", 0, 526071],
+        [5, 100, "AUDI", "A3 1.5", 2500000, 0],
+    ]
+    df = tsb.parse_kasko_excel(_xlsx(rows, "Smarka"), "202612R1")
+    assert len(df) == 2  # sıfır değerler atılır
+    alfa = df[df["brand"] == "ALFA ROMEO"].iloc[0]
+    assert alfa["model_year"] == 2025 and alfa["value_try"] == 526071
+    assert alfa["brand_code"] == "3" and alfa["list_period"] == "Aralık 2026"
+
+
+def test_sec_companyfacts_and_latest_filing():
+    payload = {
+        "cik": 320193,
+        "entityName": "Apple Inc.",
+        "facts": {
+            "us-gaap": {
+                "NetIncomeLoss": {
+                    "units": {
+                        "USD": [
+                            {
+                                "start": "2025-09-28",
+                                "end": "2025-12-27",
+                                "val": 42.0,
+                                "accn": "a1",
+                                "fy": 2026,
+                                "fp": "Q1",
+                                "form": "10-Q",
+                                "filed": "2026-01-30",
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+    }
+    df = sec.parse_companyfacts(payload, "AAPL")
+    assert df.iloc[0]["cik"] == "0000320193"
+    assert df.iloc[0]["filed"] == date(2026, 1, 30)
+    subs = {"filings": {"recent": {"form": ["8-K", "10-Q"], "accessionNumber": ["x", "y"]}}}
+    assert sec.latest_periodic_filing(subs) == "y"
+
+
+def test_massive_grouped():
+    payload = {
+        "results": [
+            {"T": "AAPL", "o": 1, "h": 2, "l": 0.5, "c": 1.5, "v": 100, "vw": 1.2, "t": 0, "n": 10}
+        ]
+    }
+    df = massive.parse_grouped(payload, date(2026, 12, 17))
+    assert df.iloc[0]["ticker"] == "AAPL" and df.iloc[0]["close"] == 1.5
+
+
+TUFE_HTML = """<table><tr><th>Ay-Yıl</th><th>TÜFE (Yıllık % Değişim)</th>
+<th>TÜFE (Aylık % Değişim)</th></tr>
+<tr><td>11-2026</td><td>30.08</td><td>1.11</td></tr>
+<tr><td>10-2026</td><td>29,77</td><td>2,58</td></tr></table>"""
+
+RATE_HTML = """<table><tr><td>Tarih</td><td>Borç Alma</td><td>Borç Verme</td></tr>
+<tr><td>20.05.2010</td><td>-</td><td>7.00</td></tr>
+<tr><td>23.10.26</td><td>34.50</td><td>39.00</td></tr></table>"""
+
+
+def test_tcmb_inflation_html_keeps_decimal_point():
+    df = tcmb.parse_tufe_html(TUFE_HTML)
+    assert df.iloc[0]["date"] == date(2026, 11, 1)
+    assert df.iloc[0]["yoy_pct"] == pytest.approx(30.08)
+    assert df.iloc[1]["mom_pct"] == pytest.approx(2.58)
+
+
+def test_tcmb_rate_html():
+    df = tcmb.parse_rate_html(RATE_HTML, "policy")
+    assert len(df) == 2
+    assert pd.isna(df.iloc[0]["borrowing"]) and df.iloc[0]["lending"] == 7.0
+    assert df.iloc[1]["date"] == date(2026, 10, 23)
+
+
+def test_kap_companies_excel():
+    rows = [
+        ["Şirketler Listesi", None, None, None],
+        [None] * 4,
+        ["Kod", "Şirket Ünvanı", "Şehir", "Bağımsız Denetim Kuruluşu"],
+        ["A", None, None, None],
+        ["AAAA", "AAAA SANAYİ A.Ş.", "İSTANBUL", "X DENETİM"],
+    ]
+    df = kap.parse_companies_excel(_xlsx(rows))
+    assert list(df["symbol"]) == ["AAAA"]
+
+
+def test_eodhd_bulk():
+    payload = [
+        {
+            "code": "AAAA",
+            "exchange_short_name": "IS",
+            "date": "2026-12-17",
+            "open": 1,
+            "high": 2,
+            "low": 0.5,
+            "close": 1.5,
+            "adjusted_close": 1.4,
+            "volume": 100,
+        }
+    ]
+    df = eodhd.parse_bulk(payload, date(2026, 12, 17))
+    assert df.iloc[0]["symbol"] == "AAAA" and df.iloc[0]["adjusted_close"] == 1.4
+
+
+def test_redact_hides_keys():
+    text = (
+        "Client error for url 'https://eodhd.com/api/x?api_token=SECRET123&fmt=json' Bearer abc.def"
+    )
+    out = redact(text)
+    assert "SECRET123" not in out and "abc.def" not in out

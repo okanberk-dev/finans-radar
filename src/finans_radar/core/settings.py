@@ -1,0 +1,49 @@
+"""Uygulama ayarları: ortam değişkenleri ve .env dosyasından okunur."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_USER_AGENT = "finans-radar/0.1 (+https://github.com/okanberk-dev/finans-radar)"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    # Ham dosyaların yazılacağı yer
+    ingest_sink: Literal["local", "volume"] = "local"
+    local_raw_dir: Path = Path("data/raw")
+    raw_volume_path: str = "/Volumes/finans/bronze/raw"
+
+    # HTTP
+    user_agent: str = DEFAULT_USER_AGENT
+    http_timeout: float = 60.0
+
+    # İsteğe bağlı anahtarlar: yoksa ilgili veri setleri atlanır
+    evds_api_key: SecretStr | None = None
+    massive_api_key: SecretStr | None = None
+    # EODHD kişisel plan: BIST (ve ABD) gün sonu fiyatları
+    eodhd_api_key: SecretStr | None = None
+    # SEC, iletişim e-postası içeren bir User-Agent ister: "Ad Soyad eposta@ornek.com"
+    sec_user_agent: str | None = None
+
+    # KAP: tek çalıştırmada en fazla kaç finansal rapor indirilsin (backfill kademeli ilerler)
+    kap_max_reports: int = 120
+    # TSB kasko Excel'lerini HTTP yerine bu klasörden oku (arşiv kopyası için)
+    tsb_local_dir: Path | None = None
+
+    def has(self, name: str) -> bool:
+        value = getattr(self, name, None)
+        if isinstance(value, SecretStr):
+            return bool(value.get_secret_value().strip())
+        return bool(value)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
