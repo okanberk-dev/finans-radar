@@ -115,12 +115,37 @@ if has(("sec", "companyfacts")):
         return L.sec_facts(read)
 
 
-if has(("massive", "us_daily")):
+HAS_US_PX = has(("massive", "us_daily")) or has(("tiingo", "us_history"))
 
-    @mv("us_prices_daily", "ABD hisse fiyatları (evren içi, bölünme düzeltmeli)")
+if HAS_US_PX:
+
+    @mv("us_prices_daily", "ABD hisse fiyatları (Massive + Tiingo, evren içi, bölünme düzeltmeli)")
     def us_prices_daily():
+        massive = read("bronze.massive_us_daily") if has(("massive", "us_daily")) else None
+        tiingo = read("bronze.tiingo_us_history") if has(("tiingo", "us_history")) else None
         universe = read("silver.us_universe") if has(("wikipedia", "us_universe")) else None
-        splits = (
-            L.drop_meta(read("bronze.massive_us_splits")) if has(("massive", "us_splits")) else None
+        splits = L.us_split_events(
+            read("bronze.massive_us_splits") if has(("massive", "us_splits")) else None, tiingo
         )
-        return L.us_prices(read, universe, splits)
+        return L.us_prices(L.us_prices_raw(massive, tiingo), universe, splits)
+
+
+if has(("nasdaqtrader", "us_listings")):
+
+    @mv("us_listings", "ABD'de işlem gören tüm hisse ve ETF'ler (son anlık görüntü)")
+    def us_listings():
+        return L.latest_snapshot(read("bronze.nasdaqtrader_us_listings"))
+
+
+if has(("wikipedia", "de_universe")):
+
+    @mv("de_universe", "Almanya: DAX, MDAX, SDAX bileşenleri (son anlık görüntü)")
+    def de_universe():
+        return L.latest_snapshot(read("bronze.wikipedia_de_universe"))
+
+
+if has(("wikipedia", "dax_annual")):
+
+    @mv("dax_annual", "DAX yıllık kapanışları (1950'den beri)")
+    def dax_annual():
+        return L.latest_snapshot(read("bronze.wikipedia_dax_annual"))

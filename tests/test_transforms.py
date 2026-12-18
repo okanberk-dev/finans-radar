@@ -384,3 +384,40 @@ def test_kasko_latest_release_and_index(spark):
     assert {r["release_no"] for r in nov} == {2}
     idx = {r["list_month"]: r["index_value"] for r in L.kasko_index(values).collect()}
     assert idx[date(2026, 11, 1)] == pytest.approx(110.0)
+
+
+def test_us_prices_merge_massive_tiingo_and_splits(spark):
+    tiingo = spark.createDataFrame(
+        [
+            ("BRK-B", date(2020, 1, 2), 10.0, 11.0, 9.0, 10.0, 100.0, 1.0, ts(1)),
+            ("BRK-B", date(2020, 1, 3), 2.6, 2.7, 2.4, 2.5, 400.0, 4.0, ts(1)),  # 4:1 bölünme
+            ("BRK-B", date(2020, 1, 6), 2.6, 2.7, 2.5, 2.6, 400.0, 1.0, ts(1)),
+        ],
+        "symbol string, date date, open double, high double, low double, close double, "
+        "volume double, split_factor double, _ingested_at timestamp",
+    )
+    massive = spark.createDataFrame(
+        [
+            ("BRK.B", date(2020, 1, 6), 2.6, 2.8, 2.5, 2.7, 500.0, ts(2)),
+            ("BRK.B", date(2020, 1, 7), 2.7, 2.9, 2.6, 2.8, 500.0, ts(2)),
+        ],
+        "ticker string, date date, open double, high double, low double, close double, "
+        "volume double, _ingested_at timestamp",
+    )
+    universe = spark.createDataFrame([("BRK.B",)], "symbol string")
+    raw = L.us_prices_raw(massive, tiingo)
+    splits = L.us_split_events(None, tiingo)
+    out = {r["date"]: r for r in L.us_prices(raw, universe, splits).collect()}
+    assert len(out) == 4
+    assert out[date(2020, 1, 6)]["source"] == "massive"  # çakışmada Massive
+    assert out[date(2020, 1, 6)]["close"] == 2.7
+    assert out[date(2020, 1, 2)]["adj_close"] == pytest.approx(2.5)  # 10 / 4
+    assert out[date(2020, 1, 3)]["adj_close"] == pytest.approx(2.5)  # bölünme günü düzeltilmez
+
+
+def test_latest_snapshot_keeps_last_run(spark):
+    df = spark.createDataFrame(
+        [("DAX", "SAP", ts(1)), ("DAX", "SAP", ts(2)), ("DAX", "ADS", ts(2))],
+        "index_code string, symbol string, _ingested_at timestamp",
+    )
+    assert sorted(r["symbol"] for r in L.latest_snapshot(df).collect()) == ["ADS", "SAP"]

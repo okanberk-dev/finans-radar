@@ -35,8 +35,10 @@ def _load_builtin() -> None:
         fred,
         kap,
         massive,
+        nasdaqtrader,
         sec,
         tcmb,
+        tiingo,
         tsb,
         wikipedia,
     )

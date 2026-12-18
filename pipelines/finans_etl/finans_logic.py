@@ -613,19 +613,71 @@ def add_composite(df: DataFrame, key: str) -> DataFrame:
 
 
 # ---------------------------------------------------------------- ABD
-def us_prices(read: Reader, universe: DataFrame | None, splits: DataFrame | None) -> DataFrame:
-    px = drop_meta(latest(read("bronze.massive_us_daily"), ["date", "ticker"]))
+US_PRICE_COLS = ["ticker", "date", "open", "high", "low", "close", "volume"]
+
+
+def tiingo_ticker(col: str = "symbol") -> Column:
+    """Tiingo 'BRK-B' -> Wikipedia/Massive 'BRK.B'."""
+    return F.regexp_replace(F.col(col), "-", ".")
+
+
+def us_prices_raw(massive: DataFrame | None, tiingo: DataFrame | None) -> DataFrame:
+    """Massive (son 2 yıl, tüm hisseler) ile Tiingo (1962'ye kadar) birleşimi; çakışmada Massive."""
+    parts = []
+    if massive is not None:
+        m = drop_meta(latest(massive, ["date", "ticker"]))
+        parts.append(m.select(*US_PRICE_COLS).withColumn("source", F.lit("massive")))
+    if tiingo is not None:
+        t = drop_meta(latest(tiingo, ["symbol", "date"])).withColumn("ticker", tiingo_ticker())
+        parts.append(t.select(*US_PRICE_COLS).withColumn("source", F.lit("tiingo")))
+    if not parts:
+        raise ValueError("ABD fiyat kaynağı yok")
+    df = parts[0]
+    for p in parts[1:]:
+        df = df.unionByName(p)
+    w = Window.partitionBy("ticker", "date").orderBy(
+        F.when(F.col("source") == "massive", 0).otherwise(1)
+    )
+    return df.withColumn("_rn", F.row_number().over(w)).where(F.col("_rn") == 1).drop("_rn")
+
+
+def us_split_events(massive_splits: DataFrame | None, tiingo: DataFrame | None) -> DataFrame | None:
+    """Bölünme olayları: ratio = yeni pay / eski pay (4:1 bölünmede 4)."""
+    parts = []
+    if massive_splits is not None:
+        parts.append(
+            drop_meta(massive_splits)
+            .where((F.col("split_from") > 0) & (F.col("split_to") > 0))
+            .select("ticker", "execution_date", div("split_to", "split_from").alias("ratio"))
+        )
+    if tiingo is not None:
+        parts.append(
+            drop_meta(latest(tiingo, ["symbol", "date"]))
+            .where((F.col("split_factor") > 0) & (F.col("split_factor") != 1))
+            .select(
+                tiingo_ticker().alias("ticker"),
+                F.col("date").alias("execution_date"),
+                F.col("split_factor").alias("ratio"),
+            )
+        )
+    if not parts:
+        return None
+    df = parts[0]
+    for p in parts[1:]:
+        df = df.unionByName(p)
+    return df.where(F.col("ratio") > 0).dropDuplicates(["ticker", "execution_date"])
+
+
+def us_prices(px: DataFrame, universe: DataFrame | None, splits: DataFrame | None) -> DataFrame:
+    """Evren içi ABD fiyatları, bölünme düzeltmeli kapanış (adj_close)."""
     if universe is not None:
         px = px.join(universe.select(F.col("symbol").alias("ticker")).distinct(), "ticker")
     px = px.withColumn("value_traded", F.col("close") * F.col("volume"))
     if splits is None:
         return px.withColumn("adj_close", F.col("close"))
-    s = splits.where((F.col("split_from") > 0) & (F.col("split_to") > 0)).select(
-        "ticker", "execution_date", F.log(F.col("split_from") / F.col("split_to")).alias("lf")
-    )
+    s = splits.select(F.col("ticker").alias("_t"), "execution_date", (-F.log("ratio")).alias("lf"))
     adj = (
-        px.join(s, (px.ticker == s.ticker) & (s.execution_date > px.date), "left")
-        .drop(s.ticker)
+        px.join(s, (px.ticker == s._t) & (s.execution_date > px.date), "left")
         .groupBy(*px.columns)
         .agg(F.sum("lf").alias("lf"))
     )
@@ -634,13 +686,19 @@ def us_prices(read: Reader, universe: DataFrame | None, splits: DataFrame | None
     )
 
 
-def us_universe(read: Reader) -> DataFrame:
-    df = read("bronze.wikipedia_us_universe")
+def latest_snapshot(df: DataFrame) -> DataFrame:
+    """Anlık görüntü veri setlerinde yalnızca en son çalıştırmanın satırları."""
     w = Window.partitionBy(F.lit(1))
     df = df.withColumn("_last", F.max("_ingested_at").over(w)).where(
         F.col("_ingested_at") == F.col("_last")
     )
-    return drop_meta(df).dropDuplicates(["index_code", "symbol"])
+    return drop_meta(df)
+
+
+def us_universe(read: Reader) -> DataFrame:
+    return latest_snapshot(read("bronze.wikipedia_us_universe")).dropDuplicates(
+        ["index_code", "symbol"]
+    )
 
 
 def sec_facts(read: Reader) -> DataFrame:

@@ -30,6 +30,7 @@ HOST_MIN_INTERVAL: dict[str, float] = {
     "fred.stlouisfed.org": 0.5,
     "api.massive.com": 12.5,  # Ücretsiz plan: dakikada 5 istek
     "api.polygon.io": 12.5,
+    "api.tiingo.com": 75.0,  # Ücretsiz plan: saatte 50 istek
     "www.tsb.org.tr": 2.0,
     "en.wikipedia.org": 1.0,
     "eodhd.com": 0.2,

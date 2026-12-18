@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     massive_api_key: SecretStr | None = None
     # EODHD kişisel plan: BIST (ve ABD) gün sonu fiyatları
     eodhd_api_key: SecretStr | None = None
+    # Tiingo ücretsiz hesap: ABD hisselerinin 1962'ye kadar günlük fiyatları (kişisel kullanım)
+    tiingo_api_key: SecretStr | None = None
+    # Tiingo: tek çalıştırmada en fazla kaç sembol (saatte 50 istek sınırı)
+    tiingo_max_symbols: int = 240
     # SEC, iletişim e-postası içeren bir User-Agent ister: "Ad Soyad eposta@ornek.com"
     sec_user_agent: str | None = None
 

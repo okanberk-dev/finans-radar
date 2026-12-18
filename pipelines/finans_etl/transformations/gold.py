@@ -14,7 +14,9 @@ HAS_FX = has(("tcmb", "fx_daily"))
 HAS_CPI = has(("tcmb", "inflation_monthly"))
 HAS_BIST = has(("bist", "equity_daily"))
 HAS_KAP = has(("kap", "financial_reports"))
-HAS_US = has(("massive", "us_daily"), ("wikipedia", "us_universe"))
+HAS_US = (has(("massive", "us_daily")) or has(("tiingo", "us_history"))) and has(
+    ("wikipedia", "us_universe")
+)
 HAS_SEC = has(("sec", "companyfacts"))
 HAS_TSB = has(("tsb", "kasko_values"))
 

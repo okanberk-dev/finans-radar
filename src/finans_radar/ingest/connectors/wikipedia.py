@@ -1,4 +1,4 @@
-"""ABD hisse evreni: S&P 500 ve Nasdaq-100 bileşen listeleri (Wikipedia, CC BY-SA)."""
+"""Endeks bileşen listeleri (Wikipedia, CC BY-SA): S&P 500, Nasdaq-100, DAX, MDAX, SDAX."""
 
 from __future__ import annotations
 
@@ -71,13 +71,96 @@ def fetch_us_universe(http: HttpClient) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+DE_PAGES = {
+    "DAX": "https://en.wikipedia.org/wiki/DAX",
+    "MDAX": "https://en.wikipedia.org/wiki/MDAX",
+    "SDAX": "https://en.wikipedia.org/wiki/SDAX",
+}
+
+DE_SCHEMA = {
+    "index_code": "string",
+    "name": "string",
+    "ticker": "string",
+    "symbol": "string",
+    "sector": "string",
+    "location": "string",
+}
+
+DAX_ANNUAL_SCHEMA = {"year": "long", "close": "double"}
+
+
+def _number(text: object) -> float | None:
+    cleaned = str(text).replace(",", "").replace("\u2212", "-").strip()
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def parse_de_constituents(html: str, index_code: str) -> pd.DataFrame:
+    """Bileşen tablosu: şirket adı kolonu olan, en az 25 satırlı ilk tablo."""
+    for t in pd.read_html(io.StringIO(html)):
+        cols = [snake(c) for c in t.columns.map(str)]
+        if len(t) < 25 or any(c.startswith("vte") for c in cols):
+            continue
+        if not {"company", "name"} & set(cols):
+            continue
+        t.columns = cols
+        df = t.rename(
+            columns={
+                "company": "name",
+                "prime_standard_sector": "sector",
+                "industry": "sector",
+            }
+        )
+        if "ticker" not in df.columns and "symbol" in df.columns:
+            df["ticker"] = df["symbol"]
+        if "ticker" in df.columns:
+            df["symbol"] = df["ticker"].astype(str).str.split(".").str[0]
+        df["index_code"] = index_code
+        return conform(df, DE_SCHEMA)
+    raise ValueError(f"{index_code} bileşen tablosu bulunamadı")
+
+
+def parse_dax_annual(html: str) -> pd.DataFrame:
+    """DAX sayfasındaki yıllık kapanışlar (1950'den beri)."""
+    for t in pd.read_html(io.StringIO(html)):
+        cols = [snake(c) for c in t.columns.map(str)]
+        if "year" in cols and "closing_level" in cols:
+            t.columns = cols
+            df = pd.DataFrame(
+                {
+                    "year": pd.to_numeric(t["year"], errors="coerce"),
+                    "close": t["closing_level"].map(_number),
+                }
+            ).dropna()
+            return conform(df, DAX_ANNUAL_SCHEMA)
+    raise ValueError("DAX yıllık kapanış tablosu bulunamadı")
+
+
 @register
 class Wikipedia(Connector):
     name = "wikipedia"
-    description = "ABD hisse evreni (S&P 500 ve Nasdaq-100 bileşenleri)"
+    description = "Endeks bileşenleri: S&P 500, Nasdaq-100, DAX, MDAX, SDAX"
     datasets = {
-        "us_universe": Dataset("us_universe", "S&P 500 ve Nasdaq-100 bileşenleri", "weekly")
+        "us_universe": Dataset("us_universe", "S&P 500 ve Nasdaq-100 bileşenleri", "weekly"),
+        "de_universe": Dataset("de_universe", "DAX, MDAX ve SDAX bileşenleri", "weekly"),
+        "dax_annual": Dataset("dax_annual", "DAX yıllık kapanışları (1950'den beri)", "monthly"),
     }
 
     def fetch(self, dataset: str, ctx: FetchContext) -> Iterator[Batch]:
-        yield Batch(fetch_us_universe(self.http), f"snapshot={date.today().isoformat()}")
+        key = f"snapshot={date.today().isoformat()}"
+        if dataset == "us_universe":
+            yield Batch(fetch_us_universe(self.http), key)
+        elif dataset == "de_universe":
+            frames = []
+            for code, url in DE_PAGES.items():
+                try:
+                    frames.append(parse_de_constituents(self.http.get(url).text, code))
+                except Exception:
+                    log.exception("%s bileşenleri alınamadı", code)
+            if not frames:
+                raise RuntimeError("Hiçbir Alman endeks listesi alınamadı")
+            yield Batch(pd.concat(frames, ignore_index=True), key)
+        elif dataset == "dax_annual":
+            yield Batch(parse_dax_annual(self.http.get(DE_PAGES["DAX"]).text), key)

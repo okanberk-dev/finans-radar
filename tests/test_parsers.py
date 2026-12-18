@@ -366,3 +366,67 @@ def test_legacy_two_sessions_and_redenomination():
 
     only_s1 = combine_legacy_sessions(s1, None, date(2010, 1, 4))
     assert only_s1.iloc[0]["close"] == 8350  # 2005 sonrası ölçek değişmez
+
+
+def test_nasdaqtraded_parse():
+    from finans_radar.ingest.connectors.nasdaqtrader import parse_nasdaqtraded
+
+    text = (
+        "Nasdaq Traded|Symbol|Security Name|Listing Exchange|Market Category|ETF|Round Lot Size|"
+        "Test Issue|Financial Status|CQS Symbol|NASDAQ Symbol|NextShares\n"
+        "Y|AAA|A Corp Common Stock|Q|Q|N|100|N|N||AAA|N\n"
+        "Y|BBB|B Fund ETF|P| |Y|100|N||BBB|BBB|N\n"
+        "Y|ZZZT|Test Issue|Q|G|N|100|Y|N||ZZZT|N\n"
+        "File Creation Time: 1218202612:00|||||||||||\n"
+    )
+    df = parse_nasdaqtraded(text)
+    assert list(df["symbol"]) == ["AAA", "BBB"]
+    assert list(df["exchange"]) == ["NASDAQ", "NYSE Arca"]
+    assert df.iloc[0]["nasdaq_tier"] == "Global Select"
+    assert list(df["is_etf"]) == [0, 1]
+
+
+def test_tiingo_parse_and_universe():
+    from finans_radar.ingest.connectors.tiingo import parse_prices, pick_universe
+
+    payload = [
+        {
+            "date": "2020-01-02T00:00:00.000Z",
+            "open": 1,
+            "high": 2,
+            "low": 0.5,
+            "close": 1.5,
+            "volume": 10,
+            "adjOpen": 1,
+            "adjHigh": 2,
+            "adjLow": 0.5,
+            "adjClose": 1.5,
+            "adjVolume": 10,
+            "divCash": 0.0,
+            "splitFactor": 1.0,
+        }
+    ]
+    df = parse_prices(payload, "BRK-B")
+    assert df.iloc[0]["date"] == date(2020, 1, 2) and df.iloc[0]["adj_close"] == 1.5
+    assert df.iloc[0]["symbol"] == "BRK-B"
+    universe = pd.DataFrame(
+        {"index_code": ["SP500", "NDX100", "SP500"], "symbol": ["BRK.B", "AAPL", "AAPL"]}
+    )
+    assert pick_universe(universe) == ["AAPL", "BRK-B"]
+    assert pick_universe(universe, limit=1) == ["AAPL"]
+
+
+def test_de_constituents_and_dax_annual():
+    from finans_radar.ingest.connectors.wikipedia import parse_dax_annual, parse_de_constituents
+
+    rows = "".join(f"<tr><td>X{i}.DE</td><td>Firma {i}</td><td>Sektör</td></tr>" for i in range(30))
+    html = (
+        "<table><tr><th>Ticker</th><th>Company</th><th>Prime Standard Sector</th></tr>"
+        f"{rows}</table>"
+        "<table><tr><th>Year</th><th>Closing level</th></tr>"
+        "<tr><td>2024</td><td>19,909.14</td></tr><tr><td>2025</td><td>24,490.41</td></tr></table>"
+    )
+    df = parse_de_constituents(html, "DAX")
+    assert len(df) == 30 and df.iloc[0]["symbol"] == "X0" and df.iloc[0]["ticker"] == "X0.DE"
+    annual = parse_dax_annual(html)
+    assert list(annual["close"]) == [19909.14, 24490.41]

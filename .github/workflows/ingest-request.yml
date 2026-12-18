@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ingest-request
+  group: ingest-request-${{ github.sha }}
   cancel-in-progress: false
 
 env:
