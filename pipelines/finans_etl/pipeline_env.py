@@ -6,7 +6,7 @@ import os
 
 from pyspark.sql import DataFrame, SparkSession
 
-spark = SparkSession.getActiveSession()
+spark = SparkSession.getActiveSession() or SparkSession.builder.getOrCreate()
 
 CATALOG = spark.conf.get("finans.catalog", "finans")
 RAW_ROOT = spark.conf.get("finans.raw_root", f"/Volumes/{CATALOG}/bronze/raw").rstrip("/")
