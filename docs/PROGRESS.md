@@ -30,4 +30,4 @@
 - `ops/ingest_request.txt` ile commit'ten tetiklenen paralel veri çekme.
 - AI/BI dashboard "Finans Radarı" bundle ile deploy edildi (5 sayfa).
 
-Bekleyen anahtarlar: SEC_USER_AGENT, EVDS_API_KEY, TIINGO_API_KEY, MASSIVE_API_KEY, TUIK_API_KEY.
+Anahtarlar eklendi (2026-12-18): SEC_USER_AGENT, EVDS_API_KEY, TIINGO_API_KEY, MASSIVE_API_KEY, TUIK_API_KEY. EVDS (15 veri grubu), SEC (515 şirket), Tiingo, Massive ve TÜİK çekimleri başladı.

@@ -17,7 +17,7 @@ connector dosyalarının başında da yazılıdır.
 | `eodhd` | `bist_symbols`, `bist_daily`, `bist_splits`, `bist_dividends` | EODHD kişisel plan (ücretli) | `EODHD_API_KEY` | İsteğe bağlı ikinci BIST fiyat kaynağı. |
 | `nasdaqtrader` | `us_listings` | nasdaqtrader.com sembol dizini (`nasdaqtraded.txt`) | Yok | ABD'de işlem gören tüm hisse ve ETF'ler, borsa ve Nasdaq katmanı. robots.txt yok, dosya herkese açık yayımlanıyor. |
 | `tiingo` | `us_history` | api.tiingo.com günlük fiyat | `TIINGO_API_KEY` (ücretsiz hesap) | Nasdaq-100 + S&P 500, 1962'ye kadar. Ücretsiz plan: saatte 50, günde 1000 istek, ayda 500 sembol; kişisel kullanım, paylaşım yok. Gece kademeli dolar (çalıştırma başına 240 sembol). |
-| `tuik` | `dataflows`, `housing` | TÜİK Veri Portalı SDMX REST (nsiws.tuik.gov.tr) | `TUIK_API_KEY` (Veri Portalı'nda SMS doğrulamasıyla, ücretsiz) | Konut satışları (il/ilçe), yapı izinleri, inşaat maliyetleri, kira. robots.txt tüm botlara izin veriyor. |
+| `tuik` | `dataflows`, `housing` | TÜİK Veri Portalı SDMX REST (nsiws.tuik.gov.tr) | `TUIK_API_KEY` (Veri Portalı'nda SMS doğrulamasıyla, ücretsiz) | Akışlar kimlikle seçilir: konut satışları (il/ilçe, ilk el/ikinci el, ipotekli), yabancılara satış (il/ilçe), inşaat maliyet ve üretim endeksi, ilçe nüfusu, motorlu taşıt kayıtları (marka, model yılı, il). Servis `format` parametresine rağmen SDMX-ML Generic Data (XML) döndürebiliyor; ikisi de ayrıştırılır. robots.txt tüm botlara izin veriyor. |
 | `wikipedia` (ek) | `de_universe`, `dax_annual` | en.wikipedia.org DAX, MDAX, SDAX sayfaları | Yok | Almanya için yalnızca üye listeleri ve 1950'den DAX yıllık kapanışları (CC BY-SA). TecDAX sayfasında tablo yok. |
 
 ## Kullanılmayan kaynaklar
