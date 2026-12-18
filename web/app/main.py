@@ -143,8 +143,15 @@ def _startup() -> None:
 
 
 @app.get("/healthz")
-def healthz() -> dict[str, str]:
-    return {"status": "ok"}
+def healthz() -> dict[str, Any]:
+    meta = sync.read_meta()
+    tables = meta.get("tables", {})
+    return {
+        "status": "ok",
+        "synced_tables": sum(1 for t in tables.values() if not t.get("error")),
+        "failed_tables": sum(1 for t in tables.values() if t.get("error")),
+        "last_sync": meta.get("finished_at"),
+    }
 
 
 @app.get("/robots.txt", response_class=PlainTextResponse)
