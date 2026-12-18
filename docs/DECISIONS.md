@@ -89,3 +89,9 @@ Anlık ya da gecikmeli fiyatlar sunucuya alınmaz; TradingView'in ücretsiz göm
 ## ADR-019: Karşılaştırma endeksi ve kriz takvimi (2026-12-18)
 
 Resmî BIST 100 endeks verisi lisanslı olduğundan site, senkron sonrası yerelde eşit ağırlıklı bir vekil endeks hesaplar: her ay bir önceki ayın en yüksek işlem hacimli 100 hissesi (ABD: 500) eşit ağırlıkla alınır, ay içinde al-tut uygulanır ve aylar zincirlenir (günlük yeniden dengeleme oynak hisselerde yapay getiri ürettiği için terk edildi). ABD için aynı yöntem bugünkü S&P 500 ve Nasdaq-100 üyeleriyle uygulanır (hayatta kalma yanlılığı sayfada belirtilir). Kriz pencereleri `web/app/crises.py` içindedir; başlangıç şokun ilk günü ya da piyasa zirvesi, bitiş piyasa dibi ya da politika yanıtıdır ve yaklaşıktır.
+
+## ADR-020: Bültende düzeltilmemiş kurumsal işlemler (2026-12-18)
+
+Kontrolde 1998-2026 arasında binlerce hisse-günde bedelsiz ya da bölünme sonrası fiyatın %30'dan fazla düştüğü ama bültendeki 'önceki kapanış'ın düzeltilmediği görüldü (ör. 2024'te 116, 1999'da 133); bu günler gerçek kayıp gibi işleniyor, uzun dönem getirileri ve piyasa vekilini aşağı çekiyordu. Günlük fiyat limitleri içinde %25'ten büyük düşüş ya da %45'ten büyük yükseliş mümkün olmadığından, en fazla 10 günlük aradan sonra gelen böyle bir sıçrama kurumsal işlem sayılır ve oran açılışın önceki kapanışa oranıyla alınır (açılış teorik baz fiyata çok yakındır: %185 bedelsizde 47,90 TL'den 16,80 TL'ye). Uzun askı sonrası hareketler düzeltilmez. Ayrıca tarih sütunu boş gelen bültenlerde gün, dosya anahtarından alınır.
+
+Actions kilitliyken (faturalama) pipeline kodu workspace'e tarayıcıdan, GitHub'daki ilgili commit'in dosyalarıyla birebir aktarıldı; kilit kalkınca bundle deploy aynı içeriği yazar.
