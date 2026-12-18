@@ -316,6 +316,24 @@ SELECT region AS bolge, month, round(chg_12m_nominal * 100, 1) AS nominal_12a_pc
 FROM {CAT}.gold.konut_kfe_latest ORDER BY reel_12a_pct DESC
 """,
 )
+konut_satis = dataset(
+    "ds_konut_satis",
+    "İl bazında konut satışları",
+    f"""
+SELECT area AS il, month AS ay, sales AS satis, cast(sales_12m AS bigint) AS satis_12a,
+       round(sales_12m_chg * 100, 1) AS degisim_12a_pct, round(mortgage_share_12m * 100, 1) AS ipotekli_pay_pct,
+       round(first_hand_share_12m * 100, 1) AS ilk_el_pay_pct
+FROM {CAT}.gold.konut_satis_latest ORDER BY satis_12a DESC NULLS LAST
+""",
+)
+konut_satis_tr = dataset(
+    "ds_konut_satis_tr",
+    "Türkiye aylık konut satışları",
+    f"""
+SELECT month AS ay, sum(sales) AS satis, sum(mortgage_sales) AS ipotekli
+FROM {CAT}.gold.konut_satis GROUP BY month
+""",
+)
 freshness = dataset(
     "ds_freshness",
     "Veri tazeliği",

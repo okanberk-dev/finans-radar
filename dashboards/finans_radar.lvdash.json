@@ -153,6 +153,24 @@
       ]
     },
     {
+      "name": "ds_konut_satis",
+      "displayName": "İl bazında konut satışları",
+      "queryLines": [
+        "SELECT area AS il, month AS ay, sales AS satis, cast(sales_12m AS bigint) AS satis_12a,\n",
+        "       round(sales_12m_chg * 100, 1) AS degisim_12a_pct, round(mortgage_share_12m * 100, 1) AS ipotekli_pay_pct,\n",
+        "       round(first_hand_share_12m * 100, 1) AS ilk_el_pay_pct\n",
+        "FROM finans.gold.konut_satis_latest ORDER BY satis_12a DESC NULLS LAST\n"
+      ]
+    },
+    {
+      "name": "ds_konut_satis_tr",
+      "displayName": "Türkiye aylık konut satışları",
+      "queryLines": [
+        "SELECT month AS ay, sum(sales) AS satis, sum(mortgage_sales) AS ipotekli\n",
+        "FROM finans.gold.konut_satis GROUP BY month\n"
+      ]
+    },
+    {
       "name": "ds_freshness",
       "displayName": "Veri tazeliği",
       "queryLines": [

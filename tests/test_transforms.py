@@ -510,3 +510,33 @@ def test_housing_price_index_regions(spark):
         x for x in L.housing_price_index(evds, cpi, fx).collect() if x["month"] == date(2026, 7, 1)
     ][0]
     assert r["region"] == "İstanbul" and r["chg_12m_real"] == pytest.approx(1.2 / 1.3 - 1)
+
+
+def test_housing_sales(spark):
+    rows = []
+    for m in range(1, 25):
+        d = date(2025 + (m - 1) // 12, (m - 1) % 12 + 1, 1)
+        base = "FREQ=M;INDICATOR=MII_KSS;REF_AREA=TR100;"
+        rows += [
+            (
+                L.SALES_FLOW,
+                base + "SATIS_TURU=_T;KONUT_ISYERI_GSTERGE=2",
+                d,
+                100.0 * (1 + (m > 12)),
+            ),
+            (L.SALES_FLOW, base + "SATIS_TURU=1;KONUT_ISYERI_GSTERGE=2", d, 20.0),
+            (L.SALES_FLOW, base + "SATIS_TURU=2;KONUT_ISYERI_GSTERGE=3", d, 30.0),
+        ]
+    tuik = spark.createDataFrame(
+        rows, "dataflow_id string, dimensions string, period_start date, value double"
+    )
+    codes = spark.createDataFrame(
+        [("REF_AREA", "TR100", "İstanbul")], "dimension_id string, code_id string, name_tr string"
+    )
+    out = {r["month"]: r for r in L.housing_sales(tuik, codes).collect()}
+    last = out[date(2026, 12, 1)]
+    assert last["area"] == "İstanbul" and last["sales"] == 200
+    assert last["sales_12m"] == 2400 and last["sales_12m_chg"] == pytest.approx(1.0)
+    assert last["mortgage_share_12m"] == pytest.approx(240 / 2400)
+    assert last["first_hand_share_12m"] == pytest.approx(360 / 2400)
+    assert out[date(2025, 6, 1)]["sales_12m"] is None  # 12 ay dolmadan yok

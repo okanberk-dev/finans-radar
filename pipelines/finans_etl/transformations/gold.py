@@ -292,3 +292,17 @@ if has(("evds", "datagroups")) and HAS_FX and HAS_CPI:
     @mv("konut_kfe_latest", "Konut fiyat endeksi: her bölgenin son ayı")
     def konut_kfe_latest():
         return L.latest_per(read("gold.konut_kfe"), ["region_code"])
+
+
+if has(("tuik", "housing"), ("tuik", "codelists")):
+
+    @mv(
+        "konut_satis",
+        "TÜİK il bazında aylık konut satışları: ipotekli, ilk el, ikinci el, 12 aylık",
+    )
+    def konut_satis():
+        return L.housing_sales(read("silver.tuik_housing"), read("silver.tuik_codes"))
+
+    @mv("konut_satis_latest", "İl bazında son ay konut satışları ve 12 aylık toplam/değişim")
+    def konut_satis_latest():
+        return L.latest_per(read("gold.konut_satis"), ["area_code"])

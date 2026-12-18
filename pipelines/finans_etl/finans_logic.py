@@ -1290,3 +1290,57 @@ def latest_per(df: DataFrame, keys: list[str], order: str = "month") -> DataFram
     """Her anahtar için en son dönemin satırı."""
     w = Window.partitionBy(*keys).orderBy(F.col(order).desc())
     return df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
+
+
+# ---------------------------------------------------------------- konut satışları (TÜİK)
+SALES_FLOW = "DF_SATIS_SEKLI_DURUMU_ILILCE_V3"
+
+
+def sdmx_dim(key: str, col: str = "dimensions") -> Column:
+    """'A=1;REF_AREA=TR100;...' içinden bir boyutun kodu."""
+    return F.regexp_extract(F.col(col), rf"(?:^|;){key}=([^;]*)", 1)
+
+
+def housing_sales(tuik: DataFrame, codes: DataFrame) -> DataFrame:
+    """İl bazında aylık konut satışları: toplam, ipotekli, ilk el, ikinci el; 12 aylık toplam ve değişim."""
+    df = (
+        tuik.where(F.col("dataflow_id") == SALES_FLOW)
+        .where((sdmx_dim("FREQ") == "M") & (sdmx_dim("INDICATOR") == "MII_KSS"))
+        .withColumn("area_code", sdmx_dim("REF_AREA"))
+        .withColumn("sale", sdmx_dim("SATIS_TURU"))
+        .withColumn("view", sdmx_dim("KONUT_ISYERI_GSTERGE"))
+        .withColumn("month", F.col("period_start"))
+    )
+    pick = lambda view, sale, name: F.max(  # noqa: E731
+        F.when((F.col("view") == view) & (F.col("sale") == sale), F.col("value"))
+    ).alias(name)
+    wide = df.groupBy("area_code", "month").agg(
+        F.coalesce(pick("2", "_T", "_a"), pick("3", "_T", "_b")).alias("sales"),
+        pick("2", "1", "mortgage_sales"),
+        pick("3", "2", "first_hand_sales"),
+        pick("3", "3", "second_hand_sales"),
+    )
+    names = (
+        codes.where(F.col("dimension_id") == "REF_AREA")
+        .groupBy(F.col("code_id").alias("area_code"))
+        .agg(F.first("name_tr", ignorenulls=True).alias("area"))
+    )
+    w12 = Window.partitionBy("area_code").orderBy("month").rowsBetween(-11, 0)
+    w = Window.partitionBy("area_code").orderBy("month")
+    out = (
+        wide.join(names, "area_code", "left")
+        .withColumn("area", F.coalesce("area", "area_code"))
+        .withColumn("sales_12m", F.sum("sales").over(w12))
+        .withColumn("mortgage_12m", F.sum("mortgage_sales").over(w12))
+        .withColumn("first_hand_12m", F.sum("first_hand_sales").over(w12))
+        .withColumn("_months", F.count("sales").over(w12))
+    )
+    return (
+        out.withColumn("sales_12m_prev", F.lag("sales_12m", 12).over(w))
+        .withColumn("sales_yoy", div("sales", F.lag("sales", 12).over(w)) - 1)
+        .withColumn("sales_12m_chg", div("sales_12m", "sales_12m_prev") - 1)
+        .withColumn("mortgage_share_12m", div("mortgage_12m", "sales_12m"))
+        .withColumn("first_hand_share_12m", div("first_hand_12m", "sales_12m"))
+        .withColumn("sales_12m", F.when(F.col("_months") == 12, F.col("sales_12m")))
+        .drop("_months")
+    )
