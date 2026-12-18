@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     massive_api_key: SecretStr | None = None
     # EODHD kişisel plan: BIST (ve ABD) gün sonu fiyatları
     eodhd_api_key: SecretStr | None = None
+    # TÜİK Veri Portalı API anahtarı (SMS doğrulamalı, ücretsiz): konut satışları, yapı izinleri
+    tuik_api_key: SecretStr | None = None
     # Tiingo ücretsiz hesap: ABD hisselerinin 1962'ye kadar günlük fiyatları (kişisel kullanım)
     tiingo_api_key: SecretStr | None = None
     # Tiingo: tek çalıştırmada en fazla kaç sembol (saatte 50 istek sınırı)

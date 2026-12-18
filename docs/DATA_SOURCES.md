@@ -5,9 +5,9 @@ connector dosyalarının başında da yazılıdır.
 
 | Connector | Veri setleri | Kaynak | Anahtar | Not |
 |---|---|---|---|---|
-| `bist` | `equity_daily`, `indices_daily`, `index_members`, `gold_daily`, `tlref_index` | Borsa İstanbul açık veri dosyaları (`/data/thb`, `/datum/PayEndeksleri.zip`, `/data/kmpbltn`, ...) | Yok | 2016'dan tüm hisseler; altın 2018-07'den; TLREF 2019'dan. Telif notu saklamayı kısıtlıyor: repo sahibinin kararıyla yalnızca kişisel kullanım, veri yalnızca özel Databricks volume'unda (ADR-006). |
+| `bist` | `equity_daily`, `indices_daily`, `index_members`, `gold_daily`, `tlref_index` | Borsa İstanbul açık veri dosyaları (`/data/thb`, `/datum/PayEndeksleri.zip`, `/data/kmpbltn`, ...) | Yok | Hisseler 1998-12'den (2015-11'e kadar iki seanslı .xls bültenler birleştirilir, 2005 öncesi fiyatlar YTL'ye çevrilir: fiyat/1.000, tutar/1.000.000, adet/1.000); altın 2018-07'den; TLREF 2019'dan. Telif notu saklamayı kısıtlıyor: repo sahibinin kararıyla yalnızca kişisel kullanım, veri yalnızca özel Databricks volume'unda (ADR-006). |
 | `tcmb` | `fx_daily`, `inflation_monthly`, `policy_rates` | tcmb.gov.tr (günlük kur XML'i, enflasyon ve faiz HTML tabloları) | Yok | Kur 2016'dan; TÜFE 2005'ten. robots.txt yalnızca arama sonuçlarını kapatıyor. |
-| `kap` | `companies`, `financial_reports` | kap.org.tr (şirket listesi Excel'i, bildirim arama API'si, bildirim sayfaları) | Yok | KAP yoğun trafiğin sözleşmeli API'den gelmesini istiyor: istekler arası 3 sn, günde en fazla 120 rapor, geçmiş kademeli dolar (2023'ten). Bankaların tablo düzeni farklı, şimdilik taramada yok. |
+| `kap` | `companies`, `financial_reports` | kap.org.tr (şirket listesi Excel'i, bildirim arama API'si, bildirim sayfaları) | Yok | KAP yoğun trafiğin sözleşmeli API'den gelmesini istiyor: istekler arası 3 sn, gecede en fazla 800 rapor, geçmiş kademeli dolar (yapılandırılmış raporlar 2016 sonundan beri var; arama 2014'ten aylık pencerelerle). Bankaların tablo düzeni farklı, şimdilik taramada yok. |
 | `tsb` | `kasko_values` | tsb.org.tr Excel dosyaları (`YYYYMMR{n}.xlsx`) | Yok | 2020-06'dan. **Toplu Excel paylaşımı 1 Ocak 2027'de duruyor**; arşiv bu tarihten önce volume'a alınmalı. |
 | `fred` | `series` | fred.stlouisfed.org anahtarsız CSV | Yok | 25 seri. SP500, VIX ve ICE BofA serileri yalnızca kişisel kullanım içindir. |
 | `wikipedia` | `us_universe` | S&P 500 ve Nasdaq-100 bileşen listeleri | Yok | CC BY-SA. |
@@ -15,8 +15,17 @@ connector dosyalarının başında da yazılıdır.
 | `massive` | `us_daily`, `us_splits`, `us_dividends` | Massive (eski Polygon.io) ücretsiz plan | `MASSIVE_API_KEY` | Dakikada 5 istek, 2 yıl geçmiş, gün sonu. Yahoo'nun veri adresleri robots.txt ile kapalı olduğu için yfinance kullanılmıyor. |
 | `evds` | `catalog`, `datagroups` | TCMB EVDS 3 resmi API | `EVDS_API_KEY` | Konut fiyat endeksi, yeni kiracı kira endeksi, birim fiyatlar, faizler. Veri grupları katalogdan ada göre bulunur. |
 | `eodhd` | `bist_symbols`, `bist_daily`, `bist_splits`, `bist_dividends` | EODHD kişisel plan (ücretli) | `EODHD_API_KEY` | İsteğe bağlı ikinci BIST fiyat kaynağı. |
+| `nasdaqtrader` | `us_listings` | nasdaqtrader.com sembol dizini (`nasdaqtraded.txt`) | Yok | ABD'de işlem gören tüm hisse ve ETF'ler, borsa ve Nasdaq katmanı. robots.txt yok, dosya herkese açık yayımlanıyor. |
+| `tiingo` | `us_history` | api.tiingo.com günlük fiyat | `TIINGO_API_KEY` (ücretsiz hesap) | Nasdaq-100 + S&P 500, 1962'ye kadar. Ücretsiz plan: saatte 50, günde 1000 istek, ayda 500 sembol; kişisel kullanım, paylaşım yok. Gece kademeli dolar (çalıştırma başına 240 sembol). |
+| `tuik` | `dataflows`, `housing` | TÜİK Veri Portalı SDMX REST (nsiws.tuik.gov.tr) | `TUIK_API_KEY` (Veri Portalı'nda SMS doğrulamasıyla, ücretsiz) | Konut satışları (il/ilçe), yapı izinleri, inşaat maliyetleri, kira. robots.txt tüm botlara izin veriyor. |
+| `wikipedia` (ek) | `de_universe`, `dax_annual` | en.wikipedia.org DAX, MDAX, SDAX sayfaları | Yok | Almanya için yalnızca üye listeleri ve 1950'den DAX yıllık kapanışları (CC BY-SA). TecDAX sayfasında tablo yok. |
 
 ## Kullanılmayan kaynaklar
+
+- **Almanya günlük fiyatları:** Deutsche Börse açık veri seti (AWS, `deutsche-boerse-xetra-pds`) artık güncellenmiyor; Börse Frankfurt sitesinin API'si bot korumalı başlıklar istiyor. Ücretsiz ve kurallara uygun toplu Xetra fiyatı yok. Seçenekler ücretli: EODHD All World (19,99 $/ay, bağlayıcısı hazır), Twelve Data Grow (29 $/ay). Repo sahibi şimdilik ücretsiz kısmı seçti.
+- **Alman şirket bilançoları:** filings.xbrl.org ESEF deposunda Almanya yok (Almanya ESEF raporlarını Unternehmensregister'a veriyor, toplu erişim yok).
+- **archive.org üzerinden ilan siteleri:** sahibinden, hepsiemlak, emlakjet ve arabam'ın otomatik erişim yasağını arşiv kopyaları üzerinden aşmak yasağın etrafından dolaşmak olur; ayrıca kopyalar mahalle analizi için çok seyrek. Kullanılmaz (ADR-009).
+- **Mahalle bazında piyasa fiyatı:** Resmi ve ücretsiz toplu kaynak yok. Emlak vergisi arsa m² birim değerleri sokak bazında belirleniyor ama her belediye ayrı sorgu ekranında yayımlıyor, toplu veri yok. Endeksa/REIDIN ticari. En ince resmi düzey: TÜİK ilçe satış adetleri ve TCMB il/bölge konut fiyat endeksi (EVDS).
 
 | Kaynak | Neden |
 |---|---|

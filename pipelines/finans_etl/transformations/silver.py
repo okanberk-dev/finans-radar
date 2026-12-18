@@ -149,3 +149,10 @@ if has(("wikipedia", "dax_annual")):
     @mv("dax_annual", "DAX yıllık kapanışları (1950'den beri)")
     def dax_annual():
         return L.latest_snapshot(read("bronze.wikipedia_dax_annual"))
+
+
+if has(("tuik", "housing")):
+
+    @mv("tuik_housing", "TÜİK konut, kira, yapı izni ve inşaat serileri (uzun biçim)")
+    def tuik_housing():
+        return L.tuik_series(read("bronze.tuik_housing"), read("bronze.tuik_dataflows"))

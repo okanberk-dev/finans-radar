@@ -1046,3 +1046,26 @@ def asset_returns(assets: DataFrame, cpi: DataFrame, usd: DataFrame) -> DataFram
         ((1 + nominal) / (F.col("cpi") / F.col("b_cpi")) - 1).alias("real_try"),
         ((1 + nominal) / (F.col("usd") / F.col("b_usd")) - 1).alias("usd"),
     )
+
+
+def sdmx_period_start(col: str = "time_period") -> Column:
+    """SDMX dönemi -> dönem başı tarihi: 2026-11, 2026-Q3, 2026-S1, 2026, 2026-11-30."""
+    p = F.col(col)
+    year = F.regexp_extract(p, r"^(\d{4})", 1)
+    sub = F.regexp_extract(p, r"^\d{4}-[QS](\d)$", 1)
+    span = F.when(p.rlike(r"^\d{4}-Q\d$"), F.lit(3)).when(p.rlike(r"^\d{4}-S\d$"), F.lit(6))
+    y = F.when(year != "", year).cast("int")
+    k = F.when(sub != "", sub).cast("int")
+    return F.coalesce(
+        to_date_safe(p, "yyyy-MM-dd"),
+        to_date_safe(p, "yyyy-MM"),
+        F.when(span.isNotNull() & k.isNotNull(), F.make_date(y, (k - 1) * span + 1, F.lit(1))),
+        to_date_safe(year, "yyyy"),
+    )
+
+
+def tuik_series(data: DataFrame, flows: DataFrame) -> DataFrame:
+    """TÜİK SDMX gözlemleri: son indirme, akış adı ve dönem başı tarihi."""
+    df = drop_meta(latest(data, ["dataflow_id", "series_key", "time_period"]))
+    names = latest_snapshot(flows).select("dataflow_id", "name_tr", "name_en").distinct()
+    return df.join(names, "dataflow_id", "left").withColumn("period_start", sdmx_period_start())

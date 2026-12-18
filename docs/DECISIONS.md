@@ -53,3 +53,19 @@ sahibinden Claude ajanlarını robots.txt'te engelliyor; hepsiemlak ve emlakjet 
 ## ADR-010: Tarama skoru (2026-12-18)
 
 Likit hisseler (3 aylık ortalama işlem hacmi BIST'te ≥ 10 milyon TL) arasında yüzdelik sıralar: değer %25, kalite %25, büyüme %15, momentum %25, risk %10. Verisi olmayan metrik 0,4 alır (eksik veri ödüllendirilmesin). Çıktı tarama sinyalidir, yatırım tavsiyesi değildir.
+
+## ADR-011: Commit ile veri çekme istekleri (2026-12-18)
+
+`ops/ingest_request.txt` main'e push edilince `ingest-request.yml` her satırı ayrı ve paralel bir iş olarak çalıştırır (`run ...` / `schedule ...`), sonra pipeline'ı günceller. Böylece backfill'ler tarayıcıya ya da GitHub token'ına gerek kalmadan, izlenebilir şekilde başlatılır. Var olan dosyalar atlandığı için aynı isteği yeniden çalıştırmak güvenlidir.
+
+## ADR-012: ABD fiyatları iki kaynaktan (2026-12-18)
+
+Massive grouped daily tek istekte tüm ABD hisselerini verir ama ücretsiz planda 2 yıl geçmiş var. Tiingo ücretsiz planı 1962'ye kadar geçmiş verir ama saatte 50 istek ve ayda 500 sembol sınırı var. Silver'da ikisi birleşir: çakışan günlerde Massive, öncesinde Tiingo. Bölünme düzeltmesi iki kaynağın bölünme olaylarından (Massive splits + Tiingo splitFactor) yapılır; temettü düzeltmesi yok (fiyat getirisi).
+
+## ADR-013: Almanya kapsamı (2026-12-18)
+
+Ücretsiz ve kurallara uygun toplu Xetra fiyatı ve Alman bilanço verisi bulunamadı (bkz. DATA_SOURCES). Repo sahibinin seçimiyle şimdilik yalnızca DAX/MDAX/SDAX üye listeleri ve DAX yıllık kapanışları alınır. Ücretli bir plan eklenirse EODHD bağlayıcısı XETRA borsa koduyla genişletilir.
+
+## ADR-014: BIST 1998-2015 bültenleri (2026-12-18)
+
+2015-11 sonuna kadar günlük bülten iki seans halinde ayrı .xls dosyalarındadır. Gün sonu satırı: açılış 1. seanstan, kapanış son işlem gören seanstan, en düşük/en yüksek iki seansın min/max'ı, tutar/adet/işlem sayısı toplamı. 1 Ocak 2005 YTL geçişi öncesi değerler çevrilir (fiyat /1.000, tutar /1.000.000, adet /1.000); 2004-12-29 kapanışı ile 2005-01-03 önceki kapanışının eşleşmesiyle doğrulandı. Yalnızca `.E` (pay) ve `.F` (ETF) kodları alınır.

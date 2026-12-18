@@ -430,3 +430,37 @@ def test_de_constituents_and_dax_annual():
     assert len(df) == 30 and df.iloc[0]["symbol"] == "X0" and df.iloc[0]["ticker"] == "X0.DE"
     annual = parse_dax_annual(html)
     assert list(annual["close"]) == [19909.14, 24490.41]
+
+
+def test_tuik_dataflows_and_csv():
+    from finans_radar.ingest.connectors.tuik import parse_dataflows, parse_sdmx_csv
+
+    xml = b"""<?xml version="1.0"?>
+<message:Structure xmlns:message="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/message"
+  xmlns:structure="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/structure"
+  xmlns:common="http://www.sdmx.org/resources/sdmxml/schemas/v2_1/common">
+ <message:Structures><structure:Dataflows>
+  <structure:Dataflow id="DF_KONUT_SATIS" agencyID="TR" version="1.0">
+   <common:Name xml:lang="tr">Konut Sat\xc4\xb1\xc5\x9f \xc4\xb0statistikleri</common:Name>
+   <common:Name xml:lang="en">House Sales</common:Name>
+   <structure:Structure><Ref id="DSD_KONUT" version="1.2" agencyID="TR"/></structure:Structure>
+  </structure:Dataflow>
+  <structure:Dataflow id="DF_EMISYON" agencyID="TR" version="1.1">
+   <common:Name xml:lang="tr">Emisyon</common:Name>
+  </structure:Dataflow>
+ </structure:Dataflows></message:Structures></message:Structure>"""
+    flows = parse_dataflows(xml)
+    assert list(flows["dataflow_id"]) == ["DF_KONUT_SATIS", "DF_EMISYON"]
+    assert list(flows["selected"]) == [1, 0]
+    assert flows.iloc[0]["dsd_id"] == "DSD_KONUT" and flows.iloc[0]["dsd_version"] == "1.2"
+
+    csv_text = (
+        "DATAFLOW,FREQ,REF_AREA,SATIS_TUR,TIME_PERIOD,OBS_VALUE,OBS_STATUS\n"
+        "TR:DF_KONUT_SATIS(1.0),M,TR100,_T,2026-11,25000,A\n"
+        "TR:DF_KONUT_SATIS(1.0),M,TR100,_T,2026-10,,A\n"
+    )
+    df = parse_sdmx_csv(csv_text, "DF_KONUT_SATIS")
+    assert len(df) == 1
+    row = df.iloc[0]
+    assert row["series_key"] == "M.TR100._T" and row["value"] == 25000
+    assert row["dimensions"] == "FREQ=M;REF_AREA=TR100;SATIS_TUR=_T"

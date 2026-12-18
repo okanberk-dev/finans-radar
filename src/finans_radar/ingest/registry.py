@@ -40,5 +40,6 @@ def _load_builtin() -> None:
         tcmb,
         tiingo,
         tsb,
+        tuik,
         wikipedia,
     )

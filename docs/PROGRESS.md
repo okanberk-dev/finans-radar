@@ -19,3 +19,15 @@
 - Geçmiş veri yüklemesi (TSB 31 Aralık'tan önce).
 - AI/BI dashboard'ları ve Genie Agent (veri yüklendikten sonra).
 - Bilinen sınırlar: bankaların KAP tablo düzeni henüz ayrıştırılmıyor; ABD büyüme skoru nötr; backtest yok.
+
+### Kapsam genişletme (2026-12-18 öğleden sonra)
+
+- BIST pay bülteni 1998-12'ye kadar geriye uzatıldı (eski .xls bültenler, iki seans, YTL dönüşümü). Backfill commit ile başlatıldı.
+- KAP finansal raporları 2014'ten aranıyor (yapılandırılmış raporlar 2016 sonundan beri), gecede 800 rapor.
+- ABD: Nasdaq sembol dizini (tüm listeler), Tiingo derin geçmiş (anahtar bekleniyor), Massive + Tiingo birleşimi.
+- Almanya: DAX/MDAX/SDAX üyeleri ve DAX yıllık kapanışları.
+- TÜİK SDMX bağlayıcısı (konut satışları il/ilçe, yapı izinleri, inşaat maliyetleri; anahtar bekleniyor).
+- `ops/ingest_request.txt` ile commit'ten tetiklenen paralel veri çekme.
+- AI/BI dashboard "Finans Radarı" bundle ile deploy edildi (5 sayfa).
+
+Bekleyen anahtarlar: SEC_USER_AGENT, EVDS_API_KEY, TIINGO_API_KEY, MASSIVE_API_KEY, TUIK_API_KEY.

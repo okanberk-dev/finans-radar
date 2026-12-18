@@ -421,3 +421,19 @@ def test_latest_snapshot_keeps_last_run(spark):
         "index_code string, symbol string, _ingested_at timestamp",
     )
     assert sorted(r["symbol"] for r in L.latest_snapshot(df).collect()) == ["ADS", "SAP"]
+
+
+def test_sdmx_period_start(spark):
+    df = spark.createDataFrame(
+        [("2026-11",), ("2026-Q3",), ("2026-S2",), ("2026",), ("2026-11-30",), ("",)],
+        "time_period string",
+    )
+    got = [r["d"] for r in df.select(L.sdmx_period_start().alias("d")).collect()]
+    assert got == [
+        date(2026, 11, 1),
+        date(2026, 7, 1),
+        date(2026, 7, 1),
+        date(2026, 1, 1),
+        date(2026, 11, 30),
+        None,
+    ]
