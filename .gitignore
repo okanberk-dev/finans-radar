@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Gizli değerler: ASLA commit etme
+.env
+.env.*
+!.env.example
+.databrickscfg
+*.pem
+*.key
+secrets/
+
+# Databricks
+.databricks/
+
+# Veri dosyaları: ham veri repoya girmez (repo public)
+data/
+*.parquet
+*.xlsx
+*.xls
+*.csv
+!tests/fixtures/**/*.csv
+*.zip
+cache/
+.cache/
+
+# Notebook çıktıları
+.ipynb_checkpoints/
+
+# Editör / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Claude Code yerel ayarları
+.claude/settings.local.json

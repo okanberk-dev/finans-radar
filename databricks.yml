@@ -1,0 +1,26 @@
+# Declarative Automation Bundle (eski adı: Databricks Asset Bundles)
+# Doğrulama: databricks bundle validate -t dev
+bundle:
+  name: finans-radar
+
+variables:
+  catalog:
+    description: Unity Catalog kataloğu
+    default: finans
+  raw_volume_path:
+    description: Otomatik veri çekmenin ham dosyaları yazdığı volume
+    default: /Volumes/finans/bronze/raw
+  manual_volume_path:
+    description: Elle yüklenen CSV/Excel dosyaları
+    default: /Volumes/finans/bronze/manual
+
+# Job, pipeline ve dashboard tanımları resources/ altına eklenecek
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-4bc93b36-5be8.cloud.databricks.com
