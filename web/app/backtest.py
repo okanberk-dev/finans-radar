@@ -26,6 +26,9 @@ UNIVERSE = 100
 BASKET = 20
 MIN_CANDIDATES = 40  # sinyali hesaplanabilen hisse sayısı bunun altındaysa o ay sepet kurulmaz
 STALE_DAYS = 460  # bundan eski bilanço değer hesabında kullanılmaz
+FRESH_DAYS = 7  # ay sonunda bu kadar gündür işlem görmeyen hisse (askıda) alınamaz, satılamaz
+ANCHOR_DAYS = 15  # dönem sonu fiyatı en çok bu kadar gün eski olabilir
+MIN_MONTHS = 12  # özet ölçüler için gereken en kısa dönem
 
 # anahtar -> (ad, kural, açıklama)
 STRATEGIES: dict[str, tuple[str, str, str]] = {
@@ -71,13 +74,25 @@ _COMMON = """
     FROM px GROUP BY 1, 2
   ),
   feat AS (
-    SELECT k, m, p_end, d_end,
+    SELECT k, m, p_end, d_end, tv,
            lag(p_end, 1) OVER w AS p1, lag(p_end, 12) OVER w AS p12, lag(m, 12) OVER w AS m12,
            sum(var_d * nd) OVER w6 / nullif(sum(nd) OVER w6, 0) AS var6, sum(nd) OVER w6 AS nd6,
-           row_number() OVER (PARTITION BY m ORDER BY tv DESC) AS liq
+           d_end >= max(d_end) OVER (PARTITION BY m) - {fresh} AS fresh
     FROM mon
     WINDOW w AS (PARTITION BY k ORDER BY m),
            w6 AS (PARTITION BY k ORDER BY m ROWS BETWEEN 5 PRECEDING AND CURRENT ROW)
+  ),
+  uni AS (
+    -- Ay sonunda işlem görmeyen (askıdaki) hisse o ay evrene girmez: alınamaz
+    SELECT *, row_number() OVER (PARTITION BY m ORDER BY tv DESC) AS liq FROM feat WHERE fresh
+  ),
+  nxt AS (
+    -- Her ay için hissenin yeniden işlem gördüğü ilk ay sonu (askıdan dönüş)
+    SELECT k, m,
+           first_value(CASE WHEN fresh THEN m END IGNORE NULLS) OVER wf AS f_m,
+           first_value(CASE WHEN fresh THEN p_end END IGNORE NULLS) OVER wf AS f_p
+    FROM feat
+    WINDOW wf AS (PARTITION BY k ORDER BY m ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING)
   ),
   {fund}
   sig AS (
@@ -86,7 +101,7 @@ _COMMON = """
                 THEN u.p1 / u.p12 - 1 END AS mom,
            CASE WHEN u.nd6 >= 100 AND u.var6 > 0 THEN sqrt(u.var6) END AS vol,
            {pb} AS pb
-    FROM feat u {fund_join}
+    FROM uni u {fund_join}
     WHERE u.liq <= {universe}
   ),
   ranked AS (
@@ -117,39 +132,57 @@ _COMMON = """
   )
 """
 
-# KAP bilançosu: yayın gününün piyasa değeri, düzeltilmiş fiyat oranıyla ay sonuna taşınır
+# KAP bilançosu: piyasa değeri dönem sonunda kurulur (bilançodaki sermaye × o günün düzeltilmemiş
+# fiyatı) ve düzeltilmiş fiyat oranıyla ay sonuna taşınır. Sermaye ile fiyat aynı güne ait
+# olmalıdır: dönem sonu ile yayın günü arasındaki bedelsiz artırım ham fiyatı düşürür ama
+# bilançodaki sermayeyi değiştirmez; yayın gününün fiyatı kullanılsaydı hisse olduğundan ucuz
+# görünürdü. Rapor yine de yalnızca yayımlandıktan sonra kullanılır.
 _FUND = """
   rep AS (
-    SELECT symbol AS k, publish_ts::DATE AS pub, equity_parent AS eq, paid_in_capital AS cap
+    SELECT symbol AS k, publish_ts::DATE AS pub, report_end::DATE AS rend,
+           equity_parent AS eq, paid_in_capital AS cap
     FROM kap_fundamentals
-    WHERE publish_ts IS NOT NULL AND equity_parent > 0 AND paid_in_capital > 0
+    WHERE publish_ts IS NOT NULL AND report_end IS NOT NULL
+      AND equity_parent > 0 AND paid_in_capital > 0
     QUALIFY row_number() OVER (PARTITION BY symbol, publish_ts::DATE
       ORDER BY (consolidation = 'Konsolide') DESC, report_end DESC) = 1
   ),
   repx AS (
-    SELECT r.k, r.pub, r.eq, r.cap * x.c AS mcap_pub, x.p AS p_pub
-    FROM rep r ASOF JOIN px x ON r.k = x.k AND r.pub >= x.d
+    SELECT r.k, r.pub, r.eq, r.cap * x.c AS mcap_ref, x.p AS p_ref
+    FROM rep r ASOF JOIN px x ON r.k = x.k AND r.rend >= x.d
+    WHERE x.d >= r.rend - {anchor}
   ),
 """
 # Kesin eşitsizlik: ay sonu günü yayımlanan bilanço o günün kapanışında bilinmiyor sayılır
 _FUND_JOIN = "ASOF LEFT JOIN repx f ON u.k = f.k AND u.d_end > f.pub"
 _PB = (
-    "CASE WHEN f.pub >= u.d_end - {stale} AND f.eq > 0 AND f.p_pub > 0 "
-    "THEN f.mcap_pub * (u.p_end / f.p_pub) / f.eq END"
+    "CASE WHEN f.pub >= u.d_end - {stale} AND f.eq > 0 AND f.p_ref > 0 "
+    "THEN f.mcap_ref * (u.p_end / f.p_ref) / f.eq END"
 )
 
 MONTHLY_SQL = """
 COPY (
   WITH {common},
   held AS (
-    SELECT p.s, p.k, (p.m + INTERVAL 1 MONTH)::DATE AS hm,
-           least(greatest(coalesce(nx.p_end / p.p_end, 1), 0.1), 10) - 1 AS r
-    FROM picks p LEFT JOIN mon nx ON nx.k = p.k AND nx.m = (p.m + INTERVAL 1 MONTH)::DATE
+    -- Olağan durum: hisse izleyen ayın sonunda son fiyatından değerlenir (işlem görmediyse %0).
+    SELECT p.s, p.k, (p.m + INTERVAL 1 MONTH)::DATE AS hm, false AS late,
+           CASE WHEN a.p_end IS NULL THEN 0
+                ELSE least(greatest(a.p_end / p.p_end, 0.1), 10) - 1 END AS r
+    FROM picks p LEFT JOIN mon a ON a.k = p.k AND a.m = (p.m + INTERVAL 1 MONTH)::DATE
     WHERE (p.m + INTERVAL 1 MONTH)::DATE <= (SELECT max(m) FROM mon)
+    UNION ALL
+    -- Askı: izleyen ay sonunda işlem görmeyen hisse satılamaz. İşlem yeniden başladığı ayda
+    -- aradaki fark (çoğu kez sert düşüş) o ayın sepetine ek satır olarak yazılır; yoksa
+    -- askıdan dönen hissenin zararı hiçbir aya işlenmezdi.
+    SELECT p.s, p.k, n.f_m AS hm, true AS late,
+           least(greatest(n.f_p / coalesce(a.p_end, p.p_end), 0.1), 10) - 1 AS r
+    FROM picks p JOIN nxt n ON n.k = p.k AND n.m = p.m
+    LEFT JOIN mon a ON a.k = p.k AND a.m = (p.m + INTERVAL 1 MONTH)::DATE
+    WHERE n.f_m > (p.m + INTERVAL 1 MONTH)::DATE
   ),
   agg AS (
     SELECT a.s, a.hm, avg(a.r) AS ret, count(*) AS n,
-           avg(CASE WHEN b.k IS NULL THEN 1.0 ELSE 0.0 END) AS turnover
+           avg(CASE WHEN a.late OR b.k IS NOT NULL THEN 0.0 ELSE 1.0 END) AS turnover
     FROM held a LEFT JOIN held b
       ON a.s = b.s AND a.k = b.k AND b.hm = (a.hm - INTERVAL 1 MONTH)::DATE
     GROUP BY 1, 2
@@ -173,7 +206,8 @@ COPY (
 def _common() -> str:
     has_fund = db.has("kap_fundamentals")
     return _COMMON.format(
-        fund=_FUND if has_fund else "",
+        fresh=FRESH_DAYS,
+        fund=_FUND.format(anchor=ANCHOR_DAYS) if has_fund else "",
         fund_join=_FUND_JOIN if has_fund else "",
         pb=_PB.format(stale=STALE_DAYS) if has_fund else "NULL::DOUBLE",
         universe=UNIVERSE,
@@ -204,7 +238,7 @@ def _stats(
     start: date | None = None,
 ) -> dict[str, Any] | None:
     """Aylık getiri dizisinden bileşik getiri (üç bazda), oynaklık ve en büyük düşüş."""
-    if len(rets) < 12:
+    if len(rets) < MIN_MONTHS:
         return None
     level, peak, max_dd = 1.0, 1.0, 0.0
     levels = []
@@ -242,11 +276,23 @@ def _stats(
     return out
 
 
+def _tr_short(x: float) -> str:
+    """0.2 -> '0,2'; 0.35 -> '0,35' (en az bir, en çok iki ondalık)."""
+    text = f"{x:.2f}"
+    return (text[:-1] if text.endswith("0") else text).replace(".", ",")
+
+
 def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]:
     """Strateji sayfasının verisi. cost_pct: tek yönlü işlem maliyeti (%)."""
+    cost_pct = max(0.0, min(cost_pct, 5.0))
     ctx: dict[str, Any] = {
         "ready": False,
+        "too_short": False,
         "cost": cost_pct,
+        "cost_options": [
+            {"v": c, "label": "%" + _tr_short(c)}
+            for c in sorted({0.0, 0.1, 0.2, 0.5, 1.0, round(cost_pct, 2)})
+        ],
         "strategies": STRATEGIES,
         "basket": BASKET,
         "universe": UNIVERSE,
@@ -256,16 +302,29 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
     rows = db.rows("SELECT * FROM bt_monthly ORDER BY month")
     if not rows:
         return ctx
-    cost = max(0.0, min(cost_pct, 5.0)) / 100
+    cost = cost_pct / 100
     by: dict[str, dict[date, dict]] = {}
     for r in rows:
         by.setdefault(r["strategy"], {})[r["month_end"]] = r
     base = by.get("piyasa")
     if not base:
         return ctx
-    years_all = sorted({d.year for d in base})
+    # Yalnızca özet ölçülere yetecek kadar (en az bir yıl) veri bırakan başlangıç yılları
+    years_all = [
+        y
+        for y in sorted({d.year for d in base})
+        if sum(1 for d in base if d.year >= y) >= MIN_MONTHS
+    ]
+    if not years_all:
+        ctx["too_short"] = True
+        return ctx
     ctx["years"] = years_all
-    first_year = start_year if start_year in years_all else years_all[0]
+    if start_year in years_all:
+        first_year = start_year
+    elif start_year and start_year > years_all[-1]:
+        first_year = years_all[-1]
+    else:
+        first_year = years_all[0]
     ctx["start_year"] = first_year
     cpi, usd = curves.cpi(), curves.usd()
     # Her ayın bir önceki ay sonu (piyasa takviminden): çizgiler aynı günlere otursun
@@ -276,6 +335,7 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
         return prev_end.get(d) or whatif.add_months(d, -1)
 
     table, paths, yearly = [], [], {}
+    market_line: dict[date, float] = {}
     # Ortak dönem: her stratejinin kendi verisi başladığı aydan itibaren
     for key, (label, rule, why) in STRATEGIES.items():
         data = by.get(key)
@@ -320,11 +380,15 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
             }
         )
         if stats:
-            level = 100.0
+            # Verisi geç başlayan strateji, o gün piyasanın bulunduğu düzeyden başlar: çizgiler
+            # arasındaki fark yalnızca ortak dönemdeki performansı göstersin
+            level = market_line.get(start_of(months[0]), 100.0)
             line = {start_of(months[0]): level}
             for d, r in zip(months, net, strict=True):
                 level *= 1 + r
                 line[d] = level
+            if key == "piyasa":
+                market_line = line
             paths.append({"key": key, "label": label, "main": key == "piyasa", "line": line})
             # Yıl yıl: getirinin kapsadığı aylar ve aynı ayların enflasyonu
             by_year: dict[int, dict[str, Any]] = {}

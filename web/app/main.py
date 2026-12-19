@@ -19,7 +19,19 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Undefined
 from markupsafe import Markup
 
-from . import analytics, auth, backtest, config, crises, db, glossary, moves, scenario, sync
+from . import (
+    analytics,
+    auth,
+    backtest,
+    config,
+    crises,
+    curves,
+    db,
+    glossary,
+    moves,
+    scenario,
+    sync,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx her isteği önceden imzalı (gizli) adresleriyle yazar; yalnızca uyarılar
@@ -358,7 +370,7 @@ def price_series(
     where = f"WHERE {key_col} = ? AND " if key_col else "WHERE "
     params = [key] if key_col else []
     close = "close" if value_col == "adj_close" else value_col
-    return db.rows(
+    rows = db.rows(
         f"""
         WITH p AS (
             SELECT date::DATE AS d, {close} AS close, {value_col} AS adj_close FROM {table}
@@ -371,6 +383,14 @@ def price_series(
         """,
         params,
     )
+    # Reel çarpan senaryo sayfalarıyla aynı eğriden gelir: henüz açıklanmamış son ayın
+    # enflasyonu tahminle tamamlanır (yoksa son 12 ayın reel getirisi 11 aylık enflasyonla çıkar)
+    curve = curves.cpi() if has_cpi else None
+    if curve:
+        for r in rows:
+            level = curve.at(r["date"])
+            r["cpi_f"] = curve.last_value / level if level else None
+    return rows
 
 
 def add_lenses(series: list[dict], market: str) -> None:
@@ -1035,7 +1055,12 @@ def strategy_page(request: Request, maliyet: str = "0.2", yil: str = "") -> HTML
         cost = float(maliyet.replace(",", "."))
     except ValueError:
         cost = 0.2
-    year = int(yil) if yil.isdigit() else None
+    if cost != cost or cost in (float("inf"), float("-inf")):  # nan / inf
+        cost = 0.2
+    try:
+        year = int(yil) if yil.strip() else None
+    except ValueError:
+        year = None
     return render(request, "strateji.html", **backtest.page(cost, year))
 
 

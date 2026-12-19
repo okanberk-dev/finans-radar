@@ -481,9 +481,15 @@
       if (state.lens === 'u') return isNum(P.x[i]) && P.x[i] ? v / P.x[i] : null;
       return v;
     };
+    // rebase: bütün çizgiler ana çizginin (piyasa) ilk değerine göre ölçeklenir; böylece geç başlayan
+    // bir çizgi 100'den değil, o gün ana çizginin bulunduğu yerden başlar
+    const mainPath = P.paths.find((p) => p.main);
     const line = (arr) => {
       let out = arr.map((v, i) => conv(v, i));
-      if (P.rebase) { const b = out.find(isNum); out = out.map((v) => (isNum(v) && b ? 100 * v / b : null)); }
+      if (P.rebase) {
+        const b = (mainPath && mainPath.v.map((v, i) => conv(v, i)).find(isNum)) || out.find(isNum);
+        out = out.map((v) => (isNum(v) && b ? 100 * v / b : null));
+      }
       return out.map((v, i) => [T[i], v]);
     };
     const unit = () => (P.rebase ? '' : state.lens === 'u' ? ' $' : ' TL');

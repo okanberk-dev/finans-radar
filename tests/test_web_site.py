@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import math
 import shutil
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 import webdata
-from app import backtest, config, curves, db, scenario, sync, whatif
+from app import backtest, config, curves, db, main, scenario, sync, whatif
 
 
 @pytest.fixture
@@ -458,3 +459,203 @@ def test_health_checks_stay_out_of_access_log():
 
     assert not f.filter(rec('127.0.0.1:1 - "GET /healthz HTTP/1.1" 200'))
     assert f.filter(rec('127.0.0.1:1 - "GET /senaryo HTTP/1.1" 200'))
+
+
+# ----------------------------------------------------------------- inceleme sonrası düzeltmeler
+
+
+def test_cpi_nowcast_fills_unpublished_months():
+    pts = [(date(2026, 9, 1), 100.0), (date(2026, 10, 1), 102.0), (date(2026, 11, 1), 105.06)]
+    out = curves.nowcast(pts, date(2026, 12, 18))
+    # Aralık henüz açıklanmadı: kasımın aylık artışı (%3) sürer
+    assert out[-1] == (date(2026, 12, 1), pytest.approx(105.06 * 1.03))
+    assert len(out) == 4
+    # Açıklanan ay zaten güncelse ya da veri kasımda bitiyorsa tahmin eklenmez
+    assert curves.nowcast(pts, date(2026, 11, 30)) == pts
+    # En çok üç ay; aralıklı (ardışık olmayan) seride tahmin yapılmaz
+    assert len(curves.nowcast(pts, date(2028, 1, 1))) == 6
+    assert curves.nowcast([pts[0], pts[2]], date(2026, 12, 18)) == [pts[0], pts[2]]
+    assert curves.nowcast(pts[:1], date(2026, 12, 18)) == pts[:1]
+
+
+def test_one_year_real_return_uses_twelve_months_of_inflation(site):
+    """Son açıklanan TÜFE bir ay geride kalınca 12 aylık reel getiri 11 ayla hesaplanmamalı."""
+    by = {r["date"]: r["index_level"] for r in pq.read_table(site / "cpi.parquet").to_pylist()}
+    as_of = curves.as_of()
+    month = as_of.replace(day=1)
+    prev, prev2 = whatif.add_months(month, -1), whatif.add_months(month, -2)
+    assert max(by) == prev  # sentetik veri de gerçekteki gibi: resmî TÜFE bir ay geride
+    c = curves.cpi()
+    assert curves.cpi_published() == prev
+    assert c.last == month
+    # Açıklanmamış ay, bir önceki ayın artış hızıyla tahmin edilir
+    assert c.at(as_of) == pytest.approx(by[prev] * by[prev] / by[prev2])
+    year_ago = whatif.add_years(as_of, -1)
+    twelve = c.at(as_of) / c.at(year_ago) - 1
+    eleven = by[prev] / by[year_ago.replace(day=1)] - 1
+    assert twelve > eleven  # on ikinci ayın enflasyonu da hesapta
+    # Hisse sayfasının reel çarpanı aynı eğriden gelir
+    rows = main.price_series("bist_prices", "symbol", webdata.bist_symbols()[0])
+    assert rows[-1]["cpi_f"] == pytest.approx(1.0)
+    ago = next(r for r in rows if r["date"] >= year_ago)
+    assert ago["cpi_f"] == pytest.approx(c.last_value / c.at(ago["date"]))
+    assert ago["cpi_f"] == pytest.approx(1 + twelve, rel=0.02)
+    # Senaryo sayfası hangi ayın resmî, hangisinin tahmin olduğunu bildirir
+    res = scenario.page(v="usd", t=str(year_ago), tutar="1000")["result"]
+    assert res["cpi_last"] == prev and res["cpi_estimated"] is True
+
+
+def _monthly(folder):
+    return {
+        (r["strategy"], r["month"]): r
+        for r in pq.read_table(folder / "bt_monthly.parquet").to_pylist()
+    }
+
+
+def test_suspended_stock_loss_is_booked_when_trading_resumes(scratch_site, site):
+    """Askıya alınan hisse satılamaz; yeniden açıldığındaki kayıp bir aya yazılmalıdır."""
+    sym = webdata.bist_symbols()[1]
+    rows = pq.read_table(site / "bist_prices.parquet").to_pylist()
+    halt_from, halt_to = date(2023, 4, 15), date(2023, 7, 10)
+    out = []
+    for r in rows:
+        if r["symbol"] == sym:
+            if halt_from <= r["date"] < halt_to:
+                continue  # işlem yok
+            if r["date"] >= halt_to:
+                r = {**r, "close": r["close"] * 0.4, "adj_close": r["adj_close"] * 0.4}
+        out.append(r)
+    pq.write_table(pa.Table.from_pylist(out), scratch_site / "bist_prices.parquet")
+    db.reload()
+    backtest.build()
+    base, cut = _monthly(site), _monthly(scratch_site)
+    held = db.one(
+        "SELECT count(*) AS n FROM read_parquet(?) WHERE strategy = 'piyasa' AND month = ?",
+        [(scratch_site / "bt_monthly.parquet").as_posix(), date(2023, 7, 1)],
+    )
+    assert held["n"] == 1
+    july_base, july = base[("piyasa", date(2023, 7, 1))], cut[("piyasa", date(2023, 7, 1))]
+    # Nisan ortasında duran hisse nisan sonunda evrene girmez; mart sonunda seçilmiş olan
+    # pozisyon temmuzda (açılış ayı) ek satır olarak kapanır
+    assert july["n"] == july_base["n"]  # 28 taze hisse + 1 askıdan dönen
+    assert cut[("piyasa", date(2023, 5, 1))]["n"] == july_base["n"] - 1
+    # Kayıp (~ -%60'ın 1/29'u) temmuz sonucuna yazılmış olmalı
+    assert july["ret"] < july_base["ret"] - 0.015
+    # Geri dönen satır yeni alım sayılmaz: devir oranı artmaz
+    assert july["turnover"] <= july_base["turnover"] + 1e-9
+    # Toplam etki: piyasa sepetinin birikimli düzeyi kaybı taşır
+    level = lambda t: math.prod(1 + r["ret"] for (s, m), r in t.items() if s == "piyasa")  # noqa: E731
+    assert level(cut) < level(base) * 0.985
+
+
+def test_value_score_survives_bonus_issue_before_publication(scratch_site, site):
+    """Dönem sonu ile yayın günü arasındaki bedelsiz, hisseyi olduğundan ucuz göstermemeli."""
+    sym = webdata.LATE_FILER
+    fund = [
+        r
+        for r in pq.read_table(site / "kap_fundamentals.parquet").to_pylist()
+        if r["report_end"] == date(2023, 12, 31)
+    ]
+    pq.write_table(pa.Table.from_pylist(fund), scratch_site / "kap_fundamentals.parquet")
+    shutil.copy(site / "bist_prices.parquet", scratch_site / "bist_prices.parquet")
+    db.reload()
+    backtest.build()
+    before = {k: v["ret"] for k, v in _monthly(scratch_site).items() if k[0] == "deger"}
+    assert len(before) >= 12
+    # 2024-02-01'de %900 bedelsiz: ham fiyat onda bire iner, düzeltilmiş fiyat değişmez.
+    # Rapor (dönem sonu 2023-12-31, bedelsiz öncesi sermaye) 2024-03-10'da yayımlanır.
+    rows = pq.read_table(site / "bist_prices.parquet").to_pylist()
+    for r in rows:
+        if r["symbol"] == sym and r["date"] >= date(2024, 2, 1):
+            r["close"] = r["close"] / 10
+    pq.write_table(pa.Table.from_pylist(rows), scratch_site / "bist_prices.parquet")
+    db.reload()
+    backtest.build()
+    after = {k: v["ret"] for k, v in _monthly(scratch_site).items() if k[0] == "deger"}
+    # Düzeltilmiş fiyatlar aynı olduğuna göre sepet de, getirisi de aynı kalmalı
+    assert after.keys() == before.keys()
+    for key, ret in before.items():
+        assert after[key] == pytest.approx(ret, abs=1e-12), key
+
+
+def test_valuation_history_anchors_market_cap_at_period_end():
+    from app import analytics
+
+    days = [date(2023, 12, 29), date(2024, 1, 31), date(2024, 2, 1), date(2024, 3, 8)]
+    # 1 Şubat'ta %900 bedelsiz: ham fiyat 50 → 5, düzeltilmiş fiyat aynı
+    series = [
+        {"date": days[0], "close": 50.0, "adj_close": 5.0},
+        {"date": days[1], "close": 50.0, "adj_close": 5.0},
+        {"date": days[2], "close": 5.0, "adj_close": 5.0},
+        {"date": days[3], "close": 6.0, "adj_close": 6.0},
+    ]
+    report = {
+        "publish_ts": datetime(2024, 3, 10, 18),
+        "report_end": date(2023, 12, 31),
+        "paid_in_capital": 100.0,  # bedelsiz öncesi sermaye
+        "equity_parent": 2000.0,
+        "net_income_parent_ann": 600.0,
+    }
+    v = analytics.valuation_history([report], series)[0]
+    # Piyasa değeri: 100 pay × 50 TL = 5.000 dönem sonunda; fiyat %20 arttı → 6.000
+    assert v["mcap"] == pytest.approx(6000.0)
+    assert v["pb"] == pytest.approx(3.0) and v["pe"] == pytest.approx(10.0)
+
+
+def test_strategy_page_start_year_and_cost_inputs(client, scratch_site, site):
+    # Veri 2026 ortasında bitiyor: 2026'dan başlamak 12 aydan az sonuç bırakır
+    rows = [
+        r
+        for r in pq.read_table(site / "bt_monthly.parquet").to_pylist()
+        if r["month"] <= date(2026, 6, 1)
+    ]
+    pq.write_table(pa.Table.from_pylist(rows), scratch_site / "bt_monthly.parquet")
+    for name in ("cpi", "usdtry"):
+        shutil.copy(site / f"{name}.parquet", scratch_site / f"{name}.parquet")
+    db.reload()
+    full = backtest.page()
+    assert full["ready"] and full["years"][-1] == 2025
+    # Seçilemeyen yıl istenirse en yakın geçerli yıla düşülür; sayfa çıkmaza girmez
+    late = backtest.page(start_year=2026)
+    assert late["ready"] and late["start_year"] == 2025
+    assert backtest.page(start_year=1900)["start_year"] == full["years"][0]
+    page = client.get("/strateji?yil=2026").text
+    assert '<option value="2025" selected>' in page and 'value="2026"' not in page
+    # Sınır dışı maliyet kırpılır ve seçili görünür
+    high = backtest.page(cost_pct=50)
+    assert high["cost"] == 5.0 and {"v": 5.0, "label": "%5,0"} in high["cost_options"]
+    assert backtest.page(cost_pct=0.35)["cost_options"][3] == {"v": 0.35, "label": "%0,35"}
+    for query in ("yil=²", "yil=abc", "yil=99999999999999999999", "maliyet=nan", "maliyet=inf"):
+        r = client.get(f"/strateji?{query}")
+        assert r.status_code == 200, query
+    assert 'value="3.0" selected' in client.get("/strateji?maliyet=3").text
+
+
+def test_strategy_page_reports_too_short_history(scratch_site, site):
+    rows = [
+        r
+        for r in pq.read_table(site / "bt_monthly.parquet").to_pylist()
+        if r["month"] >= date(2026, 6, 1)
+    ]
+    pq.write_table(pa.Table.from_pylist(rows), scratch_site / "bt_monthly.parquet")
+    db.reload()
+    ctx = backtest.page()
+    assert not ctx["ready"] and ctx["too_short"]
+
+
+def test_late_strategy_starts_at_market_level(site):
+    ctx = backtest.page()
+    paths = {p["key"]: p["v"] for p in ctx["chart"]["paths"]}
+    market, value = paths["piyasa"], paths["deger"]
+    first = next(i for i, v in enumerate(value) if v is not None)
+    assert first > 0, "değer sepeti bilanço geldikten sonra başlar"
+    assert value[first] == pytest.approx(market[first])
+    assert market[0] == 100.0
+
+
+def test_dollar_scenario_hides_beat_dollar_column(site):
+    res = scenario.page(
+        v="usd", h="", t="2019-01-02", bitis="", tutar="1000", mod="tek", endeksli=True
+    )
+    assert res["result"]["rolling"]
+    assert all(w["beat_usd"] is None for w in res["result"]["rolling"])
