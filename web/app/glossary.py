@@ -31,9 +31,11 @@ TERMS: dict[str, tuple[str, str, str]] = {
     "tufe": (
         "TÜFE (enflasyon)",
         "Tüketici fiyat endeksi: market, kira, ulaşım gibi bir sepetin fiyat değişimi.",
-        "TÜİK her ay yayımlar; bir ay gecikmeyle geldiği için son ayın reel getirisi bir ay "
-        "geriden hesaplanır. 2005 öncesi için OECD'nin aynı seriyi geriye uzattığı veriyi "
-        "kullanıyoruz.",
+        "TÜİK her ay yayımlar ve bir ay gecikmeyle gelir. Henüz açıklanmamış son ay için "
+        "enflasyon, bir önceki ayın artış hızı sürdürülerek tahmin edilir; aksi halde bugüne "
+        "kadarki her reel getiri bir ay eksik enflasyonla hesaplanır ve olduğundan yüksek "
+        "görünürdü. Resmî veri açıklanınca tahmin yerini ona bırakır. 2005 öncesi için OECD'nin "
+        "aynı seriyi geriye uzattığı veriyi kullanıyoruz.",
     ),
     "cagr": (
         "Yıllık bileşik getiri",
@@ -116,10 +118,23 @@ TERMS: dict[str, tuple[str, str, str]] = {
     "scores": (
         "Radar skorları",
         "Hissenin likit hisseler arasında 0 (en kötü) ile 1 (en iyi) arasındaki sırası.",
-        "Değer (ucuzluk), kalite (kârlılık, borç), büyüme (reel satış artışı), momentum ve "
+        "Değer (ucuzluk), kalite (kârlılık, borç), büyüme (BIST'te reel, ABD'de dolar bazında "
+        "son 12 ay satış artışı), momentum ve "
         "risk (düşük oynaklık) için ayrı ayrı hesaplanır; bileşik skor bunların ortalamasıdır. "
         "0,90, hissenin o ölçüde hisselerin %90'ından iyi olduğu anlamına gelir. Bu bir "
         "tarama sinyalidir, al-sat önerisi değildir.",
+    ),
+    "fscore": (
+        "Piotroski F-skoru",
+        "Bilançonun bir yıl öncesine göre güçlenip güçlenmediğini dokuz evet/hayır sorusuyla ölçer.",
+        "Her 'evet' bir puandır. Kârlılık (4): dönem kârı var mı, faaliyetten nakit geliyor mu, "
+        "varlık kârlılığı arttı mı, nakit akışı kârdan büyük mü? Bilanço (3): uzun vadeli borcun "
+        "varlıklara oranı artmadı mı, cari oran yükseldi mi, nakit karşılığı yeni pay "
+        "ihraç edilmedi mi (bedelsiz sayılmaz)? Verimlilik (2): brüt marj ve varlık devir hızı "
+        "arttı mı? Karşılaştırma raporun kendi önceki dönem sütunlarıyla yapılır; enflasyon "
+        "muhasebesinde iki sütun da aynı satın alma gücündedir. 8-9 güçlenen, 0-2 zayıflayan "
+        "bilançoya işaret eder. '7 / 9' yazıyorsa dokuz sorudan yedisi geçilmiştir; payda "
+        "dokuzdan küçükse bazı sorular veri eksikliğinden yanıtlanamamıştır.",
     ),
     "adjusted": (
         "Düzeltilmiş fiyat",
@@ -182,6 +197,59 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Döviz, altın ve kripto fiyatları anlık; ABD hisseleri 15 dakika gecikmelidir. Borsa "
         "İstanbul anlık ya da gecikmeli verisi ücretsiz yayın araçlarında bulunmadığından BIST "
         "fiyatları son işlem gününün kapanışıdır.",
+    ),
+    "whatif": (
+        "Ya alsaydım? hesabı",
+        "Geçmişteki bir günün fiyatından alıp bugüne kadar hiç satmadan tutmuş olsaydınız ne olurdu?",
+        "Seçilen gün piyasa kapalıysa izleyen ilk işlem gününün kapanış fiyatı kullanılır. Hisselerde "
+        "bedelli, bedelsiz ve temettüye göre düzeltilmiş fiyat alınır; yani temettüler yeniden "
+        "yatırılmış sayılır. Alım satım komisyonu ve vergi düşülmez. Reel sonuç için yatırılan her "
+        "tutar o günün TÜFE'siyle bugünün parasına çevrilir; dolar sonucu için o günün kuruyla "
+        "dolara çevrilir. Böylece 2015'te yatırılan 10.000 TL ile bugünkü 10.000 TL aynı sayılmaz.",
+    ),
+    "xirr": (
+        "Yıllık getiri (düzenli alımda)",
+        "Farklı tarihlerde yatırılan paraların hepsini aynı anda açıklayan yıllık bileşik getiri.",
+        "Her ay alım yapıldığında paranın bir kısmı 10 yıl, bir kısmı 1 ay çalışmış olur; toplam "
+        "getiriyi süreye bölmek yanıltır. Bu ölçü (para ağırlıklı getiri, XIRR), 'her taksit yılda "
+        "yüzde kaç kazansaydı bugünkü tutara ulaşırdım?' sorusunun cevabıdır. Tek seferlik alımda "
+        "yıllık bileşik getiriyle aynı sayıyı verir.",
+    ),
+    "rolling": (
+        "Kayan dönemler",
+        "Tek bir başlangıç tarihi yerine, mümkün olan bütün başlangıç aylarının sonucuna bakmak.",
+        "'5 yıl tutsaydım' sorusunun cevabı ne zaman başladığınıza çok bağlıdır. Bu yüzden her ay "
+        "sonunda başlayan bütün 5 yıllık dönemleri tek tek hesaplarız. 'Enflasyonu geçme oranı %70' "
+        "demek, bu dönemlerin yüzde 70'inde satın alma gücünün arttığı demektir. Ortanca, dönemlerin "
+        "yarısının üstünde yarısının altında kaldığı sonuçtur; 'en kötü' ise en talihsiz başlangıç "
+        "ayının sonucudur. Dönemler birbiriyle örtüştüğü için bunlar bağımsız gözlemler değildir.",
+    ),
+    "abnormal": (
+        "Piyasadan arındırılmış hareket",
+        "Hissenin günlük değişiminden, aynı gün piyasanın genelinin değişimini çıkarınca kalan kısım.",
+        "Borsa %5 düştüğü gün bir hissenin %6 düşmesi o hisseye özgü bir haber sayılmaz; herkes "
+        "düşmüştür. Ama borsa yatayken %9 düşmesi büyük olasılıkla şirkete özgü bir gelişmedir. 'En "
+        "sert günler' listesinde her hareketin altında piyasanın aynı günkü değişimi ve aradaki "
+        "'fark' bu yüzden ayrıca gösterilir; fark küçükse nedeni şirkette değil piyasanın genelinde "
+        "aramak gerekir. Bedelli, bedelsiz ve temettü günleri düzeltilmiş fiyat sayesinde sahte düşüş "
+        "olarak görünmez.",
+    ),
+    "backtest": (
+        "Geçmiş testi",
+        "Basit bir seçim kuralını geçmiş veriye uygulayıp ne sonuç vereceğine bakmak.",
+        "Her ay sonunda yalnızca o gün bilinen veriyle hisseler sıralanır, en üstteki 20 hisseye eşit "
+        "para konur ve bir ay tutulur; sonra işlem yinelenir. Bilanço verisi KAP'ta yayımlandığı günden "
+        "önce kullanılmaz, borsadan çıkmış hisseler evrende kalır. Yine de geçmişte işe yaramış bir "
+        "kural gelecekte çalışmayabilir: kurallar geçmişe bakılarak seçildiği için sonuçlar olduğundan "
+        "iyi görünür. Bu sayfa bir kuralın nasıl davrandığını anlamak içindir, alım satım önerisi değildir.",
+    ),
+    "turnover": (
+        "Devir hızı",
+        "Her ay sepetin ne kadarının değiştiği; işlem maliyetini belirler.",
+        "%30 devir, her ay sepetin yaklaşık üçte birinin satılıp yerine yenisinin alındığı demektir. "
+        "Her alım ve satım komisyon ile alış satış farkı kadar maliyet doğurur. Devri yüksek bir kural "
+        "kâğıt üzerinde iyi görünse de maliyet düşüldükten sonra geride kalabilir; tabloda maliyet "
+        "öncesi ve sonrası getiri bu yüzden ayrı gösterilir.",
     ),
 }
 

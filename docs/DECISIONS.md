@@ -95,3 +95,59 @@ Resmî BIST 100 endeks verisi lisanslı olduğundan site, senkron sonrası yerel
 Kontrolde 1998-2026 arasında binlerce hisse-günde bedelsiz ya da bölünme sonrası fiyatın %30'dan fazla düştüğü ama bültendeki 'önceki kapanış'ın düzeltilmediği görüldü (ör. 2024'te 116, 1999'da 133); bu günler gerçek kayıp gibi işleniyor, uzun dönem getirileri ve piyasa vekilini aşağı çekiyordu. Günlük fiyat limitleri içinde %25'ten büyük düşüş ya da %45'ten büyük yükseliş mümkün olmadığından, en fazla 10 günlük aradan sonra gelen böyle bir sıçrama kurumsal işlem sayılır ve oran açılışın önceki kapanışa oranıyla alınır (açılış teorik baz fiyata çok yakındır: %185 bedelsizde 47,90 TL'den 16,80 TL'ye). Uzun askı sonrası hareketler düzeltilmez. Ayrıca tarih sütunu boş gelen bültenlerde gün, dosya anahtarından alınır.
 
 Actions kilitliyken (faturalama) pipeline kodu workspace'e tarayıcıdan, GitHub'daki ilgili commit'in dosyalarıyla birebir aktarıldı; kilit kalkınca bundle deploy aynı içeriği yazar.
+
+## ADR-021: "Ya alsaydım?" senaryoları (2026-12-19)
+
+Soru: geçmişte bir tarihte yatırılan (ya da her ay düzenli yatırılan) para bugün ne olurdu, aynı para başka yerde dursa ne olurdu? Hesap `web/app/whatif.py` içindedir ve veritabanına dokunmaz; yalnızca fiyat eğrileri üzerinde çalışır.
+
+- **Tek nakit akışı, bütün alternatiflere:** senaryo bir nakit akışı listesidir (tek seferlik ya da aylık). Aynı liste hisseye, dolara, altına, TL faizine, piyasa vekiline, konuta ve otomobile uygulanır; karşılaştırma böylece adildir. Karşılaştırma tabanları "nakitte beklese" ve "enflasyon kadar artsa" satırlarıdır, sıralamaya rakip olarak girmez.
+- **İşlem günü:** alım, istenen tarihte işlem yoksa sonraki ilk işlem gününün kapanışından yapılır (geçmiş günün fiyatıyla alınmaz). Hisse bir tarihte yoksa o alternatif karşılaştırılmaz; işlem görmeyi bırakan hissede değer son işlem gününde donar.
+- **Üç baz (kural 8):** nominal TL, TÜFE ile reel TL ve dolar. TÜFE ayın açıklanan değeri o ay boyunca geçerli sayılır (basamak); reel tutarlar verinin son gününün parasına çevrilir.
+- **Son ayın enflasyonu tahmindir:** TÜFE bir ay gecikmeyle açıklanır. Tahmin yapılmazsa bugüne kadarki her reel getiri bir ay eksik enflasyonla hesaplanır (başlangıç günü kendi ayının, bitiş günü bir önceki ayın endeksini kullanır) ve bir yıllık reel getiri yaklaşık bir aylık enflasyon kadar yüksek çıkar. Bu yüzden henüz açıklanmamış aylar (en çok üç) son aylık artış hızı sürdürülerek doldurulur; resmî veri gelince tahmin yerini ona bırakır. Hangi ayın resmî olduğu sayfada yazar. Hisse sayfasındaki reel mercek ve strateji testi aynı eğriyi kullanır. Ana sayfadaki yıllık enflasyon ve varlık tabloları yalnızca resmî veriyle hesaplanır.
+- **Yıllık getiri para ağırlıklıdır (XIRR, ikiye bölme):** düzenli alımda her taksit farklı süre yatırımda kaldığından basit ortalama yanıltır. Bir takvim yılından kısa dönem yıllıklandırılmaz.
+- **Seansı bekleyen taksit nakittir:** hafta sonu yatırılan taksit ilk seansta alınır; o güne kadar tutarıyla (nakit olarak) değere dahildir. Aksi halde "yatırılan" tutara girip değere girmez ve getiriyi düşük gösterirdi.
+- **Düzenli alım:** varsayılan olarak taksit enflasyona endekslidir (her ay aynı satın alma gücü); istenirse TL olarak sabit tutulur.
+- **TL faizi:** 2019'dan itibaren TLREF endeksi. Öncesi için TCMB faizlerinden bileşik bir vekil kurulur (2010-05-20'ye kadar gecelik borçlanma, sonrasında bir hafta vadeli repo/politika faizi) ve TLREF'in ilk değerine zincirlenir. Stopaj ve mevduat faizi farkı yoktur; sayfada belirtilir.
+- **Aylık seriler** (konut endeksi, kasko endeksi) ay sonuna oturtulur ve ay içinde geometrik aradeğerlenir.
+- **Şans payı:** aynı varlıkta her ay başlayan 1, 3, 5, 10 yıllık pencerelerin reel getiri dağılımı (en kötü, alt %10, ortanca, üst %10, en iyi; enflasyonu ve doları yenenlerin oranı) gösterilir; tek bir başlangıç tarihinin sonucu genellenmesin diye.
+- Hisse fiyatı bedelsiz ve bölünmeye göre düzeltilmiştir; BIST'te bültenin düzeltilmiş kapanışı kullanılır, ABD'de temettü dahil değildir (ADR-012).
+
+## ADR-022: Sert hareketler ve haberleri (2026-12-19)
+
+- **Sıralama ham getiriyle:** hisse sayfasındaki "en sert günler" yatırımcının yaşadığı getiriye göre sıralanır; yanında piyasa vekilinin (ADR-019) aynı günkü hareketi ve fark verilir. Piyasaya göre farkla sıralamak büyük hisselerde anlamsız küçük günleri öne çıkarıyordu.
+- **Seriler tek kayıt:** aynı yönde art arda günler (her biri en az %5; tavan/taban serileri) tek olayda toplanır ve bileşik getiriyle gösterilir. İki olay arasında en az 5 işlem günü bırakılır. 10 günden uzun işlem arası (askı) sonrası hareket listeye alınmaz ve seriyi böler: askının iki yanındaki günler art arda sayılmaz.
+- **Dönemler:** en büyük yükseliş ve düşüş dönemleri %30 eşikli zikzak ile bulunur.
+- **Haber penceresi:** olayın ilk gününden önceki işlem gününden son gününe kadar yayımlanan KAP bildirimleri (ABD: SEC bildirimleri) o günün altında listelenir. Bu bir zaman eşleşmesidir, neden-sonuç iddiası değildir; sayfada böyle yazar.
+- **Seçilmiş olaylar:** piyasa genelindeki tarihsel günler için `web/app/events.py` içinde elle seçilmiş, her biri kaynak bağlantılı 111 olay vardır (Türkiye 52, ABD 59). Metinler kendi cümlelerimizle yazılmış kısa özetlerdir; haber metni kopyalanmaz. Bağlantılar 2026-12-19'da tek tek açılarak denendi: 111 adresin 107'si açıldı, başka sayfaya yönlenen yok; 4'ü (CNBC iki adres, UPI arşivi, Gazete Oksijen) otomatik istemciyi 403 ile reddettiği için denetlenemedi. Kırık bağlantı görülürse kaynak değiştirilir.
+- **Haber araması:** her olayın yanında, o tarih aralığına ayarlı bir Google Haberler arama bağlantısı durur. Site arama sonuçlarını çekmez, kazımaz, saklamaz; bağlantı kullanıcının tarayıcısında açılır. GDELT gibi toplu haber API'leri kullanılmadı (bu ortamdan erişilemedi; Türkçe kapsamı da sınırlı).
+
+## ADR-023: Strateji testi (2026-12-19)
+
+Basit, kural tabanlı sepetler geçmişte ne yapardı? Amaç bir al-sat sistemi önermek değil, bilinen etkilerin (momentum, düşük oynaklık, değer) bu veride görülüp görülmediğini maliyet ve enflasyon sonrası dürüstçe göstermektir.
+
+- **Evren:** her ay sonunda, o ayın en yüksek işlem hacimli 100 BIST hissesi (sonradan delist olanlar dahil; hayatta kalma yanlılığı yok). Sinyal aynı ay sonunda, o güne kadar bilinen veriyle hesaplanır; sepet izleyen ay tutulur.
+- **Sepetler:** 20 hisse, eşit ağırlık, aylık yenileme. Piyasa (evrenin tamamı), momentum (12-1), düşük oynaklık (6 ay), değer (PD/DD en düşük), dip avcılığı (son 12 ayda en çok düşenler).
+- **Geleceği görmeme:** bilanço yalnızca KAP yayın gününden sonraki ay sonlarında kullanılır (kesin eşitsizlik) ve 460 günden eskiyse kullanılmaz. Testlerde fiyat serisi bir tarihte kesildiğinde daha önceki ayların sonuçlarının değişmediği doğrulanır.
+- **PD/DD'de sermaye ile fiyat aynı güne aittir:** piyasa değeri dönem sonunda kurulur (bilançodaki ödenmiş sermaye × o günün düzeltilmemiş kapanışı) ve düzeltilmiş fiyat oranıyla ay sonuna taşınır. Yayın gününün ham fiyatı kullanılsaydı, dönem sonu ile yayın arasındaki bedelsiz artırım hisseyi olduğundan ucuz gösterir ve değer sepetine haksız yere sokardı. Aynı düzeltme hisse sayfasındaki değerleme geçmişine de uygulanır.
+- **Askıdaki hisse alınamaz, satılamaz:** ay sonunda 7 gündür işlem görmeyen hisse o ay evrene girmez. Sepetteyken askıya alınan hisse son fiyatıyla değerlenir; işlem yeniden başladığı ayda aradaki fark (çoğu kez sert düşüş) o ayın sonucuna ek satır olarak yazılır. Böylece askıdan dönen hissenin zararı kaybolmaz ve daha önceki ayların sonuçları sonradan değişmez. Bir daha hiç işlem görmeyen hisse son fiyatında kalır (sayfada sınır olarak yazar).
+- **Maliyet:** tek yönlü oran (varsayılan %0,2: komisyon, BSMV, alış-satış farkı) sepete giren ve çıkan paya uygulanır: ilk ay tek yön, sonraki aylarda 2 × oran × devir. Piyasa sepeti kıyas ölçütü olarak maliyetsizdir.
+- **Sunum:** piyasa çizgisi 100'den başlar; verisi geç başlayan strateji o gün piyasanın bulunduğu düzeyden başlar (fark yalnızca ortak dönemi göstersin). Başlangıç yılı olarak yalnızca geriye en az 12 ay bırakan yıllar seçilebilir. Nominal, reel ve dolar bazında birikimli değer; yıllık getiri, oynaklık, en büyük düşüş, kazandıran ayların oranı; yıl yıl tablo (kısmi yıllar işaretli, enflasyon aynı aylar için).
+- **Sınırlar (sayfada yazar):** kapanış fiyatından işlem varsayımı, tavan/taban günlerinde alım-satım yapılamayabileceği, likidite etkisi, vergi ve temettü stopajı yok; geçmiş performans geleceği göstermez. Çıktı tarama sinyalidir.
+- Aylık getiriler ve sepet içerikleri senkron sonrası bir kez DuckDB ile hesaplanıp `bt_monthly` / `bt_holdings` olarak yazılır; sayfa yalnızca bu küçük tabloları okur.
+
+## ADR-024: Sitede türetilmiş tablolar, bellek ve yeniden deneme (2026-12-19)
+
+- Vekil endeksler ve strateji testi tabloları senkronun sonunda kurulur; yeni sürüm ilk açıldığında fiyat verisi var ama türetilmiş tablo yoksa bir kez daha kurulur (bir sonraki senkron beklenmez).
+- DuckDB bellek sınırı `DUCKDB_MEMORY` ile verilir (varsayılan 640 MB; konteyner 1 GB), taşan işlemler `/data/.duckdb_tmp` altına yazılır.
+- Hatalı tablolar 15 dakikada bir yeniden denenir, ama art arda en çok 4 kez; hata kalıcıysa olağan aralığa dönülür. Aksi halde kalıcı bir hata SQL ambarını gün boyu uyanık tutup Free Edition günlük kotasını tüketir (kural 2).
+- Pipeline'ın yeni sürümüyle gelen sütunlar (F-skoru, ABD satış büyümesi) veride varsa gösterilir; site ve pipeline ayrı ayrı yayına alınabilir.
+
+## ADR-025: ABD büyüme skoru ve Piotroski F-skoru (2026-12-19)
+
+- **ABD büyüme:** `us_fundamentals` son 12 ay (TTM) satışını bir yıl önceki TTM ile karşılaştırır. Bir yıl önceki TTM aynı yolla kurulur: önceki mali yıl + önceki yılın aynı ara dönemi − iki yıl önceki aynı ara dönem. İki yıl önceki ara dönem bulunamazsa son mali yılın bir öncekine oranı kullanılır. Tutarlar nominal USD'dir. `us_screen` büyüme skoru artık bu oranın yüzdelik sırasıdır (önceden herkes için nötr 0,4 idi); oran hesaplanamayan şirket 0,4 almaya devam eder (ADR-010).
+- **F-skoru (BIST):** `kap_fundamentals` her rapor için dokuz ölçütü hesaplar. Kârlılık: dönem kârı > 0, işletme nakit akışı > 0, varlık kârlılığı arttı, nakit akışı > kâr. Bilanço: uzun vadeli borç / varlık artmadı, cari oran yükseldi, nakit karşılığı pay ihraç edilmedi. Verimlilik: brüt marj ve varlık devir hızı arttı.
+  - Karşılaştırma tabanı raporun kendi önceki dönem sütunlarıdır (akışta geçen yılın aynı dönemi, bilançoda geçen yıl sonu). TMS 29'da iki sütun da aynı satın alma gücünde olduğundan ayrıca enflasyon düzeltmesi gerekmez; ayrı raporları birleştirmek gerekmediği için geleceği görme riski de yoktur (skor raporun yayın tarihiyle birlikte saklanır).
+  - Seyrelme ölçütü ödenmiş sermaye artışına değil nakit akış tablosundaki "Pay ve Diğer Özkaynağa Dayalı Araçların İhracından Kaynaklanan Nakit Girişleri" satırına bakar: Türkiye'de yaygın olan bedelsiz artırım nakit getirmez ve seyrelme sayılmaz.
+  - Hiç uzun vadeli borcu olmayan şirket kaldıraç ölçütünü geçer (özgün tanımdaki "azaldı" yerine "artmadı").
+  - Girdisi eksik ölçüt boş kalır: `f_score` geçilen, `f_score_n` değerlendirilebilen ölçüt sayısıdır ("7 / 9").
+  - Skor bileşik tarama skoruna katılmaz (ADR-010 ağırlıkları değişmedi); ayrı sütun olarak ve "öne çıkanlar / dikkat" notlarında (8-9 yüksek, 0-2 zayıf) görünür. Bankalar farklı tablo düzeni kullandığı için kapsam dışıdır.

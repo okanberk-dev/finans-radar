@@ -20,6 +20,12 @@ connector dosyalarının başında da yazılıdır.
 | `tuik` | `dataflows`, `housing` | TÜİK Veri Portalı SDMX REST (nsiws.tuik.gov.tr) | `TUIK_API_KEY` (Veri Portalı'nda SMS doğrulamasıyla, ücretsiz) | Akışlar kimlikle seçilir: konut satışları (il/ilçe, ilk el/ikinci el, ipotekli), yabancılara satış (il/ilçe), inşaat maliyet ve üretim endeksi, ilçe nüfusu, motorlu taşıt kayıtları (marka, model yılı, il). Servis `format` parametresine rağmen SDMX-ML Generic Data (XML) döndürebiliyor; ikisi de ayrıştırılır. robots.txt tüm botlara izin veriyor. |
 | `wikipedia` (ek) | `de_universe`, `dax_annual` | en.wikipedia.org DAX, MDAX, SDAX sayfaları | Yok | Almanya için yalnızca üye listeleri ve 1950'den DAX yıllık kapanışları (CC BY-SA). TecDAX sayfasında tablo yok. |
 
+## Haberler ve olay açıklamaları (site)
+
+- **Şirket haberleri:** yalnızca KAP bildirimleri (`kap.disclosures`) ve SEC bildirimleri (`sec.filings`); sert fiyat hareketlerinin altında, yayın zamanına göre listelenir.
+- **Seçilmiş piyasa olayları:** `web/app/events.py` içinde elle derlenmiş, her biri kaynak bağlantılı kısa özetler (Türkiye ve ABD). Metinler kendi cümlelerimizdir; haber sitelerinden metin kopyalanmaz, sayfalar otomatik taranmaz.
+- **Haber araması:** olayların yanındaki "haberlerde ara" bağlantısı, tarih aralığı verilmiş bir Google Haberler aramasını kullanıcının tarayıcısında açar. Site arama sonuçlarını çekmez ve saklamaz (ADR-022).
+
 ## Kullanılmayan kaynaklar
 
 - **Almanya günlük fiyatları:** Deutsche Börse açık veri seti (AWS, `deutsche-boerse-xetra-pds`) artık güncellenmiyor; Börse Frankfurt sitesinin API'si bot korumalı başlıklar istiyor. Ücretsiz ve kurallara uygun toplu Xetra fiyatı yok. Seçenekler ücretli: EODHD All World (19,99 $/ay, bağlayıcısı hazır), Twelve Data Grow (29 $/ay). Repo sahibi şimdilik ücretsiz kısmı seçti.
@@ -35,6 +41,8 @@ connector dosyalarının başında da yazılıdır.
 | arabam.com | Arama sayfaları robots.txt ile kapalı; üyelik sözleşmesi veritabanının FSEK kapsamında korunduğunu belirtiyor. |
 | TradingView, Yahoo Finance, İş Yatırım (`/_layouts/`), doviz.com API, Stooq | robots.txt ya da koşullar otomatik erişimi kapatıyor veya bot doğrulaması var. Bu yüzden borsapy ve yfinance da kullanılmıyor. |
 | TÜİK veri portalı | Bu ortamdan erişilemedi; konut satışları EVDS üzerinden alınacak. |
+| GDELT haber API'si | Bu ortamdan erişilemedi; Türkçe kapsamı sınırlı. Haberler için KAP/SEC bildirimleri ve arama bağlantıları kullanılır (ADR-022). |
+| Haber siteleri (otomatik tarama) | Telifli içerik; kullanım koşulları otomatik kopyalamaya izin vermiyor. Yalnızca bağlantı verilir. |
 | Databricks'ten doğrudan çekme | Free Edition serverless'ta yalnızca PyPI, GitHub ve FRED'e erişim var (18.12.2026 testi). |
 
 ## Genel kurallar

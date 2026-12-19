@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from . import analytics, config, db
+from . import analytics, backtest, config, db
 from .databricks import NeedsSplit, is_missing_table, query_arrow
 
 log = logging.getLogger(__name__)
@@ -66,6 +66,8 @@ TABLES: dict[str, str] = {
     ),
     "cpi": f"SELECT date, index_level FROM {C}.silver.cpi_monthly WHERE index_type = 'tufe'",
     "usdtry": f"SELECT date, mid FROM {C}.silver.fx_daily WHERE currency = 'USD'",
+    # TL faizi vekili için (TLREF öncesi dönem): TCMB gecelik ve politika faizi
+    "policy_rates": f"SELECT date, rate_type, borrowing, lending FROM {C}.silver.policy_rates",
     "evds_latest": f"SELECT * FROM {C}.gold.evds_latest",
     "us_exchange": f"SELECT symbol, exchange FROM {C}.silver.us_listings",
     "de_universe": f"SELECT * FROM {C}.silver.de_universe",
@@ -151,6 +153,16 @@ def _download_parts(sql: str, key: str, parts: int, tmp) -> int:  # type: ignore
     return rows
 
 
+def build_local() -> None:
+    """Yerel kopyadan türetilen tablolar: piyasa sepetleri ve strateji testi (Databricks'e gitmez)."""
+    for step in (analytics.build_derived, backtest.build):
+        try:
+            step()
+            db.reload()
+        except Exception:
+            log.exception("türetilmiş tablolar: %s", step.__module__)
+
+
 def sync_all() -> dict:
     """Tüm tabloları indirir; hata veren tablo eski kopyasıyla kalır."""
     if not config.databricks_configured():
@@ -183,11 +195,10 @@ def sync_all() -> dict:
                 prev = tables.get(name, {})
                 tables[name] = {**prev, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
         db.reload()
-        try:
-            analytics.build_derived()
-            db.reload()
-        except Exception:
-            log.exception("türetilmiş tablolar")
+        build_local()
+        failed = sorted(n for n, t in tables.items() if t.get("error"))
+        # Aynı tablolar üst üste hata veriyorsa kısa aralıklı denemeyi bırak (Free Edition kotası)
+        meta["error_streak"] = meta.get("error_streak", 0) + 1 if failed else 0
         meta["finished_at"] = datetime.now(UTC).isoformat()
         _write_meta(meta)
         return meta
@@ -196,6 +207,20 @@ def sync_all() -> dict:
 
 
 RETRY_MINUTES = 15
+MAX_QUICK_RETRIES = 4
+
+
+def retry_hours(meta: dict) -> float:
+    """Bir sonraki senkrona kadar beklenecek süre (saat).
+
+    Hatalı tablo varsa (ör. kimlik bilgisi yeni eklendi) kısa aralıkla yeniden denenir; ama
+    hata kalıcıysa her 15 dakikada ambarı uyandırmak günlük kotayı tüketir. Bu yüzden art arda
+    en çok ``MAX_QUICK_RETRIES`` kısa deneme yapılır, sonra olağan aralığa dönülür.
+    """
+    had_errors = any(t.get("error") for t in meta.get("tables", {}).values())
+    if had_errors and meta.get("error_streak", 0) <= MAX_QUICK_RETRIES:
+        return RETRY_MINUTES / 60
+    return float(config.SYNC_INTERVAL_HOURS)
 
 
 def _due() -> bool:
@@ -204,9 +229,7 @@ def _due() -> bool:
     if not finished:
         return True
     age_h = (datetime.now(UTC) - datetime.fromisoformat(finished)).total_seconds() / 3600
-    had_errors = any(t.get("error") for t in meta.get("tables", {}).values())
-    # Hatalı tablo varsa (ör. kimlik bilgisi yeni eklendi) kısa aralıkla yeniden dene
-    return age_h >= (RETRY_MINUTES / 60 if had_errors else config.SYNC_INTERVAL_HOURS)
+    return age_h >= retry_hours(meta)
 
 
 def start_background() -> None:
@@ -214,6 +237,9 @@ def start_background() -> None:
         first = True
         while True:
             try:
+                # Yeni sürüm yeni bir türetilmiş tablo getirdiyse bir sonraki senkronu beklemeden kur
+                if first and db.has("bist_prices") and not db.has("bt_monthly"):
+                    build_local()
                 meta = read_meta()
                 failed = any(t.get("error") for t in meta.get("tables", {}).values())
                 # Açılışta önceki senkron hatalıysa (ör. ortam değişkeni düzeltildi) hemen dene

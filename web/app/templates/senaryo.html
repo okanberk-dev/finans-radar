@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% from "_macros.html" import heat, t, explain %}
+{% block title %}Ya alsaydım?{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Ya alsaydım?</h1>
+    <p class="lede">Geçmişte bir tarihte yatırım yapmış olsaydınız bugün elinizde ne olurdu? Sonucu üç gözle gösterir: TL olarak, enflasyondan arındırılmış olarak ve dolar olarak. Aynı para dolarda, altında, faizde ya da borsanın genelinde olsaydı ne olacağını da yan yana koyar.</p>
+  </div>
+</section>
+
+<section>
+  <form class="what-form panel" method="get" action="/senaryo">
+    <label>Varlık
+      <select name="v" onchange="this.form.h.value=''">
+        {% if form.h %}<option value="" selected>Hisse: {{ form.h }}</option>{% endif %}
+        {% for a in classes %}<option value="{{ a.key }}" {{ 'selected' if form.v == a.key and not form.h }}>{{ a.label }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>ya da hisse sembolü
+      <input name="h" value="{{ form.h }}" placeholder="THYAO, AAPL" autocomplete="off" autocapitalize="characters" maxlength="12">
+    </label>
+    <label>Başlangıç tarihi
+      <input type="date" name="t" value="{{ result.start.isoformat() if result else form.t }}"{% if result %} min="{{ result.first.isoformat() }}" max="{{ result.end.isoformat() }}"{% endif %}>
+    </label>
+    <fieldset>
+      <legend>Alım biçimi</legend>
+      <label class="radio"><input type="radio" name="mod" value="tek" {{ 'checked' if mod == 'tek' }}> Tek seferde</label>
+      <label class="radio"><input type="radio" name="mod" value="aylik" {{ 'checked' if mod == 'aylik' }}> Her ay düzenli</label>
+    </fieldset>
+    <label>{{ 'Aylık tutar (TL)' if mod == 'aylik' else 'Tutar (TL)' }}
+      <input name="tutar" inputmode="decimal" value="{{ (result.amount|num(0)) if result else form.tutar }}" placeholder="10.000">
+    </label>
+    <button class="primary" type="submit">Hesapla</button>
+    <label class="check"><input type="checkbox" name="sabit" value="1" {{ 'checked' if not endeksli }}> <span>Düzenli alımda tutar TL olarak sabit kalsın <span class="muted">(işaretli değilse her taksit bugünün parasına göre ayarlanır)</span></span></label>
+  </form>
+  {% if quick %}
+  <p class="quick">Hızlı seçim:
+    {% for label, d in quick %}<a class="chip{{ ' on' if result and result.start == d }}" href="/senaryo?{{ qs }}&t={{ d.isoformat() }}">{{ label }}</a>{% endfor %}
+  </p>
+  {% endif %}
+  {% if error %}<p class="empty warn">{{ error }}</p>{% endif %}
+</section>
+
+{% if result %}
+{% set r = result %}{% set m = r.main %}
+<section>
+  <p class="headline">
+    {% if mod == 'tek' %}
+      <b>{{ r.start|tarih }}</b> günü {{ asset.phrase }} yatırılan <b>{{ r.amount|num(0) }} TL</b>,
+      {{ r.end|tarih }} itibarıyla <b class="{{ m.nominal|sign }}">{{ m.final|num(0) }} TL</b>.
+    {% else %}
+      <b>{{ r.start|tarih }}</b> gününden beri her ay {{ asset.phrase }} yatırılan toplam <b>{{ m.invested|num(0) }} TL</b>
+      ({{ r.n_flows }} taksit), {{ r.end|tarih }} itibarıyla <b class="{{ m.nominal|sign }}">{{ m.final|num(0) }} TL</b>.
+    {% endif %}
+  </p>
+  <p class="verdict {{ 'warn' if m.real is not none and m.real < 0 }}">
+    {% if m.real is none %}
+    {% elif m.real >= 0 %}Satın alma gücü arttı: bugünün parasıyla yatırılan her 100 TL, {{ (100 * (1 + m.real))|num(0) }} TL oldu.
+    {% elif m.nominal is not none and m.nominal > 0 %}TL olarak kazanç var ama enflasyonun gerisinde kaldı: bugünün parasıyla yatırılan her 100 TL, {{ (100 * (1 + m.real))|num(0) }} TL'ye indi.
+    {% else %}Hem TL olarak hem satın alma gücü olarak kayıp: bugünün parasıyla yatırılan her 100 TL, {{ (100 * (1 + m.real))|num(0) }} TL'ye indi.
+    {% endif %}
+    Karşılaştırılan {{ r.options }} seçenek arasında <b>{{ r.option_rank }}.</b> sırada{% if r.beaten %}; daha fazla kazandıranlar:
+    {% for b in r.beaten[:4] %}{{ b.label }}{{ ', ' if not loop.last }}{% endfor %}{{ ' ve diğerleri' if r.beaten|length > 4 else '' }}{% endif %}.
+  </p>
+  {% if r.clamped %}<p class="small muted">Veri {{ r.first|tarih }} günü başladığı için hesap o günden yapıldı.</p>{% endif %}
+  {% if mod == 'aylik' and endeksli and r.n_flows > 1 %}<p class="small muted">Taksitler bugünün {{ r.amount|num(0) }} TL'sine denk gelecek biçimde ayarlandı: ilk taksit {{ r.first_flow|num(0) }} TL, son taksit {{ r.last_flow|num(0) }} TL.</p>{% endif %}
+
+  <div class="lens-cards">
+    <div data-c="nom">
+      <div class="lens-name">Nominal TL</div>
+      <b class="big {{ m.nominal|sign }}">{{ m.nominal|pct(0 if m.nominal and m.nominal|abs >= 1 else 1) }}</b>
+      <p>{{ m.invested|num(0) }} TL → {{ m.final|num(0) }} TL</p>
+      <p class="muted">{% if m.nominal_ann is not none %}Yıllık {{ m.nominal_ann|pct }}{% else %}Bir yıldan kısa dönem{% endif %}</p>
+    </div>
+    <div data-c="real">
+      <div class="lens-name">Reel TL <span class="muted">(bugünün parasıyla)</span></div>
+      <b class="big {{ m.real|sign }}">{{ m.real|pct(0 if m.real and m.real|abs >= 1 else 1) }}</b>
+      <p>{{ m.invested_real|num(0) }} TL → {{ m.final|num(0) }} TL</p>
+      <p class="muted">{% if m.real_ann is not none %}Enflasyonun {{ 'üzerinde' if m.real_ann >= 0 else 'altında' }} yıllık {{ m.real_ann|abs|pct }}{% else %}Bir yıldan kısa dönem{% endif %}</p>
+    </div>
+    <div data-c="usd">
+      <div class="lens-name">Dolar</div>
+      <b class="big {{ m.usd|sign }}">{{ m.usd|pct(0 if m.usd and m.usd|abs >= 1 else 1) }}</b>
+      <p>{% if m.invested_usd %}${{ m.invested_usd|num(0) }} → ${{ m.final_usd|num(0) }}{% else %}Kur verisi yok{% endif %}</p>
+      <p class="muted">{% if m.usd_ann is not none %}Dolar bazında yıllık {{ m.usd_ann|pct }}{% else %}&nbsp;{% endif %}</p>
+    </div>
+  </div>
+  {{ explain(['nominal', 'reel', 'usd', 'xirr'], 'Bu üç sonuç neden farklı?') }}
+</section>
+
+<section>
+  <div class="sec-head"><div><h2>Paranın yolculuğu</h2>
+    <p>Kalın çizgi seçtiğiniz yatırımın değeridir; ince çizgiler aynı paranın başka yerlerdeki değeri. Kesikli çizgi o güne kadar yatırılan tutardır: çizgi bunun altındaysa o gün zarardasınız demektir. Çizgileri açıp kapatmak için adlarına tıklayın.</p></div></div>
+  <div class="controls" id="sc-controls">
+    <div class="seg" role="group" aria-label="Mercek">
+      <button type="button" data-lens="n" data-c="nom" class="on">Nominal TL</button>
+      <button type="button" data-lens="r" data-c="real">Reel TL</button>
+      <button type="button" data-lens="u" data-c="usd">Dolar</button>
+    </div>
+    <div class="toggles"><button type="button" class="toggle" data-log>Log ölçek</button></div>
+  </div>
+  <div class="chart" id="sc" style="height:500px" role="img" aria-label="Senaryo grafiği"></div>
+  <script>window.addEventListener('load', () => FR.scenario('sc', {{ r.chart|tojs }}));</script>
+</section>
+
+<section>
+  <div class="sec-head"><div><h2>Aynı para başka yerde olsaydı</h2>
+    <p>Aynı tarihlerde aynı tutarlar bu seçeneklere yatırılsaydı {{ r.end|tarih }} günü kaç TL ederdi? “Enflasyon kadar artsaydı” satırı başa baş noktasıdır: bunun altındaki her seçenek satın alma gücü kaybettirmiştir.</p></div></div>
+  <div class="panel flush table-wrap">
+    <table class="data rank">
+      <thead><tr><th>#</th><th class="l">Seçenek</th><th>Bugünkü değer</th><th class="l bar-col"></th><th>Nominal TL</th><th>Reel TL</th><th>Dolar</th><th>{{ t('xirr', 'Yıllık reel') }}</th></tr></thead>
+      <tbody>
+      {% set top = r.rows[0].final %}
+      {% for x in r.rows %}
+        <tr class="{{ 'me' if x.main }} {{ 'base' if x.base }}">
+          <td>{{ x.rank }}</td>
+          <td class="l">{% if x.main %}<b>{{ x.label }}</b>{% else %}{{ x.label }}{% endif %}{% if x.note %} <abbr class="t info" title="{{ x.note }}">i</abbr>{% endif %}</td>
+          <td><b>{{ x.final|num(0) }} TL</b></td>
+          <td class="l bar-col"><i class="valbar" style="--w:{{ '%.4f'|format(x.final / top if top else 0) }}"></i></td>
+          {{ heat(x.nominal, 3.0, 0) }}{{ heat(x.real, 1.0, 0) }}{{ heat(x.usd, 1.0, 0) }}
+          <td class="{{ x.real_ann|sign }}">{{ x.real_ann|pct }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if r.skipped %}<p class="small muted" style="margin-top:8px">Başlangıç tarihinde verisi olmadığı için karşılaştırılamayanlar: {% for s in r.skipped %}{{ s.label }} ({{ s.first.strftime('%m.%Y') }}'den beri){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+  {{ explain(['whatif', 'reel', 'xirr'], 'Bu karşılaştırma nasıl yapılıyor, neyi içermiyor?') }}
+</section>
+
+{% if r.trip %}
+{% set j = r.trip %}
+<section>
+  <div class="sec-head"><div><h2>Yolda neler yaşanırdı?</h2>
+    <p>Sonuca bakmak kolaydır; asıl zor olan yoldur. Aşağıdaki oranlar, o gün satılsaydı elde edilecek paranın o güne kadar yatırılanla (ikisi de bugünün parasıyla) karşılaştırmasıdır.</p></div></div>
+  <div class="figures">
+    <div><span>En kötü an</span><b class="{{ j.worst_real|sign }}">{{ j.worst_real|pct }}</b><small class="muted">{{ j.worst_date|tarih }}</small></div>
+    <div><span>En iyi an</span><b class="{{ j.best_real|sign }}">{{ j.best_real|pct(0 if j.best_real|abs >= 1 else 1) }}</b><small class="muted">{{ j.best_date|tarih }}</small></div>
+    <div><span>Zararda geçen süre</span><b>{{ j.underwater_share|pct(0) }}</b><small class="muted">dönemin bu kadarında reel zararda</small></div>
+    <div><span>En uzun zarar dönemi</span><b>{% if j.underwater_days %}{{ (j.underwater_days / 30.44)|round|int }} ay{% else %}yok{% endif %}</b>{% if j.underwater_from %}<small class="muted">{{ j.underwater_from.strftime('%m.%Y') }} – {{ j.underwater_to.strftime('%m.%Y') }}</small>{% endif %}</div>
+    <div><span>Bugün</span><b class="{{ 'neg' if j.underwater_now else 'pos' }}">{{ 'reel zararda' if j.underwater_now else 'reel kârda' }}</b></div>
+  </div>
+</section>
+{% endif %}
+
+{% if r.rolling %}
+<section>
+  <div class="sec-head"><div><h2>Zamanlama ne kadar önemliydi?</h2>
+    <p>Tek bir başlangıç tarihi şans eseri iyi ya da kötü olabilir. Bu tablo {{ asset.label }} için geçmişteki <em>her ayın başında</em> alım yapıp belirtilen süre boyunca tutan herkesin sonucunu özetler. Getiriler enflasyondan arındırılmış ve yıllıktır.</p></div></div>
+  <div class="panel flush table-wrap">
+    <table class="data">
+      <thead><tr><th class="l">Elde tutma süresi</th><th>Denenen başlangıç</th><th>Enflasyonu yenen</th><th>Doları yenen</th><th>Ortanca (yıllık reel)</th><th>Kötü senaryo <small>(en kötü %10)</small></th><th>En kötü başlangıç</th><th>En iyi başlangıç</th></tr></thead>
+      <tbody>
+      {% for w in r.rolling %}
+        <tr>
+          <td class="l"><b>{{ w.years }} yıl</b></td>
+          <td>{{ w.n }}</td>
+          <td><b>{{ w.beat_inflation|pct(0) }}</b></td>
+          <td>{{ w.beat_usd|pct(0) }}</td>
+          {{ heat(w.median, 0.3) }}
+          {{ heat(w.p10, 0.3) }}
+          <td class="{{ w.worst|sign }}">{{ w.worst|pct }} <small class="muted">{{ w.worst_start.strftime('%m.%Y') }}</small></td>
+          <td class="{{ w.best|sign }}">{{ w.best|pct }} <small class="muted">{{ w.best_start.strftime('%m.%Y') }}</small></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="controls" id="roll-controls" style="margin-top:18px">
+    <div class="seg" role="group" aria-label="Elde tutma süresi">
+      {% set hs = r.rolling|map(attribute='years')|list %}{% set dh = 5 if 5 in hs else hs[-1] %}
+      {% for w in r.rolling %}<button type="button" data-h="{{ w.years }}" class="{{ 'on' if w.years == dh }}">{{ w.years }} yıl tutan</button>{% endfor %}
+    </div>
+  </div>
+  <div class="chart" id="roll" style="height:300px" role="img" aria-label="Başlangıç tarihine göre yıllık reel getiri"></div>
+  <script>window.addEventListener('load', () => FR.rolling('roll', {{ r.rolling|map(attribute='series')|list|tojs }}, {{ r.rolling|map(attribute='years')|list|tojs }}));</script>
+  {{ explain(['rolling', 'reel'], 'Bu tablo nasıl okunur?') }}
+</section>
+{% endif %}
+{% endif %}
+
+<section>
+  <p class="small muted" style="max-width:86ch">Geçmiş getiri gelecek için güvence değildir. Hesaplar gün sonu fiyatlarıyla yapılır; alım-satım komisyonu, vergi, stopaj ve alış-satış farkı düşülmez. Reel hesapta TÜFE kullanılır; son açıklanan ay {{ result.cpi_last.strftime('%m.%Y') if result else '' }}.{% if result and result.cpi_estimated %} Sonraki günlerin enflasyonu, son aylık artış hızı sürdürülerek tahmin edilir ve resmî veri açıklanınca yerini ona bırakır.{% endif %} {{ DISCLAIMER }}</p>
+</section>
+{% endblock %}

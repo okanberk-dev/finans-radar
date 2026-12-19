@@ -225,10 +225,13 @@ def crisis_rows(series: list[dict], crises: list[dict], keys: list[str]) -> list
 
 # ----------------------------------------------------------------- değerleme geçmişi
 def valuation_history(fundamentals: list[dict], series: list[dict]) -> list[dict]:
-    """KAP raporlarının yayın gününde F/K ve PD/DD (o günün fiyatı ve ödenmiş sermayesiyle).
+    """KAP raporlarının yayın gününde F/K ve PD/DD.
 
     Borsa İstanbul'da pay başına nominal 1 TL olduğundan pay adedi = ödenmiş sermaye.
-    Fiyat düzeltilmemiş kapanıştır (aynı günün sermayesiyle tutarlı).
+    Piyasa değeri dönem sonunda kurulur (bilançodaki sermaye × o günün düzeltilmemiş kapanışı)
+    ve düzeltilmiş fiyat oranıyla yayın gününe taşınır: dönem sonu ile yayın günü arasında
+    bedelsiz artırım olduysa ham fiyat düşer ama bilançodaki sermaye eskidir; ikisi doğrudan
+    çarpılsaydı şirket olduğundan ucuz görünürdü.
     """
     out = []
     for f in fundamentals:
@@ -241,6 +244,17 @@ def valuation_history(fundamentals: list[dict], series: list[dict]) -> list[dict
         if px is None or not _ok(px.get("close")):
             continue
         mcap = px["close"] * cap
+        end = f.get("report_end")
+        ref = _at_or_before(series, end) if end is not None and end < d else None
+        if (
+            ref is not None
+            and (end - ref["date"]).days <= 15
+            and _ok(ref.get("close"))
+            and _ok(ref.get("adj_close"))
+            and _ok(px.get("adj_close"))
+            and ref["adj_close"] > 0
+        ):
+            mcap = ref["close"] * cap * px["adj_close"] / ref["adj_close"]
         ni = f.get("net_income_parent_ann")
         eq = f.get("equity_parent")
         out.append(

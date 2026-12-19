@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "_macros.html" import heat, t, explain, move_context %}
+{% block title %}Hareketler{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Sert hareketler ve nedenleri</h1>
+    <p class="lede">Hangi hisseler en çok yükseldi, hangileri en çok düştü ve o sırada ne açıklandı? Aşağıda önce seçtiğiniz dönemin uç hareketleri, sonra piyasanın tarihindeki en sert günler ve o günlerde yaşananlar yer alır.</p>
+  </div>
+</section>
+
+<section>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Piyasa">
+      <a class="{{ 'on' if p == 'bist' }}" href="/hareketler?p=bist&d={{ d }}">Borsa İstanbul</a>
+      <a class="{{ 'on' if p == 'abd' }}" href="/hareketler?p=abd&d={{ d }}">ABD</a>
+    </div>
+    <div class="seg" role="group" aria-label="Dönem">
+      {% for key, (n, label) in periods.items() %}<a class="{{ 'on' if d == key }}" href="/hareketler?p={{ p }}&d={{ key }}">{{ label }}</a>{% endfor %}
+    </div>
+  </div>
+
+  {% if not m %}
+    <p class="empty">Fiyat verisi henüz senkronlanmadı.</p>
+  {% else %}
+  <p class="muted" style="margin-bottom:14px">
+    {{ m.from|tarih }} kapanışından {{ m.to|tarih }} kapanışına. İşlem hacmi en yüksek {{ m.count }} hisse arasında.
+    {% if m.market_ret is not none %}Aynı dönemde piyasa: <b class="{{ m.market_ret|sign }}">{{ m.market_ret|pct }}</b>.{% endif %}
+  </p>
+  <div class="cols wide">
+    {% for title, rows, kind in [('En çok yükselenler', m.up, 'up'), ('En çok düşenler', m.down, 'down')] %}
+    <div>
+      <h2 class="sub">{{ title }}</h2>
+      <div class="panel flush table-wrap">
+        <table class="data movers">
+          <thead><tr><th class="l">Hisse</th><th>Getiri</th><th>{{ t('relative', 'Piyasaya göre') }}</th><th class="l">Dönemdeki {{ 'KAP bildirimi' if p == 'bist' else 'SEC başvurusu' }}</th></tr></thead>
+          <tbody>
+          {% for r in rows %}
+            <tr>
+              <td class="l"><a class="sym" href="{{ link_prefix }}{{ r.symbol }}">{{ r.symbol }}</a>{% if r.name %}<br><small class="muted">{{ r.name|truncate(34, True, '…') }}</small>{% endif %}</td>
+              {{ heat(r.ret, 0.5) }}
+              <td class="{{ r.rel|sign }}">{{ r.rel|pct }}</td>
+              <td class="note">
+                {% for n in r.news %}<a href="{{ n.url }}" target="_blank" rel="noopener">{{ (n.title or 'Bildirim')|truncate(70, True, '…') }}</a> <small class="muted">{{ n.ts.strftime('%d.%m') if n.ts else '' }}</small>{% if not loop.last %}<br>{% endif %}{% endfor %}
+                {% if r.news_more %}<br><small class="muted">+{{ r.news_more }} bildirim daha</small>{% endif %}
+                {% if not r.news %}<span class="muted">Bildirim yok</span>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {{ explain(['relative', 'abnormal', 'kap' if p == 'bist' else 'sec'], 'Bu tablo nasıl okunur?') }}
+  {% endif %}
+</section>
+
+{% if days %}
+<section>
+  <div class="sec-head"><div><h2>{{ 'Borsa İstanbul' if p == 'bist' else 'ABD borsaları' }}: tarihin en sert günleri</h2>
+    <p>Piyasa sepetinin (her ay en çok işlem gören {{ '100' if p == 'bist' else '500' }} hissenin eşit ağırlıklı ortalaması) en büyük günlük düşüş ve yükselişleri. Açıklamalar, o günü kaynak göstererek anlatan derlenmiş kayıtlardan gelir; kaydı olmayan günler için yalnızca haber araması bağlantısı verilir.</p></div></div>
+  <div class="cols wide">
+    {% for title, rows in [('En sert düşüşler', days.down), ('En sert yükselişler', days.up)] %}
+    <div>
+      <h2 class="sub">{{ title }}</h2>
+      <ol class="daylist">
+      {% for x in rows %}
+        <li>
+          <div class="when"><b class="{{ x.ret|sign }}">{{ x.ret|pct }}</b><time>{{ x.date|tarih }}</time></div>
+          <div>{{ move_context(x, True) }}</div>
+        </li>
+      {% endfor %}
+      </ol>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="small muted" style="margin-top:10px; max-width:86ch">Sepet eşit ağırlıklı olduğundan buradaki yüzde, resmi endeksin ({{ 'BIST 100' if p == 'bist' else 'S&P 500' }}) o günkü değişiminden biraz farklıdır; açıklamalardaki “resmi endeks” değeri kaynağın bildirdiği rakamdır. {{ 'ABD sepeti bugünkü endeks üyelerinden kurulduğu için geçmişteki düşüşleri olduğundan hafif gösterebilir.' if p == 'abd' else '' }}</p>
+</section>
+{% endif %}
+{% if catalog %}
+<section id="tarihce">
+  <div class="sec-head"><div><h2>{{ 'Borsa İstanbul' if p == 'bist' else 'ABD borsaları' }} tarihinden sert günler: ne olmuştu?</h2>
+    <p>{{ 'BIST 100' if p == 'bist' else 'S&P 500' }} endeksinin en sert hareket ettiği günlerden, nedeni kaynağıyla belgelenebilenler. Yüzde, resmi endeksin o günkü değişimidir. Liste elle derlenmiştir ve eksiksiz değildir; her satırdaki bağlantıdan o günlerin haberlerine ulaşabilirsiniz.</p></div></div>
+  {% for g in catalog %}
+  <details class="years"{{ ' open' if loop.index <= 3 }}>
+    <summary><b>{{ g.year }}</b> <span class="muted">{{ g.rows|length }} gün</span></summary>
+    <ol class="daylist">
+    {% for e in g.rows %}
+      <li>
+        <div class="when">{% if e.move is not none %}<b class="{{ e.move|sign }}">{{ e.move|pct(2) }}</b>{% endif %}<time>{{ e.day|tarih }}</time></div>
+        <div>
+          <p class="ctx"><b>{{ e.title }}.</b> {{ e.text }}</p>
+          <a class="src" href="{{ e.url }}" target="_blank" rel="noopener nofollow">Kaynak: {{ e.source }}</a>
+          &nbsp;·&nbsp; <a class="src" href="{{ e.search }}" target="_blank" rel="noopener nofollow">O günlerin haberlerini ara</a>
+        </div>
+      </li>
+    {% endfor %}
+    </ol>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+{% endblock %}

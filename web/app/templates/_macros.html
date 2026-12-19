@@ -1,6 +1,6 @@
-{% macro heat(v, scale=0.8, digits=1) -%}
+{% macro heat(v, scale=0.8, digits=1, mark='', title='') -%}
 {%- if v is none -%}<td class="muted">–</td>
-{%- else -%}{% set a = [((v if v > 0 else -v) / scale), 1]|min %}<td class="heat {{ 'p' if v > 0 else 'm' }}" style="--a:{{ '%.3f'|format(a) }}" data-v="{{ v }}"><b>{{ v|pct(digits) }}</b></td>
+{%- else -%}{% set a = [((v if v > 0 else -v) / scale), 1]|min %}<td class="heat {{ 'p' if v > 0 else 'm' }}" style="--a:{{ '%.3f'|format(a) }}" data-v="{{ v }}"{% if title %} title="{{ title }}"{% endif %}><b>{{ v|pct(digits) }}</b>{{ mark }}</td>
 {%- endif -%}
 {%- endmacro %}
 
@@ -15,7 +15,15 @@
 </div></details>
 {%- endmacro %}
 
-{% macro stock_chart(id, payload, lenses, market, crisis_list, height=520, bench_label=None, default_range='5Y', compare=False, log=False) -%}
+{% macro move_context(x, official=False) -%}
+{% for c in x.context %}
+  {% if c.kind == 'event' %}<p class="ctx"><b>{{ c.title }}.</b> {{ c.text }}{% if official and c.move is not none %} <span class="muted">Resmi endeks: {{ c.move|pct(2) }}.</span>{% endif %} <a class="src" href="{{ c.url }}" target="_blank" rel="noopener nofollow">Kaynak: {{ c.source }}</a></p>
+  {% else %}<p class="ctx"><span class="tag oda">{{ c.title }}</span>{% if x.context|length == 1 %} <span class="muted">{{ c.text }}</span>{% endif %}</p>{% endif %}
+{% endfor %}
+<a class="src" href="{{ x.search }}" target="_blank" rel="noopener nofollow">O günlerin haberlerini ara</a>
+{%- endmacro %}
+
+{% macro stock_chart(id, payload, lenses, market, crisis_list, height=520, bench_label=None, default_range='5Y', compare=False, log=False, pins=None) -%}
 <div class="controls" id="{{ id }}-controls">
   <div class="seg" role="group" aria-label="Mercek">
     {% for key, label, color, _ in lenses %}<button type="button" data-lens="{{ key }}" data-c="{{ color }}" class="{{ 'on' if loop.first }}">{{ label }}</button>{% endfor %}
@@ -24,6 +32,7 @@
     {% if compare %}<button type="button" class="toggle" data-compare>Piyasaya karşı</button>{% endif %}
     <button type="button" class="toggle{{ ' on' if log }}" data-log title="Logaritmik ölçek: eşit yüzde değişimler eşit yükseklikte görünür; uzun dönemleri karşılaştırmak için">Log ölçek</button>
     <button type="button" class="toggle on" data-crises>Krizler</button>
+    {% if pins %}<button type="button" class="toggle on" data-pins title="Hissenin en sert yükseldiği ve düştüğü günler">Sert günler</button>{% endif %}
   </div>
   <div class="ranges" role="group" aria-label="Tarih aralığı">
     {% for r in ['1A','3A','6A','YB','1Y','3Y','5Y','10Y','Tümü'] %}<button type="button" data-range="{{ r }}" class="{{ 'on' if r == default_range }}">{{ r }}</button>{% endfor %}
@@ -34,5 +43,6 @@
 <p class="small muted" style="margin-top:6px">Yakınlaştırmak için grafiği sürükleyin, alttaki kaydırıcıyı kullanın ya da Ctrl tuşuna basılıyken tekerleği çevirin.</p>
 <script>window.addEventListener('load', () => FR.stock('{{ id }}', {{ payload|tojs }}, {
   lenses: {{ lenses|tojs }}, market: '{{ market }}', crises: {{ crisis_list|tojs }},
-  benchLabel: {{ (bench_label or '')|tojs }}, defaultRange: '{{ default_range }}', log: {{ 'true' if log else 'false' }} }));</script>
+  benchLabel: {{ (bench_label or '')|tojs }}, defaultRange: '{{ default_range }}', log: {{ 'true' if log else 'false' }},
+  pins: {{ (pins or [])|tojs }} }));</script>
 {%- endmacro %}

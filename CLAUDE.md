@@ -35,7 +35,11 @@ src/finans_radar/
   core/                      ayarlar, HTTP istemcisi, sink'ler, tip sabitleme, maskeleme
   ingest/                    Connector arayüzü, runner, CLI; connectors/ altında kaynaklar
 scripts/local_pipeline_check.py  pipeline mantığını yerel veride çalıştırır
-tests/                       pytest (ağsız); test_transforms.py yerel PySpark kullanır
+web/app/                     site (FastAPI + DuckDB): main.py sayfalar, sync.py Databricks kopyası,
+                             whatif.py + curves.py + scenario.py "Ya alsaydım?", moves.py + events.py
+                             sert hareketler ve olaylar, backtest.py strateji testi
+tests/                       pytest (ağsız); test_transforms.py yerel PySpark kullanır;
+                             test_web_*.py siteyi tests/webdata.py sentetik verisiyle sınar
 .github/workflows/           ci.yml, deploy.yml, ingest.yml
 ```
 

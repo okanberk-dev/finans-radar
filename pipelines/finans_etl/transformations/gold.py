@@ -168,7 +168,7 @@ if HAS_SEC:
 
 if HAS_US and HAS_SEC:
 
-    @mv("us_screen", "ABD tarama: değer, kalite, momentum, risk skorları")
+    @mv("us_screen", "ABD tarama: değer, kalite, büyüme, momentum, risk skorları")
     def us_screen():
         return L.us_screen(
             read("gold.us_features"), read("gold.us_fundamentals"), read("silver.us_universe")

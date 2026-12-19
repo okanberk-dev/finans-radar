@@ -14,10 +14,19 @@
     return [css('--nom'), css('--real'), css('--usd'), '#6b8f3a', '#8a4f9e', '#c25b3a', '#3a8f8a', css('--bench'), '#b08a2e', '#4f6fb0'];
   }
 
+  let localeReady = false;
   function base(id) {
     const el = document.getElementById(id);
     if (!el || !window.echarts) return null;
-    const c = echarts.init(el, null, { renderer: 'canvas' });
+    if (!localeReady) { // zaman eksenindeki ay adları Türkçe olsun
+      echarts.registerLocale('TR', { time: {
+        month: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'],
+        monthAbbr: ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'],
+        dayOfWeek: ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'],
+        dayOfWeekAbbr: ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] } });
+      localeReady = true;
+    }
+    const c = echarts.init(el, null, { renderer: 'canvas', locale: 'TR' });
     charts[id] = c;
     new ResizeObserver(() => c.resize()).observe(el);
     return c;
@@ -108,7 +117,13 @@
     const ctrl = document.getElementById(id + '-controls');
     const stats = document.getElementById(id + '-stats');
     const crises = (opt.crises || []).map((k) => ({ ...k, s: Date.parse(k.start), e: Date.parse(k.end) }));
-    const state = { lens: opt.lenses[0][0], compare: false, log: !!opt.log, crises: true, t0: T[0], t1: T[N - 1] };
+    const state = { lens: opt.lenses[0][0], compare: false, log: !!opt.log, crises: true, pins: true, t0: T[0], t1: T[N - 1] };
+    // Sert günler: {d, a (piyasadan arındırılmış), v (ham değişim), k: 'up'|'down'}
+    const indexOfDay = new Map(T.map((t, i) => [t, i]));
+    const pins = (opt.pins || []).map((q) => ({ ...q, i: indexOfDay.get(Date.parse(q.d)) })).filter((q) => q.i !== undefined);
+    const pinAt = new Map(pins.map((q) => [T[q.i], q]));
+    const pinText = (q) => `${q.k === 'up' ? 'Sert yükseliş' : 'Sert düşüş'}: <b>${trPct(q.v)}</b>`
+      + (isNum(q.a) && Math.abs(q.a - q.v) > 0.002 ? ` (piyasadan farkı ${trPct(q.a)})` : '');
 
     const values = () => P[state.lens];
     const benchValues = () => {
@@ -157,13 +172,20 @@
           width: 110, overflow: 'truncate' },
         data: labelRows().map(([k, row]) => [{ name: k.name, xAxis: k.s, label: { offset: [0, row * 14] } }, { xAxis: k.e }]),
       } : { data: [] };
+      const markPoint = (y) => (state.pins && pins.length ? {
+        symbol: 'triangle', symbolSize: 9, label: { show: false }, silent: false,
+        data: pins.filter((q) => isNum(y(q.i))).map((q) => ({ coord: [T[q.i], y(q.i)], pin: q,
+          symbolRotate: q.k === 'up' ? 0 : 180, symbolOffset: [0, q.k === 'up' ? 9 : -9],
+          itemStyle: { color: q.k === 'up' ? css('--gain') : css('--loss'), borderColor: css('--paper'), borderWidth: 1 } })),
+      } : { data: [] });
       if (state.compare && P.b) {
         const i0 = indexAt(state.t0);
         const bv = benchValues();
         const s0 = v[firstValid(v, i0)], b0 = bv[firstValid(bv, i0)];
         out.push({ name: lensMeta[state.lens].label, type: 'line', showSymbol: false, sampling: 'lttb',
           lineStyle: { width: 1.8, color: lensColor }, itemStyle: { color: lensColor },
-          data: v.map((x, i) => [T[i], isNum(x) && s0 ? 100 * x / s0 : null]), markArea });
+          data: v.map((x, i) => [T[i], isNum(x) && s0 ? 100 * x / s0 : null]), markArea,
+          markPoint: markPoint((i) => (isNum(v[i]) && s0 ? 100 * v[i] / s0 : null)) });
         out.push({ name: opt.benchLabel || 'Piyasa', type: 'line', showSymbol: false, sampling: 'lttb',
           lineStyle: { width: 1.4, color: css('--bench'), type: [5, 3] }, itemStyle: { color: css('--bench') },
           data: bv.map((x, i) => [T[i], isNum(x) && b0 ? 100 * x / b0 : null]) });
@@ -171,7 +193,7 @@
         out.push({ name: lensMeta[state.lens].label, type: 'line', showSymbol: false, sampling: 'lttb',
           lineStyle: { width: 1.8, color: lensColor }, itemStyle: { color: lensColor },
           areaStyle: { color: lensColor, opacity: 0.05 },
-          data: v.map((x, i) => [T[i], x]), markArea });
+          data: v.map((x, i) => [T[i], x]), markArea, markPoint: markPoint((i) => v[i]) });
       }
       out.push({ name: 'Zirveden uzaklık', type: 'line', xAxisIndex: 1, yAxisIndex: 1, showSymbol: false,
         sampling: 'lttb', lineStyle: { width: 1, color: css('--loss') }, itemStyle: { color: css('--loss') },
@@ -180,6 +202,9 @@
     }
 
     function tooltipFormatter(params) {
+      if (!Array.isArray(params)) {
+        return params && params.data && params.data.pin ? `<b>${trDate(Date.parse(params.data.pin.d))}</b><br>${pinText(params.data.pin)}` : '';
+      }
       if (!params.length) return '';
       const t = params[0].value[0];
       const k = crises.find((x) => t >= x.s && t <= x.e);
@@ -190,6 +215,8 @@
         html += `<br><span style="display:inline-block;width:10px;height:3px;background:${p.color};margin:0 6px 3px 0"></span>${p.seriesName}: <b>${txt}</b>`;
       });
       if (k) html += `<br><span style="color:${css('--loss')}">${k.name}</span>`;
+      const pin = state.pins && pinAt.get(t);
+      if (pin) html += `<br>${pinText(pin)}`;
       return html;
     }
 
@@ -297,6 +324,9 @@
     });
     ctrl?.querySelector('[data-crises]')?.addEventListener('click', (e) => {
       state.crises = !state.crises; e.currentTarget.classList.toggle('on', state.crises); draw(false);
+    });
+    ctrl?.querySelector('[data-pins]')?.addEventListener('click', (e) => {
+      state.pins = !state.pins; e.currentTarget.classList.toggle('on', state.pins); draw(false);
     });
     ctrl?.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => setRange(b.dataset.range)));
 
@@ -424,6 +454,140 @@
     });
   }
 
+  // ---------------------------------------------------------------- senaryo / strateji: mercekli çok çizgi
+  // P: {d, f (bugünün TL'sine çarpan), x (USD/TRY), paths: [{key, label, v, main}], shown: [key],
+  //     inv, invr, invu (yatırılan tutarlar; isteğe bağlı), rebase (her mercekte ilk değer = 100)}
+  function scenario(id, P, opt) {
+    const c = base(id);
+    if (!c || !P.d || !P.d.length) return;
+    const T = P.d.map((s) => Date.parse(s));
+    const ctrl = document.getElementById(id + '-controls');
+    const state = { lens: 'n', log: !!(opt && opt.log) };
+    if (opt && opt.log === 'auto') { // uzun dönemde değerler onlarca katına çıkıyorsa log ölçek okunaklıdır
+      const all = P.paths.flatMap((p) => p.v).filter((v) => isNum(v) && v > 0);
+      state.log = all.length > 1 && Math.max(...all) / Math.min(...all) > 30;
+    }
+    ctrl?.querySelector('[data-log]')?.classList.toggle('on', state.log);
+    const lensColor = { n: css('--nom'), r: css('--real'), u: css('--usd') };
+    const others = ['#6b8f3a', '#8a4f9e', '#c25b3a', '#3a8f8a', '#b08a2e', '#4f6fb0', '#a34f6f', '#5f7f5f', '#7a6a9a', '#9a7a4a', '#4a8ab0'];
+    const selected = {};
+    P.paths.forEach((p) => { selected[p.label] = p.main || (P.shown || []).includes(p.key); });
+    const INV = 'Yatırılan tutar', KEEP = 'Enflasyon kadar artsaydı';
+    selected[INV] = true; selected[KEEP] = true;
+
+    const conv = (v, i) => {
+      if (!isNum(v)) return null;
+      if (state.lens === 'r') return isNum(P.f[i]) ? v * P.f[i] : null;
+      if (state.lens === 'u') return isNum(P.x[i]) && P.x[i] ? v / P.x[i] : null;
+      return v;
+    };
+    // rebase: bütün çizgiler ana çizginin (piyasa) ilk değerine göre ölçeklenir; böylece geç başlayan
+    // bir çizgi 100'den değil, o gün ana çizginin bulunduğu yerden başlar
+    const mainPath = P.paths.find((p) => p.main);
+    const line = (arr) => {
+      let out = arr.map((v, i) => conv(v, i));
+      if (P.rebase) {
+        const b = (mainPath && mainPath.v.map((v, i) => conv(v, i)).find(isNum)) || out.find(isNum);
+        out = out.map((v) => (isNum(v) && b ? 100 * v / b : null));
+      }
+      return out.map((v, i) => [T[i], v]);
+    };
+    const unit = () => (P.rebase ? '' : state.lens === 'u' ? ' $' : ' TL');
+
+    function series() {
+      const out = [];
+      let k = 0;
+      P.paths.forEach((p) => {
+        const color = p.main ? lensColor[state.lens] : others[k++ % others.length];
+        out.push({ name: p.label, type: 'line', showSymbol: false, sampling: 'lttb', connectNulls: false,
+          z: p.main ? 5 : 2, lineStyle: { width: p.main ? 2.6 : 1.3, color }, itemStyle: { color },
+          areaStyle: p.main ? { color, opacity: 0.06 } : undefined, data: line(p.v) });
+      });
+      if (P.inv) {
+        const inv = state.lens === 'r' ? P.invr : state.lens === 'u' ? P.invu : P.inv;
+        out.push({ name: INV, type: 'line', step: 'end', showSymbol: false, z: 3,
+          lineStyle: { width: 1.4, type: [5, 4], color: css('--muted') }, itemStyle: { color: css('--muted') },
+          data: inv.map((v, i) => [T[i], isNum(v) ? v : null]) });
+        if (state.lens === 'n' && P.invr) {
+          out.push({ name: KEEP, type: 'line', showSymbol: false, z: 3,
+            lineStyle: { width: 1.4, type: [2, 3], color: css('--real') }, itemStyle: { color: css('--real') },
+            data: P.invr.map((v, i) => [T[i], isNum(v) && isNum(P.f[i]) && P.f[i] ? v / P.f[i] : null]) });
+        }
+      }
+      return out;
+    }
+
+    function draw(full) {
+      c.setOption({
+        animation: false, textStyle: { fontFamily: font },
+        legend: { type: 'scroll', top: 0, left: 0, selected, textStyle: { color: css('--muted'), fontFamily: font },
+          itemWidth: 16, itemHeight: 8, icon: 'roundRect' },
+        grid: { left: 76, right: 18, top: 40, bottom: 56 },
+        tooltip: { trigger: 'axis', ...tip(), axisPointer: { type: 'line', lineStyle: { color: css('--muted') } },
+          formatter: (ps) => {
+            if (!ps.length) return '';
+            const rows = ps.filter((q) => isNum(q.value[1])).sort((a, b) => b.value[1] - a.value[1]);
+            return `<b>${trDate(ps[0].value[0])}</b>` + rows.map((q) =>
+              `<br><span style="display:inline-block;width:10px;height:3px;background:${q.color};margin:0 6px 3px 0"></span>${q.seriesName}: <b>${trNum(q.value[1], P.rebase ? 1 : 0)}${unit()}</b>`).join('');
+          } },
+        xAxis: { type: 'time', ...axis(), splitLine: { show: false } },
+        yAxis: { type: state.log ? 'log' : 'value', scale: true, ...axis(),
+          axisLabel: { ...axis().axisLabel, formatter: (v) => trNum(v, 0) } },
+        dataZoom: [{ type: 'inside', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false },
+          { type: 'slider', height: 18, bottom: 8, borderColor: css('--rule'), fillerColor: 'rgba(128,128,128,0.10)',
+            textStyle: { color: css('--muted'), fontFamily: font }, labelFormatter: (v) => trDate(v) }],
+        series: series(),
+      }, full ? { notMerge: true } : { replaceMerge: ['series'] });
+    }
+    c.on('legendselectchanged', (e) => Object.assign(selected, e.selected));
+    ctrl?.querySelectorAll('[data-lens]').forEach((b) => b.addEventListener('click', () => {
+      state.lens = b.dataset.lens;
+      ctrl.querySelectorAll('[data-lens]').forEach((x) => x.classList.toggle('on', x === b));
+      draw(true);
+    }));
+    ctrl?.querySelector('[data-log]')?.addEventListener('click', (e) => {
+      state.log = !state.log; e.currentTarget.classList.toggle('on', state.log); draw(true);
+    });
+    draw(true);
+  }
+
+  // Kayan pencere: her başlangıç ayı için H yıl tutanın yıllık reel getirisi
+  function rolling(id, seriesList, horizons) {
+    const c = base(id);
+    if (!c || !seriesList.length) return;
+    const ctrl = document.getElementById(id + '-controls');
+    const pick = () => {
+      const on = ctrl?.querySelector('[data-h].on');
+      const i = on ? horizons.indexOf(Number(on.dataset.h)) : seriesList.length - 1;
+      return i < 0 ? seriesList.length - 1 : i;
+    };
+    function draw() {
+      const i = pick();
+      const h = horizons[i];
+      const data = seriesList[i].map(([d, v]) => [Date.parse(d), v]);
+      c.setOption({
+        animation: false, textStyle: { fontFamily: font },
+        grid: { left: 60, right: 18, top: 16, bottom: 30 },
+        tooltip: { trigger: 'axis', ...tip(), axisPointer: { type: 'shadow' },
+          formatter: (ps) => {
+            const t = new Date(ps[0].value[0]);
+            const when = t.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+            return `${when} başında alıp ${h} yıl tutan<br>yıllık reel getiri: <b>${trPct(ps[0].value[1])}</b>`;
+          } },
+        xAxis: { type: 'time', ...axis(), splitLine: { show: false } },
+        yAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
+        series: [{ type: 'bar', barCategoryGap: '8%', large: true, data,
+          itemStyle: { color: (q) => (q.value[1] >= 0 ? css('--gain') : css('--loss')) },
+          markLine: { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: css('--ink'), width: 1 }, data: [{ yAxis: 0 }] } }],
+      }, { notMerge: true });
+    }
+    ctrl?.querySelectorAll('[data-h]').forEach((b) => b.addEventListener('click', () => {
+      ctrl.querySelectorAll('[data-h]').forEach((x) => x.classList.toggle('on', x === b));
+      draw();
+    }));
+    draw();
+  }
+
   // ---------------------------------------------------------------- rehber: reel getiri hesaplayıcı
   function realCalc() {
     const box = document.getElementById('realcalc');
@@ -460,5 +624,5 @@
     box.appendChild(s);
   }
 
-  window.FR = { stock, race, valuation, fundamentals, multiline, lines, bars, tv };
+  window.FR = { stock, race, valuation, fundamentals, multiline, lines, bars, tv, scenario, rolling };
 })();

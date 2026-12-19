@@ -285,6 +285,10 @@ def test_kap_items_and_fundamentals(spark):
     assert fund["revenue_ann"] == pytest.approx(1200e6)
     assert fund["net_income_parent_ytd"] == pytest.approx(90e6)
     assert fund["report_end"] == date(2026, 9, 30)
+    # Bilançoda önceki dönem kolonu yok: karşılaştırmalı ölçütler boş, skor eldekilerle
+    assert fund["paid_in_capital_prior"] is None
+    assert fund["f_profit"] == 1 and fund["f_roa_up"] is None
+    assert (fund["f_score"], fund["f_score_n"]) == (1, 1)
 
 
 def _price_series(spark, symbols: dict[str, float], days: int = 300):
@@ -711,3 +715,200 @@ def test_rank_columns_matches_pct_rank(spark):
     }
     assert got == ref
     assert got["B"] == (1.0, 0.5) and got["A"][1] is None
+
+
+F_COLS = (
+    "symbol string, net_income_ytd double, net_income_ytd_prior double, "
+    "net_income_parent_ytd double, net_income_parent_ytd_prior double, cfo_ytd double, "
+    "total_assets double, total_assets_prior double, lt_debt double, lt_debt_prior double, "
+    "current_assets double, current_assets_prior double, current_liabilities double, "
+    "current_liabilities_prior double, paid_in_capital double, paid_in_capital_prior double, "
+    "share_issue_ytd double, gross_profit_ytd double, gross_profit_ytd_prior double, "
+    "revenue_ytd double, revenue_ytd_prior double"
+)
+
+
+def _f_row(symbol: str, **over) -> tuple:
+    """Dokuz ölçütün hepsini geçen şirket; `over` ile tek tek bozulur."""
+    row = {
+        "net_income_ytd": 120.0,
+        "net_income_ytd_prior": 80.0,
+        "net_income_parent_ytd": 110.0,
+        "net_income_parent_ytd_prior": 75.0,
+        "cfo_ytd": 150.0,
+        "total_assets": 1000.0,
+        "total_assets_prior": 900.0,
+        "lt_debt": 100.0,
+        "lt_debt_prior": 120.0,
+        "current_assets": 400.0,
+        "current_assets_prior": 300.0,
+        "current_liabilities": 200.0,
+        "current_liabilities_prior": 200.0,
+        "paid_in_capital": 50.0,
+        "paid_in_capital_prior": 50.0,
+        "share_issue_ytd": None,
+        "gross_profit_ytd": 330.0,
+        "gross_profit_ytd_prior": 240.0,
+        "revenue_ytd": 1100.0,
+        "revenue_ytd_prior": 900.0,
+    }
+    row.update(over)
+    return (symbol, *row.values())
+
+
+def test_piotroski_f_score(spark):
+    rows = [
+        _f_row("TAM"),
+        # zarar, negatif nakit akışı, artan borç, bedelli artırım: dört ölçüt düşer
+        _f_row(
+            "ZAYIF",
+            net_income_ytd=-10.0,
+            cfo_ytd=-20.0,
+            lt_debt=200.0,
+            share_issue_ytd=40.0,
+            paid_in_capital=80.0,
+        ),
+        # bedelsiz artırım: sermaye artar ama nakit girmez, seyrelme sayılmaz
+        _f_row("BEDELSIZ", paid_in_capital=100.0),
+        # uzun vadeli borcu hiç olmayan şirket kaldıraç ölçütünü geçer
+        _f_row("BORCSUZ", lt_debt=None, lt_debt_prior=None),
+        # önceki dönem kolonu olmayan rapor: karşılaştırmalı ölçütler değerlendirilemez
+        _f_row(
+            "EKSIK",
+            net_income_ytd_prior=None,
+            net_income_parent_ytd_prior=None,
+            total_assets_prior=None,
+            current_assets_prior=None,
+            current_liabilities_prior=None,
+            gross_profit_ytd_prior=None,
+            revenue_ytd_prior=None,
+            lt_debt_prior=None,
+        ),
+    ]
+    out = {r["symbol"]: r for r in L.piotroski(spark.createDataFrame(rows, F_COLS)).collect()}
+    assert (out["TAM"]["f_score"], out["TAM"]["f_score_n"]) == (9, 9)
+    weak = out["ZAYIF"]
+    assert weak["f_profit"] == 0 and weak["f_cfo"] == 0
+    assert weak["f_roa_up"] == 0 and weak["f_leverage"] == 0 and weak["f_no_issue"] == 0
+    # nakit akışı (-20) zarardan (-10) da kötü: tahakkuk ölçütü de düşer
+    assert weak["f_accrual"] == 0
+    assert (weak["f_score"], weak["f_score_n"]) == (3, 9)
+    assert out["BEDELSIZ"]["f_no_issue"] == 1 and out["BEDELSIZ"]["f_score"] == 9
+    assert out["BORCSUZ"]["f_leverage"] == 1
+    miss = out["EKSIK"]
+    assert miss["f_roa_up"] is None and miss["f_liquidity"] is None and miss["f_leverage"] is None
+    assert (miss["f_score"], miss["f_score_n"]) == (4, 4)
+
+
+SEC_COLS = (
+    "cik string, ticker string, entity_name string, concept string, unit string, start date, "
+    "end date, value double, accn string, form string, filed date, duration_days int"
+)
+
+
+def _sec_flow(cik, concept, start, end, value, form, filed):
+    return (
+        cik,
+        f"T{cik}",
+        f"Şirket {cik}",
+        concept,
+        "USD",
+        start,
+        end,
+        value,
+        f"{cik}-{filed}",
+        form,
+        filed,
+        (end - start).days,
+    )
+
+
+def _sec_stock(cik, concept, end, value, filed):
+    unit = "shares" if concept.startswith("Entity") else "USD"
+    return (
+        cik,
+        f"T{cik}",
+        f"Şirket {cik}",
+        concept,
+        unit,
+        None,
+        end,
+        value,
+        "x",
+        "10-K",
+        filed,
+        None,
+    )
+
+
+def _us_facts(spark):
+    d = date
+    rows = [
+        # 1: iki mali yıl + yıl içi 6 aylık dönem (bu yıl, geçen yıl, iki yıl önce)
+        _sec_flow("1", "Revenues", d(2023, 1, 1), d(2023, 12, 31), 800.0, "10-K", d(2024, 2, 1)),
+        _sec_flow("1", "Revenues", d(2024, 1, 1), d(2024, 12, 31), 1000.0, "10-K", d(2025, 2, 1)),
+        _sec_flow("1", "Revenues", d(2023, 1, 1), d(2023, 6, 30), 380.0, "10-Q", d(2023, 8, 1)),
+        _sec_flow("1", "Revenues", d(2024, 1, 1), d(2024, 6, 30), 450.0, "10-Q", d(2024, 8, 1)),
+        _sec_flow("1", "Revenues", d(2025, 1, 1), d(2025, 6, 30), 600.0, "10-Q", d(2025, 8, 1)),
+        _sec_flow(
+            "1", "NetIncomeLoss", d(2023, 1, 1), d(2023, 12, 31), 80.0, "10-K", d(2024, 2, 1)
+        ),
+        _sec_flow(
+            "1", "NetIncomeLoss", d(2024, 1, 1), d(2024, 12, 31), 100.0, "10-K", d(2025, 2, 1)
+        ),
+        _sec_stock("1", "StockholdersEquity", d(2025, 6, 30), 500.0, d(2025, 8, 1)),
+        _sec_stock("1", "EntityCommonStockSharesOutstanding", d(2025, 7, 20), 100.0, d(2025, 8, 1)),
+        # 2: yalnızca yıllık raporlar, satışlar geriliyor
+        _sec_flow("2", "Revenues", d(2023, 1, 1), d(2023, 12, 31), 500.0, "10-K", d(2024, 2, 1)),
+        _sec_flow("2", "Revenues", d(2024, 1, 1), d(2024, 12, 31), 450.0, "10-K", d(2025, 2, 1)),
+        _sec_stock("2", "StockholdersEquity", d(2024, 12, 31), 300.0, d(2025, 2, 1)),
+        _sec_stock("2", "EntityCommonStockSharesOutstanding", d(2025, 1, 20), 50.0, d(2025, 2, 1)),
+        # 3: tek mali yıl: büyüme hesaplanamaz
+        _sec_flow("3", "Revenues", d(2024, 1, 1), d(2024, 12, 31), 200.0, "10-K", d(2025, 2, 1)),
+        # 4: iki yıl önceki ara dönem yok: son mali yılın bir öncekine oranı kullanılır
+        _sec_flow("4", "Revenues", d(2023, 1, 1), d(2023, 12, 31), 100.0, "10-K", d(2024, 2, 1)),
+        _sec_flow("4", "Revenues", d(2024, 1, 1), d(2024, 12, 31), 150.0, "10-K", d(2025, 2, 1)),
+        _sec_flow("4", "Revenues", d(2024, 1, 1), d(2024, 6, 30), 70.0, "10-Q", d(2024, 8, 1)),
+        _sec_flow("4", "Revenues", d(2025, 1, 1), d(2025, 6, 30), 90.0, "10-Q", d(2025, 8, 1)),
+    ]
+    return spark.createDataFrame(rows, SEC_COLS)
+
+
+def test_us_fundamentals_growth(spark):
+    fund = {r["cik"]: r for r in L.us_fundamentals(_us_facts(spark)).collect()}
+    one = fund["1"]
+    # TTM = 1000 + 600 - 450; bir yıl önceki TTM = 800 + 450 - 380
+    assert one["revenue_ttm"] == pytest.approx(1150.0)
+    assert one["revenue_ttm_prior"] == pytest.approx(870.0)
+    assert one["revenue_growth"] == pytest.approx(1150 / 870 - 1)
+    assert one["net_income_ttm"] == pytest.approx(100.0)
+    assert one["net_income_growth"] == pytest.approx(0.25)
+    assert fund["2"]["revenue_growth"] == pytest.approx(-0.10)
+    assert fund["3"]["revenue_ttm"] == pytest.approx(200.0)
+    assert fund["3"]["revenue_growth"] is None
+    four = fund["4"]
+    assert four["revenue_ttm"] == pytest.approx(170.0)
+    assert four["revenue_ttm_prior"] is None
+    assert four["revenue_growth"] == pytest.approx(0.5)
+
+
+def test_us_screen_growth_score(spark):
+    fund = L.us_fundamentals(_us_facts(spark))
+    days = [date(2025, 1, 1) + timedelta(days=i) for i in range(300)]
+    px = spark.createDataFrame(
+        [(f"T{c}", d, 10.0 + i * 0.01, 1e7) for c in "123" for i, d in enumerate(days)],
+        "ticker string, date date, adj_close double, value_traded double",
+    ).withColumn("close", pyspark.sql.functions.col("adj_close"))
+    feats = L.price_features(px, "ticker", "date", "adj_close", "value_traded")
+    universe = spark.createDataFrame(
+        [("sp500", f"T{c}", f"Şirket {c}", "Teknoloji") for c in "123"],
+        "index_code string, symbol string, name string, sector string",
+    )
+    screen = {r["symbol"]: r for r in L.us_screen(feats, fund, universe).collect()}
+    assert screen["T1"]["revenue_growth"] > screen["T2"]["revenue_growth"]
+    assert screen["T1"]["growth_score"] == pytest.approx(1.0)
+    assert screen["T2"]["growth_score"] == pytest.approx(0.0)
+    # büyümesi hesaplanamayan şirket nötrün biraz altında kalır, ödüllendirilmez
+    assert screen["T3"]["growth_score"] == pytest.approx(L.MISSING_SCORE)
+    assert screen["T1"]["market_cap"] == pytest.approx(screen["T1"]["close"] * 100)
+    assert "f_score" not in screen["T1"].asDict()
