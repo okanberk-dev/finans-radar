@@ -267,16 +267,18 @@
     {% if market == 'bist' %}
     <div><span>Net borç</span><b>{{ s.net_debt|big }} TL</b></div>
     <div><span>Reel satış büyümesi</span><b class="{{ s.revenue_growth_real|sign }}">{{ s.revenue_growth_real|pct }}</b></div>
+    {% if s.f_score is defined and s.f_score is not none %}<div><span>{{ t('fscore', 'Piotroski F-skoru') }}</span><b>{{ s.f_score }} / {{ s.f_score_n }}</b></div>{% endif %}
     <div><span>FD / esas faaliyet kârı</span><b>{{ s.ev_ebit|num(1) }}</b></div>
     <div><span>Son bilanço dönemi</span><b>{{ s.report_end or '–' }}</b></div>
     {% else %}
     <div><span>Serbest nakit getirisi</span><b>{{ s.fcf_yield|pct }}</b></div>
+    {% if s.revenue_growth is defined %}<div><span>Satış büyümesi (12 ay, $)</span><b class="{{ s.revenue_growth|sign }}">{{ s.revenue_growth|pct }}</b></div>{% endif %}
     <div><span>Son 10-K / 10-Q</span><b>{{ s.last_filed or '–' }}</b></div>
     {% endif %}
     <div><span>{{ t('momentum') }}</span><b class="{{ s.mom_12_1|sign }}">{{ s.mom_12_1|pct }}</b></div>
     <div><span>1 yılda en büyük düşüş</span><b class="neg">{{ s.max_dd_1y|pct }}</b></div>
   </div>
-  {{ explain(['scores', 'pe', 'pb', 'roe', 'momentum']) }}
+  {{ explain(['scores', 'pe', 'pb', 'roe', 'momentum'] + (['fscore'] if s.f_score is defined and s.f_score is not none else [])) }}
 </section>
 {% endif %}
 
@@ -299,7 +301,7 @@
         [['revenue_ann','Satış (12 ay)','bar'],['net_income_parent_ann','Net kâr (12 ay)','bar'],['cfo_ann','Faaliyet nakit akışı (12 ay)','line']]));</script>
       <div class="panel flush table-wrap" style="margin-top:14px">
       <table class="data compact">
-        <thead><tr><th class="l">Dönem</th><th class="l">Yayın</th><th>Satış</th><th>Esas faaliyet kârı</th><th>Net kâr</th><th>Net marj</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Finansal borç</th><th>Faaliyet nakit akışı</th></tr></thead>
+        <thead><tr><th class="l">Dönem</th><th class="l">Yayın</th><th>Satış</th><th>Esas faaliyet kârı</th><th>Net kâr</th><th>Net marj</th><th>Özkaynak</th><th>Toplam varlık</th><th>Nakit</th><th>Finansal borç</th><th>Faaliyet nakit akışı</th>{% if has_fscore %}<th title="{{ term('fscore') }}">F-skoru</th>{% endif %}</tr></thead>
         <tbody>
         {% for f in fundamentals|reverse %}
           {% set debt = (f.st_debt or 0) + (f.lt_debt or 0) + (f.lt_debt_current or 0) %}
@@ -315,6 +317,7 @@
             <td>{{ f.cash|big }}</td>
             <td>{{ debt|big }}</td>
             <td>{{ f.cfo_ann|big }}</td>
+            {% if has_fscore %}<td>{% if f.f_score is not none %}{{ f.f_score }}<small class="muted"> / {{ f.f_score_n }}</small>{% else %}–{% endif %}</td>{% endif %}
           </tr>
         {% endfor %}
         </tbody>

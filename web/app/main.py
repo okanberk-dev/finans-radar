@@ -503,6 +503,7 @@ COL_TERMS = {
     "op_margin": "op_margin",
     "vol_3m": "vol",
     "revenue_growth_real": "reel",
+    "f_score": "fscore",
 }
 templates.env.globals.update(COL_TERMS=COL_TERMS)
 
@@ -522,11 +523,23 @@ BIST_COLS = [
     ("pb", "PD/DD", "num2"),
     ("roe", "ROE", "pct"),
     ("revenue_growth_real", "Reel büyüme", "pct"),
+    ("f_score", "F-skoru", "int"),
     ("ret_1m", "1 ay", "pct"),
     ("ret_12m", "12 ay", "pct"),
     ("vol_3m", "Oynaklık", "pct"),
     ("avg_value_3m", "Günlük hacim", "big"),
 ]
+
+
+def visible_cols(cols: list[tuple], rows: list[dict], needs: dict[str, str] | None = None) -> list:
+    """Veride henüz bulunmayan sütunları gizler (pipeline'ın yeni sürümü yüklenene kadar).
+
+    `needs`: bir sütunun anlamlı olması için veride bulunması gereken başka sütun.
+    """
+    if not rows:
+        return cols
+    needs = needs or {}
+    return [c for c in cols if needs.get(c[0], c[0]) in rows[0]]
 
 
 @app.get("/bist", response_class=HTMLResponse)
@@ -541,7 +554,7 @@ def bist_list(request: Request) -> HTMLResponse:
         request,
         "list.html",
         rows=rows,
-        cols=BIST_COLS,
+        cols=visible_cols(BIST_COLS, rows),
         market="bist",
         title="BIST tarama",
         link_prefix="/bist/",
@@ -602,6 +615,7 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         first_date=series[0]["date"] if series else None,
         a=stock_analysis(series, "bist"),
         fundamentals=fundamentals,
+        has_fscore=any(f.get("f_score") is not None for f in fundamentals),
         valuation=valuation,
         val_median={
             "pe": analytics.median([v["pe"] for v in valuation]),
@@ -655,6 +669,7 @@ US_COLS = [
     ("composite_score", "Skor", "score"),
     ("value_score", "Değer", "score"),
     ("quality_score", "Kalite", "score"),
+    ("growth_score", "Büyüme", "score"),
     ("momentum_score", "Momentum", "score"),
     ("risk_score", "Risk", "score"),
     ("market_cap", "Piyasa değeri $", "big"),
@@ -662,10 +677,14 @@ US_COLS = [
     ("pb", "PD/DD", "num2"),
     ("roe", "ROE", "pct"),
     ("op_margin", "Faaliyet marjı", "pct"),
+    ("revenue_growth", "Satış büyümesi", "pct"),
     ("ret_1m", "1 ay", "pct"),
     ("ret_12m", "12 ay", "pct"),
     ("vol_3m", "Oynaklık", "pct"),
 ]
+
+# Büyüme skoru satış büyümesi verisi gelene kadar sabit (nötr) olduğundan o zamana dek gizlenir
+US_NEEDS = {"growth_score": "revenue_growth"}
 
 
 @app.get("/abd", response_class=HTMLResponse)
@@ -675,7 +694,7 @@ def us_list(request: Request) -> HTMLResponse:
         request,
         "list.html",
         rows=rows,
-        cols=US_COLS,
+        cols=visible_cols(US_COLS, rows, US_NEEDS),
         market="abd",
         title="ABD tarama (S&P 500 + Nasdaq-100)",
         link_prefix="/abd/",

@@ -116,10 +116,23 @@ TERMS: dict[str, tuple[str, str, str]] = {
     "scores": (
         "Radar skorları",
         "Hissenin likit hisseler arasında 0 (en kötü) ile 1 (en iyi) arasındaki sırası.",
-        "Değer (ucuzluk), kalite (kârlılık, borç), büyüme (reel satış artışı), momentum ve "
+        "Değer (ucuzluk), kalite (kârlılık, borç), büyüme (BIST'te reel, ABD'de dolar bazında "
+        "son 12 ay satış artışı), momentum ve "
         "risk (düşük oynaklık) için ayrı ayrı hesaplanır; bileşik skor bunların ortalamasıdır. "
         "0,90, hissenin o ölçüde hisselerin %90'ından iyi olduğu anlamına gelir. Bu bir "
         "tarama sinyalidir, al-sat önerisi değildir.",
+    ),
+    "fscore": (
+        "Piotroski F-skoru",
+        "Bilançonun bir yıl öncesine göre güçlenip güçlenmediğini dokuz evet/hayır sorusuyla ölçer.",
+        "Her 'evet' bir puandır. Kârlılık (4): dönem kârı var mı, faaliyetten nakit geliyor mu, "
+        "varlık kârlılığı arttı mı, nakit akışı kârdan büyük mü? Bilanço (3): uzun vadeli borcun "
+        "varlıklara oranı artmadı mı, cari oran yükseldi mi, nakit karşılığı yeni pay "
+        "ihraç edilmedi mi (bedelsiz sayılmaz)? Verimlilik (2): brüt marj ve varlık devir hızı "
+        "arttı mı? Karşılaştırma raporun kendi önceki dönem sütunlarıyla yapılır; enflasyon "
+        "muhasebesinde iki sütun da aynı satın alma gücündedir. 8-9 güçlenen, 0-2 zayıflayan "
+        "bilançoya işaret eder. '7 / 9' yazıyorsa dokuz sorudan yedisi geçilmiştir; payda "
+        "dokuzdan küçükse bazı sorular veri eksikliğinden yanıtlanamamıştır.",
     ),
     "adjusted": (
         "Düzeltilmiş fiyat",

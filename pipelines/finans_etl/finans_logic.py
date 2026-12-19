@@ -333,6 +333,11 @@ KAP_ITEMS: list[tuple[str, str, str]] = [
         "CF",
     ),
     ("Ödenen Temettüler", "dividends_paid", "CF"),
+    (
+        "Pay ve Diğer Özkaynağa Dayalı Araçların İhracından Kaynaklanan Nakit Girişleri",
+        "share_issue",
+        "CF",
+    ),
 ]
 
 STATEMENT_BY_ROLE_DIGIT = {"2": "BS", "3": "IS", "4": "IS", "5": "CF"}
@@ -414,12 +419,84 @@ def kap_financial_items(read: Reader) -> DataFrame:
     )
 
 
+PRIOR_STOCKS = (
+    "total_assets",
+    "current_assets",
+    "current_liabilities",
+    "lt_debt",
+    "paid_in_capital",
+)
+F_CRITERIA = (
+    "f_profit",
+    "f_cfo",
+    "f_roa_up",
+    "f_accrual",
+    "f_leverage",
+    "f_liquidity",
+    "f_no_issue",
+    "f_margin_up",
+    "f_turnover_up",
+)
+
+
+def piotroski(wide: DataFrame) -> DataFrame:
+    """Piotroski F-skoru: dokuz evet/hayır ölçütü (kârlılık 4, bilanço 3, verimlilik 2).
+
+    Karşılaştırma tabanı raporun kendi önceki dönem kolonlarıdır: akış kalemlerinde geçen yılın
+    aynı dönemi, bilançoda geçen yıl sonu. İkisi de aynı raporda aynı satın alma gücüyle
+    verildiği için enflasyon muhasebesinde de oranlar karşılaştırılabilir. Girdisi eksik ölçüt
+    boş kalır: `f_score` geçen ölçüt sayısı, `f_score_n` değerlendirilebilen ölçüt sayısıdır.
+    Seyrelme ölçütü nakit akış tablosundaki pay ihracı satırına bakar: bedelsiz artırım nakit
+    getirmediği için seyrelme sayılmaz. Nakit akış tablosu yoksa ödenmiş sermayeye bakılır.
+    """
+
+    def flag(cond: Column) -> Column:
+        return cond.cast("int")
+
+    ni = F.coalesce("net_income_ytd", "net_income_parent_ytd")
+    ni_prior = F.coalesce("net_income_ytd_prior", "net_income_parent_ytd_prior")
+    lt_debt = F.when(F.col("total_assets").isNotNull(), F.coalesce("lt_debt", F.lit(0.0)))
+    lt_debt_prior = F.when(
+        F.col("total_assets_prior").isNotNull(), F.coalesce("lt_debt_prior", F.lit(0.0))
+    )
+    criteria = {
+        "f_profit": flag(ni > 0),
+        "f_cfo": flag(F.col("cfo_ytd") > 0),
+        "f_roa_up": flag(div(ni, "total_assets") > div(ni_prior, "total_assets_prior")),
+        "f_accrual": flag(F.col("cfo_ytd") > ni),
+        "f_leverage": flag(
+            div(lt_debt, "total_assets") <= div(lt_debt_prior, "total_assets_prior")
+        ),
+        "f_liquidity": flag(
+            div("current_assets", "current_liabilities")
+            > div("current_assets_prior", "current_liabilities_prior")
+        ),
+        "f_no_issue": F.when(F.coalesce("share_issue_ytd", F.lit(0.0)) > 0, 0)
+        .when(F.col("cfo_ytd").isNotNull(), 1)
+        .when(F.col("paid_in_capital") <= F.col("paid_in_capital_prior"), 1),
+        "f_margin_up": flag(
+            div("gross_profit_ytd", "revenue_ytd")
+            > div("gross_profit_ytd_prior", "revenue_ytd_prior")
+        ),
+        "f_turnover_up": flag(
+            div("revenue_ytd", "total_assets") > div("revenue_ytd_prior", "total_assets_prior")
+        ),
+    }
+    for name in F_CRITERIA:
+        wide = wide.withColumn(name, criteria[name])
+    passed = sum((F.coalesce(F.col(c), F.lit(0)) for c in F_CRITERIA), F.lit(0))
+    known = sum((F.col(c).isNotNull().cast("int") for c in F_CRITERIA), F.lit(0))
+    return wide.withColumn("f_score_n", known).withColumn("f_score", F.when(known > 0, passed))
+
+
 def kap_fundamentals(items: DataFrame) -> DataFrame:
     """Rapor başına geniş tablo: bilanço kalemleri + gelir/nakit kalemleri (YTD, önceki YTD, çeyrek).
 
     TMS 29 nedeniyle önceki dönem kolonları aynı raporda cari satın alma gücüne göre yeniden
     düzenlenmiştir; bu yüzden büyüme oranları (cari YTD / önceki YTD) reel büyümedir.
     Yıllıklandırma: YTD × 12 / ay sayısı (aynı satın alma gücünde kalmak için TTM yerine).
+    Bilançonun önceki dönem kolonu (`*_prior`) bir önceki yıl sonudur; Piotroski F-skoru
+    (`f_score`, `f_score_n`) yalnızca raporun kendi kolonlarından hesaplanır.
     """
     flows = (
         "revenue",
@@ -434,6 +511,7 @@ def kap_fundamentals(items: DataFrame) -> DataFrame:
         "d_and_a",
         "capex",
         "dividends_paid",
+        "share_issue",
     )
     stocks = (
         "total_assets",
@@ -466,6 +544,14 @@ def kap_fundamentals(items: DataFrame) -> DataFrame:
         ).alias(s)
         for s in stocks
     ]
+    aggs += [
+        F.max(
+            F.when(
+                (F.col("item") == s) & (F.col("col_kind") == "balance_prior"), F.col("value_try")
+            )
+        ).alias(f"{s}_prior")
+        for s in PRIOR_STOCKS
+    ]
     for f in flows:
         for kind, suffix in (
             ("ytd_current", "ytd"),
@@ -488,6 +574,7 @@ def kap_fundamentals(items: DataFrame) -> DataFrame:
     wide = wide.withColumn("ytd_months", F.when(months.between(1, 12), months))
     for f in flows:
         wide = wide.withColumn(f"{f}_ann", F.col(f"{f}_ytd") * 12 / F.col("ytd_months"))
+    wide = piotroski(wide)
     # Aynı dönem için birden fazla rapor (düzeltme, konsolide/solo): konsolide ve en yeni
     pref = F.when(F.col("consolidation") == "Konsolide", 0).otherwise(1)
     w = Window.partitionBy("symbol", "report_end").orderBy(pref, F.col("publish_ts").desc())
@@ -568,7 +655,11 @@ def bist_screen(
         "net_income_parent_ytd",
         "net_income_parent_ytd_prior",
         "operating_profit_ytd",
+        *[c for c in ("f_score", "f_score_n") if c in fund.columns],
     )
+    for c in ("f_score", "f_score_n"):
+        if c not in fund.columns:
+            fund = fund.withColumn(c, F.lit(None).cast("int"))
     df = feats.join(fund, "symbol", "left")
     net_debt = (
         F.coalesce("st_debt", F.lit(0))
@@ -684,7 +775,11 @@ def bist_screen(
     return out.drop(*[c for c in out.columns if c.startswith("_pr_")])
 
 
-def add_composite(df: DataFrame, key: str) -> DataFrame:
+F_FULL = len(F_CRITERIA)
+
+
+def add_composite(df: DataFrame, key: str, growth_reason: str = "güçlü reel büyüme") -> DataFrame:
+    has_f = "f_score" in df.columns
     composite = (
         0.25 * F.col("value_score")
         + 0.25 * F.col("quality_score")
@@ -698,9 +793,19 @@ def add_composite(df: DataFrame, key: str) -> DataFrame:
             F.array(
                 F.when(F.col("value_score") >= 0.8, F.lit("ucuz değerleme")),
                 F.when(F.col("quality_score") >= 0.8, F.lit("yüksek kârlılık/sağlam bilanço")),
-                F.when(F.col("growth_score") >= 0.8, F.lit("güçlü reel büyüme")),
+                F.when(F.col("growth_score") >= 0.8, F.lit(growth_reason)),
                 F.when(F.col("momentum_score") >= 0.8, F.lit("güçlü momentum")),
                 F.when(F.col("risk_score") >= 0.8, F.lit("düşük oynaklık")),
+                *(
+                    [
+                        F.when(
+                            (F.col("f_score_n") == F_FULL) & (F.col("f_score") >= 8),
+                            F.lit("F-skoru yüksek"),
+                        )
+                    ]
+                    if has_f
+                    else []
+                ),
             )
         ),
     )
@@ -716,6 +821,16 @@ def add_composite(df: DataFrame, key: str) -> DataFrame:
                     F.lit("bilanço verisi yok"),
                 ),
                 F.when(F.col("max_dd_1y") < -0.5, F.lit("1 yılda %50+ düşüş")),
+                *(
+                    [
+                        F.when(
+                            (F.col("f_score_n") >= F_FULL - 2) & (F.col("f_score") <= 2),
+                            F.lit("F-skoru zayıf"),
+                        )
+                    ]
+                    if has_f
+                    else []
+                ),
             )
         ),
     )
@@ -863,6 +978,9 @@ US_STOCK_CONCEPTS = {
 }
 
 
+US_GROWTH_ITEMS = ("revenue", "net_income")
+
+
 def _concept_priority(mapping: dict[str, list[str]]) -> DataFrame | list[tuple[str, str, int]]:
     return [
         (item, concept, i)
@@ -875,6 +993,9 @@ def us_fundamentals(facts: DataFrame) -> DataFrame:
     """SEC XBRL'den TTM akış kalemleri ve son bilanço kalemleri (şirket başına tek satır).
 
     TTM = son yıllık + son YTD - önceki yılın aynı YTD'si (yalnızca bilinen 'filed' verisiyle).
+    Bir yıl önceki TTM aynı yolla bir yıl geriden kurulur (önceki yıllık + önceki YTD - iki yıl
+    önceki YTD); büyüme = TTM / bir yıl önceki TTM - 1. İki yıl önceki ara dönem bulunamazsa
+    son mali yılın bir öncekine oranı kullanılır. Tutarlar nominal USD'dir.
     """
     spark = facts.sparkSession
     flow_map = spark.createDataFrame(
@@ -936,15 +1057,65 @@ def us_fundamentals(facts: DataFrame) -> DataFrame:
         .where("_rn = 1")
         .select("cik", "item", "y_end", "y_val", "p_val")
     )
-
-    ttm = annual.join(yp, ["cik", "item"], "left").withColumn(
-        "ttm",
-        F.when(
-            F.col("y_end") > F.col("a_end"), F.col("a_val") + F.col("y_val") - F.col("p_val")
-        ).otherwise(F.col("a_val")),
+    # İki yıl önceki aynı ara dönem ve bir önceki mali yıl: bir yıl önceki TTM için
+    ypp = ytd.join(prior, ["cik", "concept"]).where(
+        (F.abs(F.datediff("p_end", F.add_months("y_end", -24))) <= 15)
+        & (F.abs(F.col("p_dur") - F.col("y_dur")) <= 15)
     )
-    flows_wide = ttm.groupBy("cik").pivot("item", list(US_FLOW_CONCEPTS)).agg(F.first("ttm"))
-    flows_wide = flows_wide.select("cik", *[F.col(c).alias(f"{c}_ttm") for c in US_FLOW_CONCEPTS])
+    ypp = (
+        ypp.withColumn("_rn", F.row_number().over(w_p))
+        .where("_rn = 1")
+        .select("cik", "item", F.col("p_val").alias("pp_val"))
+    )
+    pa = annual.join(prior.withColumnRenamed("concept", "a_concept"), ["cik", "a_concept"]).where(
+        (F.abs(F.datediff("p_end", F.add_months("a_end", -12))) <= 15)
+        & F.col("p_dur").between(350, 380)
+    )
+    pa = (
+        pa.withColumn("_rn", F.row_number().over(w_p))
+        .where("_rn = 1")
+        .select("cik", "item", F.col("p_val").alias("pa_val"))
+    )
+
+    interim = F.col("y_end") > F.col("a_end")
+    ttm = (
+        annual.join(yp, ["cik", "item"], "left")
+        .join(ypp, ["cik", "item"], "left")
+        .join(pa, ["cik", "item"], "left")
+        .withColumn(
+            "ttm",
+            F.when(interim, F.col("a_val") + F.col("y_val") - F.col("p_val")).otherwise(
+                F.col("a_val")
+            ),
+        )
+        .withColumn(
+            "ttm_prior",
+            F.when(interim, F.col("pa_val") + F.col("p_val") - F.col("pp_val")).otherwise(
+                F.col("pa_val")
+            ),
+        )
+        .withColumn(
+            "growth",
+            F.coalesce(
+                F.when(F.col("ttm_prior") > 0, div("ttm", "ttm_prior") - 1),
+                F.when(F.col("pa_val") > 0, div("a_val", "pa_val") - 1),
+            ),
+        )
+    )
+    flows_wide = (
+        ttm.groupBy("cik")
+        .pivot("item", list(US_FLOW_CONCEPTS))
+        .agg(
+            F.first("ttm").alias("ttm"),
+            F.first("ttm_prior").alias("ttm_prior"),
+            F.first("growth").alias("growth"),
+        )
+    )
+    flows_wide = flows_wide.select(
+        "cik",
+        *[f"{c}_ttm" for c in US_FLOW_CONCEPTS],
+        *[f"{c}_{kind}" for c in US_GROWTH_ITEMS for kind in ("ttm_prior", "growth")],
+    )
 
     stocks = facts.join(F.broadcast(stock_map), "concept").where(F.col("start").isNull())
     w_s = Window.partitionBy("cik", "item").orderBy(
@@ -961,6 +1132,10 @@ def us_fundamentals(facts: DataFrame) -> DataFrame:
 
 
 def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame) -> DataFrame:
+    """Değer, kalite, büyüme, momentum ve risk skorlarıyla ABD taraması.
+
+    Büyüme skoru son 12 ay satışlarının bir yıl öncesine oranından gelir (nominal USD).
+    """
     feats = recent_only(features, "date")
     uni = universe.groupBy("symbol").agg(
         F.first("name", ignorenulls=True).alias("name"),
@@ -1008,6 +1183,7 @@ def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame)
             "roe",
             "op_margin",
             "debt_to_equity",
+            "revenue_growth",
             "mom_12_1",
             "ret_6m",
             "vol_3m",
@@ -1033,7 +1209,7 @@ def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame)
             )
             / 3,
         )
-        .withColumn("growth_score", F.lit(MISSING_SCORE))
+        .withColumn("growth_score", F.coalesce(F.col("_pr_revenue_growth"), F.lit(MISSING_SCORE)))
         .withColumn(
             "momentum_score",
             (
@@ -1044,7 +1220,7 @@ def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame)
         )
         .withColumn("risk_score", 1 - F.coalesce(F.col("_pr_vol_3m"), F.lit(MISSING_SCORE)))
     )
-    out = add_composite(df, "symbol")
+    out = add_composite(df, "symbol", growth_reason="güçlü satış büyümesi")
     return out.drop(*[c for c in out.columns if c.startswith("_pr_")])
 
 

@@ -406,3 +406,41 @@ def test_backtest_yearly_rows_use_matching_inflation(site):
     # Çizgilerin hepsi piyasa takvimindeki günlere oturur: grafikte boşluk kalmaz
     market = next(p for p in page["chart"]["paths"] if p["key"] == "piyasa")
     assert all(v is not None for v in market["v"])
+
+
+def test_new_pipeline_columns_appear_only_when_present(client, scratch_site, site):
+    """F-skoru ve ABD satış büyümesi: pipeline'ın yeni sürümü yüklenene kadar sütun gizli."""
+    from app import main
+
+    for name in ("bist_prices", "us_prices", "cpi", "usdtry", "bist_screen", "us_screen"):
+        shutil.copy(site / f"{name}.parquet", scratch_site / f"{name}.parquet")
+    db.reload()
+    assert "F-skoru" not in client.get("/bist").text
+    assert "Satış büyümesi" not in client.get("/abd").text
+    old_row = {"ticker": "A", "growth_score": 0.4}
+    cols = main.visible_cols(main.US_COLS, [old_row], main.US_NEEDS)
+    assert "growth_score" not in [c[0] for c in cols]  # sabit (nötr) skor gösterilmez
+
+    bist = pq.read_table(site / "bist_screen.parquet").to_pylist()
+    for i, r in enumerate(bist):
+        r["f_score"], r["f_score_n"] = (8, 9) if i == 0 else (None, 0)
+    pq.write_table(pa.Table.from_pylist(bist), scratch_site / "bist_screen.parquet")
+    us = pq.read_table(site / "us_screen.parquet").to_pylist()
+    for i, r in enumerate(us):
+        r["growth_score"], r["revenue_growth"] = i / len(us), 0.01 * i
+    pq.write_table(pa.Table.from_pylist(us), scratch_site / "us_screen.parquet")
+    fund = pq.read_table(site / "kap_fundamentals.parquet").to_pylist()
+    for r in fund:
+        r["f_score"], r["f_score_n"] = 7, 9
+    pq.write_table(pa.Table.from_pylist(fund), scratch_site / "kap_fundamentals.parquet")
+    db.reload()
+
+    assert "F-skoru" in client.get("/bist").text
+    page = client.get(f"/bist/{bist[0]['symbol']}").text
+    assert "Piotroski F-skoru" in page and "8 / 9" in page
+    assert "7<small" in page  # rapor geçmişi tablosunda dönem dönem
+    other = client.get(f"/bist/{bist[1]['symbol']}").text
+    assert "Piotroski F-skoru</abbr>" not in other
+    us_page = client.get("/abd").text
+    assert "Satış büyümesi" in us_page and "Büyüme" in us_page
+    assert "Satış büyümesi (12 ay, $)" in client.get(f"/abd/{us[3]['ticker']}").text
