@@ -1,5 +1,19 @@
 # İlerleme
 
+## 2026-12-19 (ikinci tur)
+
+### Olay kayıtlarının kaynak denetimi, yeni sepetler, ABD'de temettü
+
+- **Olay kayıtları (ADR-022):** 111 kaydın tamamı kaynak sayfasıyla cümle cümle karşılaştırıldı. 62 kayıt, kaynağın söylediğiyle sınırlı kalacak biçimde yeniden yazıldı; 11 kaydın kaynağı değiştirildi, 17 kayda ikinci kaynak eklendi (sayfada "+ kaynak" olarak görünür), iki endeks rakamı düzeltildi, doğrulanamayan üçü boşaltıldı. Düzeltilen kayıtlar ikinci kez denetlendi (62'den 60'ı eksiksiz, ikisi yeniden düzeltildi).
+- **Strateji testi (ADR-023):** F-skoru sepeti (dokuz ölçütü tam raporlar, eşitlikte düşük PD/DD) ve çok etkenli sepet (momentum, düşük oynaklık, değer sıralarının ortalaması). F-skoru sepeti, sütun veride yokken gizlidir.
+- **ABD'de temettü dahil getiri (ADR-026):** pipeline artık Tiingo `div_cash` ve Massive `us_dividends` ile `adj_close`'u nakit temettüye göre de düzeltir; `us_screen`'e son 12 ayın temettü verimi eklendi. Site, sütun veriye gelene kadar "temettüler hariç" notunu korur.
+- 173 test (24'ü yerel PySpark), ruff temiz.
+
+**Bu turda doğrulanamayan**
+
+- Pipeline değişiklikleri (F-skoru, ABD büyüme, temettü) hâlâ yalnızca sentetik veriyle sınandı: GitHub Actions faturalama kilidi sürdüğü için bundle deploy ve pipeline güncellemesi çalışmıyor. Canlı site bu sütunlar gelene kadar eski davranışı gösterir.
+- İlk turda eksiksiz çıkan 49 olay kaydı yeniden yazılmadı; denetçi alıntıları örneklemeyle kontrol edildi.
+
 ## 2026-12-19
 
 ### Geçmişe bakan analizler, strateji testi, pipeline eklemeleri
@@ -29,17 +43,15 @@
 
 - GitHub Actions faturalama kilidi sürdükçe CI, veri çekme ve bundle deploy çalışmaz: pipeline değişiklikleri (ABD büyüme, F-skoru) ancak kilit kalkınca ya da kod workspace'e elle aktarılınca devreye girer. Site o zamana kadar bu sütunları gizler.
 - `policy_rates` sitede ilk senkrondan sonra görünür; o zamana kadar TL faizi eğrisi 2019'dan (TLREF) başlar.
-- Seçilmiş olayların 111 kaynak bağlantısından 107'si açıldı; 4'ü otomatik istemciyi reddettiği (403) için denetlenemedi. Bağlantının açılması metnin her ayrıntısının o kaynakta geçtiğini kanıtlamaz; üç olayın kaynağı açılıp metinle karşılaştırıldı.
+- Seçilmiş olayların kaynak denetimi ikinci turda tamamlandı (yukarıda).
 - Strateji testi yalnızca BIST içindir; ABD evreni bugünkü endeks üyeleriyle kurulu olduğundan (hayatta kalma yanlılığı) ABD için sepet testi yapılmadı.
 - F-skoru etiket eşlemesine dayanır; gerçek KAP raporlarında ilk pipeline güncellemesinden sonra birkaç şirkette elle karşılaştırılmalı.
 
 **Devam listesi** (sırayla)
 
-1. Actions kilidi kalkınca: `deploy.yml` ile bundle deploy, pipeline güncellemesi; `gold.us_screen.revenue_growth` ve `silver.kap_fundamentals.f_score` dolu mu kontrol et.
-2. Bankaların KAP tablo düzeni (`banks*` rolleri) için kalem eşlemesi.
-3. ABD'de temettü dahil getiri (Tiingo `divCash`) ve tarihsel endeks üyeliği.
-4. Strateji testine F-skoru ve bileşik tarama skoru sepetleri (rapor yayın tarihine göre).
-5. Seçilmiş olay metinlerinin kaynaklarıyla tek tek karşılaştırılması (şimdiye dek üçü yapıldı).
+1. Actions kilidi kalkınca: `deploy.yml` ile bundle deploy, pipeline güncellemesi; `gold.us_screen.revenue_growth`, `gold.us_screen.dividend_yield` ve `silver.kap_fundamentals.f_score` dolu mu kontrol et; birkaç ABD hissesinde `adj_close` getirisini Tiingo'nun `adj_close` sütunuyla karşılaştır (ADR-026).
+2. Bankaların KAP tablo düzeni (`banks*` rolleri) için kalem eşlemesi. Gerçek bir banka raporundaki kalem adları görülmeden yazılamaz (kural 10); KAP'a erişim olan bir çalıştırmada örnek rapor indirilmeli.
+3. ABD'de tarihsel endeks üyeliği (hayatta kalma yanlılığı giderilince ABD için strateji testi).
 
 ## 2026-12-18
 
