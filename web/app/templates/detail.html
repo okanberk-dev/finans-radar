@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import heat, t, explain, stock_chart %}
+{% from "_macros.html" import heat, t, explain, stock_chart, move_context %}
 {% block title %}{{ symbol }}{% endblock %}
 {% block content %}
 {% set last = series_last %}
@@ -61,9 +61,35 @@
       <p>{{ t('adjusted', 'Düzeltilmiş') }} fiyat. Alttaki şerit, fiyatın o güne kadarki zirvesinin ne kadar altında olduğunu gösterir. Gölgeli alanlar {{ t('crisis', 'kriz dönemleri') }}dir; üzerine gelince adı görünür.</p>
     </div>
   </div>
-  {{ stock_chart('px', a.chart, a.lenses, market, a.crisis_list, 540, a.bench_label if a.has_bench else None, '5Y', a.has_bench) }}
+  {{ stock_chart('px', a.chart, a.lenses, market, a.crisis_list, 540, a.bench_label if a.has_bench else None, '5Y', a.has_bench, False, story.pins if story else None) }}
   {{ explain(['adjusted', 'drawdown', 'relative', 'market', 'crisis']) }}
 </section>
+
+{% if lookback %}
+<section id="ya-alsaydim">
+  <div class="sec-head"><div><h2>Ya alsaydım?</h2>
+    <p>Geçmişte {{ lookback.amount|num(0) }} TL'lik {{ symbol }} alınsaydı {{ lookback.end|tarih }} günü kaç TL ederdi; aynı para başka yerde olsaydı ne olurdu?{% if market == 'abd' %} Dolar fiyatı o günün kuruyla TL'ye çevrilir.{% endif %}</p></div>
+    <a href="/senaryo?v={{ lookback.key }}">Kendi senaryonu kur: tarih, tutar, düzenli alım</a></div>
+  <div class="panel flush table-wrap">
+    <table class="data">
+      <thead><tr><th class="l">Alım zamanı</th><th>Bugünkü değer</th><th>Nominal TL</th><th>Reel TL</th><th>Dolar</th>
+        {% for k, label in lookback.alts %}<th>{{ label }} olsaydı</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in lookback.rows %}
+        <tr>
+          <td class="l"><a href="/senaryo?v={{ lookback.key }}&t={{ r.start.isoformat() }}"><b>{{ r.label }}</b></a> <small class="muted">{{ r.start.strftime('%d.%m.%Y') }}</small></td>
+          <td><b>{{ r.final|num(0) }} TL</b></td>
+          {{ heat(r.nominal, 3.0, 0) }}{{ heat(r.real, 1.0, 0) }}{{ heat(r.usd, 1.0, 0) }}
+          {% for k, label in lookback.alts %}<td class="{{ 'warn' if r.alts[k] and r.alts[k] > r.final else 'muted' }}">{{ r.alts[k]|num(0) }}{{ ' TL' if r.alts[k] else '' }}</td>{% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:6px">Turuncu yazılan seçenekler aynı dönemde hisseden daha fazla kazandırmıştır. İşlem maliyeti ve vergi düşülmemiştir.</p>
+  {{ explain(['whatif', 'reel', 'usd'], 'Bu tablo nasıl okunur?') }}
+</section>
+{% endif %}
 
 <section>
   <div class="sec-head"><div><h2>Risk ve getiri profili</h2>
@@ -147,6 +173,72 @@
   </div>
   {{ explain(['crisis', 'after_1y']) }}
 </section>
+{% endif %}
+
+{% if story %}
+<section id="sert-gunler">
+  <div class="sec-head"><div><h2>En sert günler ve o günlerin haberleri</h2>
+    <p>Hissenin {{ 'piyasanın o günkü hareketinden arındırılmış ' if story.has_bench }}en büyük günlük yükseliş ve düşüşleri; yanlarında bir önceki işlem gününden o güne kadar yayımlanan {{ 'KAP bildirimleri' if market == 'bist' else 'SEC başvuruları' }} ve o günün bilinen piyasa olayı. Art arda gelen günler tek olay sayılır. Bir bildirimin aynı güne denk gelmesi, hareketin nedeni olduğunu kanıtlamaz.</p></div></div>
+  <div class="cols wide">
+    {% for title, rows in [('En sert yükselişler', story.top.up), ('En sert düşüşler', story.top.down)] %}
+    <div>
+      <h3 class="sub">{{ title }}</h3>
+      <ol class="daylist">
+      {% for x in rows %}
+        <li>
+          <div class="when"><b class="{{ x.ret|sign }}">{{ x.ret|pct }}</b>
+            {% if x.days > 1 %}<time>{{ x.first.strftime('%d.%m') }} – {{ x.date|tarih }}</time><small class="muted">{{ x.days }} işlem günü art arda</small>
+            {% else %}<time>{{ x.date|tarih }}</time>{% endif %}
+            {% if x.mkt is not none %}<small class="muted">piyasa {{ x.mkt|pct }}</small>{% endif %}</div>
+          <div>
+            {% if x.with_market %}<p class="ctx"><span class="tag">Piyasayla birlikte</span> <span class="muted">O gün piyasanın geneli de sert hareket etti.</span></p>{% endif %}
+            {% for n in x.news %}
+              {% if market == 'bist' %}
+              <p class="ctx"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.subject or 'Bildirim' }}</a> <small class="muted">{{ n.publish_ts.strftime('%d.%m %H:%M') if n.publish_ts else '' }}</small>{% if n.disclosure_class == 'ODA' %} <span class="tag oda">Özel durum</span>{% endif %}{% if n.summary and n.summary != n.subject %}<br><span class="muted">{{ n.summary|truncate(180, True, '…') }}</span>{% endif %}</p>
+              {% else %}
+              {% set labels = n['items']|sec_items %}
+              <p class="ctx"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.form }}: {{ labels|join(', ') if labels else SEC_FORMS.get(n.form, n.description or '') }}</a> <small class="muted">{{ n.filing_date.strftime('%d.%m.%Y') if n.filing_date else '' }}</small></p>
+              {% endif %}
+            {% endfor %}
+            {% if x.news_more %}<p class="ctx muted">+{{ x.news_more }} bildirim daha (aşağıdaki akışta).</p>{% endif %}
+            {% if not x.news %}<p class="ctx muted">{% if news_since and x.date < news_since %}Bu tarih için bildirim kaydı yok (kayıtlar {{ news_since.strftime('%m.%Y') }} tarihinde başlıyor).{% elif news_since %}O gün ve bir önceki işlem günü bildirim yayımlanmamış.{% else %}Bildirim verisi henüz yüklenmedi.{% endif %}</p>{% endif %}
+            {{ move_context(x) }}
+          </div>
+        </li>
+      {% endfor %}
+      </ol>
+    </div>
+    {% endfor %}
+  </div>
+  {{ explain(['abnormal', 'relative', 'kap' if market == 'bist' else 'sec'], 'Bu günler nasıl seçiliyor?') }}
+</section>
+
+{% if story.episodes.up or story.episodes.down %}
+<section>
+  <div class="sec-head"><div><h2>En büyük yükseliş ve düşüş dönemleri</h2>
+    <p>Fiyatın en az %30 geri dönmeden sürdürdüğü hareketler ({{ 'TL' if market == 'bist' else 'dolar' }}, düzeltilmiş fiyat). Düşüşlerde eski zirvenin yeniden görülmesinin ne kadar sürdüğü de yer alır.</p></div></div>
+  <div class="cols wide">
+    {% for title, rows, kind in [('Yükselişler', story.episodes.up, 'up'), ('Düşüşler', story.episodes.down, 'down')] %}
+    <div class="panel flush table-wrap">
+      <table class="data">
+        <thead><tr><th class="l">{{ title }}</th><th>Değişim</th><th>Süre</th>{% if kind == 'down' %}<th>Toparlanma</th>{% endif %}<th class="l">Denk gelen olaylar</th></tr></thead>
+        <tbody>
+        {% for e in rows %}
+          <tr>
+            <td class="l">{{ e.start.strftime('%d.%m.%Y') }} – {{ e.end.strftime('%d.%m.%Y') }}{% if e.ongoing %} <small class="muted">sürüyor</small>{% endif %}</td>
+            {{ heat(e.ret, 2.0 if kind == 'up' else 0.8, 0) }}
+            <td>{{ (e.days / 30.44)|round|int }} ay</td>
+            {% if kind == 'down' %}<td>{% if e.recovery_days is not none %}{{ (e.recovery_days / 30.44)|round|int }} ay{% else %}<span class="muted">dönmedi</span>{% endif %}</td>{% endif %}
+            <td class="note">{{ e.crises|join(', ') }}{% if e.crises %} · {% endif %}<a class="src" href="{{ e.search }}" target="_blank" rel="noopener nofollow">dönemin haberleri</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
 {% endif %}
 
 {% if s %}

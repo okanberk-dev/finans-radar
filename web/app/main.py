@@ -7,7 +7,7 @@ import json
 import logging
 import math
 import threading
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -19,7 +19,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import Undefined
 from markupsafe import Markup
 
-from . import analytics, auth, config, crises, db, glossary, sync
+from . import analytics, auth, backtest, config, crises, db, glossary, moves, scenario, sync
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx her isteği önceden imzalı (gizli) adresleriyle yazar; yalnızca uyarılar
@@ -98,7 +98,32 @@ def to_json(obj: Any) -> str:
     return Markup(text)
 
 
-templates.env.filters.update(num=tr_num, pct=tr_pct, big=tr_big, sign=sign_class, tojs=to_json)
+AYLAR = (
+    "Ocak",
+    "Şubat",
+    "Mart",
+    "Nisan",
+    "Mayıs",
+    "Haziran",
+    "Temmuz",
+    "Ağustos",
+    "Eylül",
+    "Ekim",
+    "Kasım",
+    "Aralık",
+)
+
+
+def tr_date(d: Any) -> str:
+    """Tarih -> '5 Ocak 2015' (cümle içinde okunaklı uzun biçim)."""
+    if not isinstance(d, (date, datetime)):
+        return "–"
+    return f"{d.day} {AYLAR[d.month - 1]} {d.year}"
+
+
+templates.env.filters.update(
+    num=tr_num, pct=tr_pct, big=tr_big, sign=sign_class, tojs=to_json, tarih=tr_date
+)
 # Statik dosyalar değişince tarayıcı önbelleği yenilensin: içerik özeti sürüm olarak eklenir
 STATIC_VER = hashlib.sha256(
     b"".join((HERE / "static" / n).read_bytes() for n in ("app.js", "style.css"))
@@ -530,6 +555,9 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
     return render(
         request,
         "detail.html",
+        story=moves.stock_story(series, "bist", symbol, name, news_loader("bist", symbol)),
+        news_since=news_since("bist", symbol),
+        lookback=scenario.lookback("bist", symbol),
         market="bist",
         symbol=symbol,
         name=name,
@@ -547,6 +575,39 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         news=news,
         currency="TL",
     )
+
+
+def news_loader(market: str, symbol: str):  # type: ignore[no-untyped-def]
+    """Verilen tarih pencerelerindeki KAP bildirimlerini ya da SEC başvurularını getirir."""
+    table, key, day = (
+        ("kap_news", "symbol", "publish_ts::DATE")
+        if market == "bist"
+        else ("sec_filings", "ticker", "filing_date::DATE")
+    )
+
+    def load(windows: list[tuple[date, date]]) -> list[dict]:
+        if not windows or not _need(table):
+            return []
+        where = " OR ".join(f"({day} BETWEEN ? AND ?)" for _ in windows)
+        params: list[Any] = [symbol]
+        for a, b in windows:
+            params += [a, b]
+        return db.rows(f"SELECT * FROM {table} WHERE {key} = ? AND ({where})", params)
+
+    return load
+
+
+def news_since(market: str, symbol: str) -> date | None:
+    """Bu hisse için haber kaydının başladığı gün (daha eski hareketlerde haber aranmaz)."""
+    table, key, day = (
+        ("kap_news", "symbol", "publish_ts")
+        if market == "bist"
+        else ("sec_filings", "ticker", "filing_date")
+    )
+    if not _need(table):
+        return None
+    row = db.one(f"SELECT min({day})::DATE AS d FROM {table} WHERE {key} = ?", [symbol])
+    return row["d"] if row else None
 
 
 US_COLS = [
@@ -688,12 +749,16 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         if _need("sec_filings")
         else None
     )
+    us_name = (screen or {}).get("name") or ticker
     return render(
         request,
         "detail.html",
+        story=moves.stock_story(series, "abd", ticker, us_name, news_loader("abd", ticker)),
+        news_since=news_since("abd", ticker),
+        lookback=scenario.lookback("abd", ticker),
         market="abd",
         symbol=ticker,
-        name=(screen or {}).get("name") or ticker,
+        name=us_name,
         s=screen,
         series_last=series[-1] if series else None,
         first_date=series[0]["date"] if series else None,
@@ -781,6 +846,147 @@ def news_page(request: Request, sinif: str = "ODA", q: str = "") -> HTMLResponse
             "ORDER BY coalesce(accepted_ts, filing_date) DESC LIMIT 200"
         )
     return render(request, "haberler.html", kap=kap, sec=sec, sinif=sinif, q=q)
+
+
+# (işlem günü sayısı, etiket)
+PERIODS = {
+    "1g": (1, "Son işlem günü"),
+    "1h": (5, "Son 1 hafta"),
+    "1a": (21, "Son 1 ay"),
+    "3a": (63, "Son 3 ay"),
+    "1y": (252, "Son 1 yıl"),
+}
+MOVER_MARKETS = {
+    # tablo, anahtar, hacim, likit sayılan hisse sayısı, endeks, haber tablosu, tarama tablosu
+    "bist": ("bist_prices", "symbol", "traded_value", 200, "bist_ew", "kap_news", "bist_screen"),
+    "abd": ("us_prices", "ticker", "value_traded", 600, "us_ew", "sec_filings", "us_screen"),
+}
+
+
+def movers(market: str, sessions: int, top: int = 15) -> dict[str, Any] | None:
+    """Dönemin en çok yükselen ve düşen likit hisseleri; dönem içindeki haberleriyle."""
+    table, key, tv, liquid_n, bench, news_table, screen = MOVER_MARKETS[market]
+    if not _need(table):
+        return None
+    span = db.one(
+        f"SELECT max(d) AS d1, min(d) AS d0 FROM (SELECT DISTINCT date::DATE AS d FROM {table} "
+        f"WHERE date IS NOT NULL ORDER BY d DESC LIMIT {int(sessions) + 1})"
+    )
+    if not span or span["d0"] is None or span["d0"] == span["d1"]:
+        return None
+    d0, d1 = span["d0"], span["d1"]
+    rows = db.rows(
+        f"""
+        WITH last AS (
+          SELECT {key} AS k, adj_close AS p1, close FROM {table}
+          WHERE date::DATE = ? AND adj_close > 0),
+        ref AS (
+          SELECT {key} AS k, arg_max(adj_close, date) AS p0 FROM {table}
+          WHERE date::DATE <= ? AND date::DATE >= ? AND adj_close > 0 GROUP BY 1),
+        liq AS (
+          SELECT {key} AS k, avg(coalesce({tv}, 0)) AS tv FROM {table}
+          WHERE date::DATE > ? GROUP BY 1)
+        SELECT last.k AS symbol, last.close, last.p1 / ref.p0 - 1 AS ret, liq.tv,
+               row_number() OVER (ORDER BY liq.tv DESC) AS liq_rank
+        FROM last JOIN ref USING (k) JOIN liq USING (k)
+        """,
+        [d1, d0, d0 - timedelta(days=10), d1 - timedelta(days=90)],
+    )
+    rows = [r for r in rows if r["liq_rank"] <= liquid_n and _ok(r["ret"])]
+    mkt = None
+    if _need(bench):
+        m = db.one(
+            f"SELECT (SELECT idx FROM {bench} WHERE date::DATE <= ? ORDER BY date DESC LIMIT 1) AS a, "
+            f"(SELECT idx FROM {bench} WHERE date::DATE <= ? ORDER BY date DESC LIMIT 1) AS b",
+            [d0, d1],
+        )
+        if m and m["a"] and m["b"]:
+            mkt = m["b"] / m["a"] - 1
+    names = {}
+    if _need(screen):
+        names = {r["k"]: r["name"] for r in db.rows(f"SELECT {key} AS k, name FROM {screen}")}
+    up = sorted(rows, key=lambda r: r["ret"], reverse=True)[:top]
+    down = sorted(rows, key=lambda r: r["ret"])[:top]
+    picked = {r["symbol"] for r in up + down}
+    news: dict[str, list[dict]] = {}
+    if picked and _need(news_table):
+        marks = ", ".join("?" for _ in picked)
+        if market == "bist":
+            found = db.rows(
+                f"SELECT symbol AS k, publish_ts AS ts, subject AS title, url, disclosure_class "
+                f"FROM kap_news WHERE symbol IN ({marks}) AND publish_ts::DATE BETWEEN ? AND ? "
+                "ORDER BY (disclosure_class = 'ODA') DESC, publish_ts DESC",
+                [*picked, d0, d1],
+            )
+        else:
+            found = db.rows(
+                f"SELECT ticker AS k, filing_date AS ts, form, items, url FROM sec_filings "
+                f"WHERE ticker IN ({marks}) AND filing_date::DATE BETWEEN ? AND ? "
+                "AND form IN ('8-K', '10-Q', '10-K') ORDER BY filing_date DESC",
+                [*picked, d0, d1],
+            )
+            for f in found:
+                labels = sec_item_labels(f.get("items"))
+                f["title"] = f"{f['form']}: " + (
+                    ", ".join(labels[:2]) or SEC_FORMS.get(f["form"], "")
+                )
+        for f in found:
+            news.setdefault(f["k"], []).append(f)
+    for r in up + down:
+        r["name"] = names.get(r["symbol"])
+        r["rel"] = (1 + r["ret"]) / (1 + mkt) - 1 if mkt is not None and mkt > -1 else None
+        items = news.get(r["symbol"], [])
+        r["news"], r["news_more"] = items[:2], max(len(items) - 2, 0)
+    return {"up": up, "down": down, "from": d0, "to": d1, "market_ret": mkt, "count": len(rows)}
+
+
+@app.get("/hareketler", response_class=HTMLResponse)
+def movers_page(request: Request, p: str = "bist", d: str = "1a") -> HTMLResponse:
+    """Dönemin en çok yükselen ve düşenleri; piyasanın tarihindeki en sert günler."""
+    p = p if p in MOVER_MARKETS else "bist"
+    d = d if d in PERIODS else "1a"
+    idx = index_series(BENCH[p], p)
+    return render(
+        request,
+        "hareketler.html",
+        p=p,
+        d=d,
+        periods=PERIODS,
+        m=movers(p, PERIODS[d][0]),
+        days=moves.market_days([{"date": r["date"], "adj_close": r["n"]} for r in idx["series"]], p)
+        if idx
+        else None,
+        catalog=moves.catalog(p),
+        link_prefix=f"/{p}/",
+    )
+
+
+@app.get("/strateji", response_class=HTMLResponse)
+def strategy_page(request: Request, maliyet: str = "0.2", yil: str = "") -> HTMLResponse:
+    """Strateji testi: kural tabanlı sepetlerin geçmiş performansı."""
+    try:
+        cost = float(maliyet.replace(",", "."))
+    except ValueError:
+        cost = 0.2
+    year = int(yil) if yil.isdigit() else None
+    return render(request, "strateji.html", **backtest.page(cost, year))
+
+
+@app.get("/senaryo", response_class=HTMLResponse)
+def scenario_page(
+    request: Request,
+    v: str = "",
+    h: str = "",
+    t: str = "",
+    bitis: str = "",
+    tutar: str = "",
+    mod: str = "tek",
+    sabit: str = "",
+) -> HTMLResponse:
+    """Ya alsaydım? Geçmişte yapılmış bir yatırımın bugünkü değeri ve alternatifleri."""
+    return render(
+        request, "senaryo.html", **scenario.page(v, h, t, bitis, tutar, mod, endeksli=not sabit)
+    )
 
 
 @app.get("/rehber", response_class=HTMLResponse)

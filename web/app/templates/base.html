@@ -26,10 +26,13 @@
     </a>
     <nav class="main" aria-label="Bölümler">
       <a href="/" class="{{ 'on' if active == 'index' }}">Radar</a>
-      <a href="/bist" class="{{ 'on' if market == 'bist' }}">BIST</a>
-      <a href="/abd" class="{{ 'on' if market == 'abd' }}">ABD</a>
+      <a href="/bist" class="{{ 'on' if market == 'bist' and active in ('list', 'detail') }}">BIST</a>
+      <a href="/abd" class="{{ 'on' if market == 'abd' and active in ('list', 'detail') }}">ABD</a>
+      <a href="/senaryo" class="{{ 'on' if active == 'senaryo' }}">Ya alsaydım?</a>
+      <a href="/hareketler" class="{{ 'on' if active == 'hareketler' }}">Hareketler</a>
       <a href="/haberler" class="{{ 'on' if active == 'haberler' }}">Haberler</a>
       <a href="/krizler" class="{{ 'on' if active == 'krizler' }}">Krizler</a>
+      <a href="/strateji" class="{{ 'on' if active == 'strateji' }}">Strateji testi</a>
       <a href="/varliklar" class="{{ 'on' if active == 'assets' }}">Varlıklar</a>
       <a href="/konut" class="{{ 'on' if active == 'konut' }}">Konut</a>
       <a href="/otomobil" class="{{ 'on' if active == 'otomobil' }}">Otomobil</a>

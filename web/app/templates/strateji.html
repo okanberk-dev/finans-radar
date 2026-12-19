@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% from "_macros.html" import heat, t, explain %}
+{% block title %}Strateji testi{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Strateji testi</h1>
+    <p class="lede">Basit bir kuralla her ay hisse seçilseydi sonuç ne olurdu? Bu sayfa, sitedeki tarama fikirlerinin geçmişte işe yarayıp yaramadığını sınar: her ay sonunda yalnızca o güne kadar bilinen veriyle {{ basket }} hisse seçilir, eşit ağırlıkla alınır ve bir ay tutulur. Sonuç bir tarama sinyalidir; ileriye dönük bir vaat değildir.</p>
+  </div>
+</section>
+
+{% if not ready %}
+<section><p class="empty">Strateji testi henüz hesaplanmadı. Hesap, fiyat verisi senkronlandıktan sonra kendiliğinden yapılır.</p></section>
+{% else %}
+<section>
+  <form class="controls" method="get" action="/strateji">
+    <label class="inline">Başlangıç yılı
+      <select name="yil" onchange="this.form.submit()">
+        {% for y in years %}<option value="{{ y }}" {{ 'selected' if y == start_year }}>{{ y }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="inline">İşlem maliyeti (tek yön)
+      <select name="maliyet" onchange="this.form.submit()">
+        {% for c in [0, 0.1, 0.2, 0.5, 1.0] %}<option value="{{ c }}" {{ 'selected' if (c - cost)|abs < 0.001 }}>%{{ c|num(1) }}</option>{% endfor %}
+      </select>
+    </label>
+    <noscript><button class="primary">Uygula</button></noscript>
+  </form>
+
+  <div class="controls" id="bt-controls">
+    <div class="seg" role="group" aria-label="Mercek">
+      <button type="button" data-lens="n" data-c="nom" class="on">Nominal TL</button>
+      <button type="button" data-lens="r" data-c="real">Reel TL</button>
+      <button type="button" data-lens="u" data-c="usd">Dolar</button>
+    </div>
+    <div class="toggles"><button type="button" class="toggle on" data-log>Log ölçek</button></div>
+  </div>
+  <div class="chart" id="bt" style="height:480px" role="img" aria-label="Strateji sepetlerinin değeri"></div>
+  <script>window.addEventListener('load', () => FR.scenario('bt', {{ chart|tojs }}, { log: true }));</script>
+  <p class="small muted" style="margin-top:6px">Her çizgi başlangıçta 100'dür. Maliyet düşülmüş getirilerdir. Bir stratejinin verisi daha geç başlıyorsa çizgisi o tarihten itibaren görünür.</p>
+</section>
+
+<section>
+  <div class="sec-head"><div><h2>Sonuçlar</h2>
+    <p>{{ start_year }} yılından {{ last|tarih }} gününe. Yıllık getiriler bileşiktir. “Reel”, enflasyondan arındırılmış getiridir; uzun dönemde asıl bakılması gereken sütun budur.</p></div></div>
+  <div class="panel flush table-wrap">
+    <table class="data">
+      <thead><tr>
+        <th class="l">Strateji</th><th>Yıllık nominal</th><th>Yıllık reel</th><th>Yıllık dolar</th>
+        <th>{{ t('vol', 'Oynaklık') }}</th><th>{{ t('max_dd', 'En büyük düşüş') }}</th>
+        <th>Piyasayı geçtiği ay</th><th>{{ t('turnover', 'Aylık değişim') }}</th><th>Maliyetin etkisi</th><th>En kötü ay</th>
+      </tr></thead>
+      <tbody>
+      {% for s in table %}
+        <tr class="{{ 'sub' if not s.stats }}">
+          <td class="l"><b>{{ s.label }}</b><br><small class="muted">{{ s.rule }}</small>{% if s.stats and s.since.year > start_year %}<br><small class="warn">{{ s.since.strftime('%m.%Y') }} tarihinden beri</small>{% endif %}</td>
+          {% if s.stats %}
+            <td class="{{ s.stats.cagr|sign }}">{{ s.stats.cagr|pct }}</td>
+            {{ heat(s.stats.real, 0.25) }}
+            {{ heat(s.stats.usd, 0.25) }}
+            <td>{{ s.stats.vol|pct(0) }}</td>
+            <td class="neg">{{ s.stats.max_dd|pct(0) }}</td>
+            <td>{{ s.beat|pct(0) }}</td>
+            <td>{{ s.turnover|pct(0) }}</td>
+            <td class="{{ 'neg' if s.cost_drag and s.cost_drag > 0.0005 }}">{% if s.turnover is not none %}{{ ('−' if s.cost_drag and s.cost_drag > 0.0005 else '') }}{{ s.cost_drag|pct }}{% else %}–{% endif %}</td>
+            <td class="neg">{{ s.stats.worst|pct }}</td>
+          {% else %}
+            <td colspan="9" class="l muted">Bu strateji için yeterli veri yok (en az 12 ay ve her ay en az 40 aday hisse gerekir).</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ explain(['backtest', 'turnover', 'reel', 'max_dd'], 'Bu sonuçlar nasıl hesaplanıyor?') }}
+</section>
+
+{% if year_rows %}
+<section>
+  <div class="sec-head"><div><h2>Yıl yıl</h2>
+    <p>{{ 'Enflasyondan arındırılmış (reel) yıllık getiriler.' if real_years else 'Nominal yıllık getiriler.' }} Bir stratejinin her yıl kazandırmadığını, kötü yılların ne kadar sürebildiğini gösterir.</p></div></div>
+  <div class="panel flush table-wrap tall">
+    <table class="data">
+      <thead><tr><th class="l">Yıl</th>{% if real_years %}<th>Enflasyon</th>{% endif %}{% for k, label in year_keys %}<th>{{ label }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for y in year_rows %}
+        <tr><td class="l"><b>{{ y.year }}</b></td>{% if real_years %}<td>{{ y.infl|pct(0) }}</td>{% endif %}
+          {% for k, label in year_keys %}{{ heat(y.vals[k], 0.6, 0) }}{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if holdings %}
+<section>
+  <div class="sec-head"><div><h2>Bu ayın sepetleri</h2>
+    <p>{{ holdings_month.strftime('%m.%Y') if holdings_month else '' }} sonu verisiyle kuralların seçtiği hisseler. Bu bir tarama sinyalidir, al-sat önerisi değildir.</p></div></div>
+  <div class="cols">
+    {% for key, items in holdings.items() %}
+    <div class="panel">
+      <h3>{{ strategies[key][0] }}</h3>
+      <p class="small muted" style="margin:4px 0 10px">{{ strategies[key][2] }}</p>
+      <p>{% for h in items %}<a class="chip" href="/bist/{{ h.symbol }}" title="{{ h.name or '' }}">{{ h.symbol }}</a>{% endfor %}</p>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section>
+  <div class="sec-head"><div><h2>Bu testin sınırları</h2></div></div>
+  <ul class="limits">
+    <li><b>Geçmiş, geleceğin güvencesi değildir.</b> Bir kuralın geçmişte işe yaraması tesadüf olabilir; aynı veride ne kadar çok kural denenirse “iyi görünen” bir tane bulmak o kadar kolaylaşır. Buradaki kurallar bilinen, basit ve önceden seçilmiş kurallardır; yine de sonuçlar temkinle okunmalıdır.</li>
+    <li><b>Geleceği görmez.</b> Evren bir önceki ayın işlem hacmiyle, seçim ay sonuna kadar oluşmuş fiyatlarla yapılır. Değer stratejisi bilançoyu, KAP'ta yayımlandığı günden sonra kullanır.</li>
+    <li><b>Kottan çıkan hisseler.</b> İşlem görmeyi bırakan bir hisse sepetteyken son fiyatıyla değerlenir; iflas eden bir şirketin gerçek kaybı bundan büyük olabilir.</li>
+    <li><b>Maliyet ve uygulanabilirlik.</b> Yalnızca sepete giren ve çıkan hisseler için maliyet düşülür; vergi, fiyat adımı, tavan ve taban günlerinde emir gerçekleşmemesi hesaba katılmaz. Büyük tutarlarla aynı fiyatlardan işlem yapılamayabilir.</li>
+    <li><b>Yalnızca Borsa İstanbul.</b> ABD verisi bugünkü endeks üyeleriyle sınırlı olduğundan (geçmişte endeksten çıkanlar yok) orada benzer bir test yanıltıcı olurdu.</li>
+  </ul>
+  <p class="small muted" style="margin-top:10px">{{ DISCLAIMER }}</p>
+</section>
+{% endif %}
+{% endblock %}
