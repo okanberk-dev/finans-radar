@@ -254,6 +254,29 @@ def test_fscore_basket_takes_highest_complete_scores(site):
     assert min(held.values()) >= max(outside)
 
 
+def test_backtest_table_from_an_older_version_is_rebuilt(scratch_site, site):
+    """Yeni sepet eklenen sürüm açıldığında eski tablo bir sonraki senkron beklenmeden yenilenir."""
+    for name in ("bist_prices", "kap_fundamentals"):
+        shutil.copy(site / f"{name}.parquet", scratch_site / f"{name}.parquet")
+    db.reload()
+    assert backtest.stale()  # tablo yok
+    backtest.build()
+    db.reload()
+    assert not backtest.stale()
+    old = pq.read_table(scratch_site / "bt_monthly.parquet")
+    old = old.filter(pc.not_equal(old["strategy"], "cok_etkenli"))
+    pq.write_table(old, scratch_site / "bt_monthly.parquet")
+    db.reload()
+    assert backtest.stale()
+    # bilanço verisi olmayan kurulumda değer ve çok etkenli sepetler hiç olmaz: bu eski sayılmaz
+    (scratch_site / "kap_fundamentals.parquet").unlink()
+    (scratch_site / "bt_monthly.parquet").unlink()
+    db.reload()
+    backtest.build()
+    db.reload()
+    assert not backtest.stale()
+
+
 def test_us_price_note_follows_the_pipeline_version(scratch_site, site):
     """ABD fiyat notu, temettü düzeltmesi veriye gelmeden 'temettü dahil' demez."""
     for name in ("us_prices", "usdtry", "us_screen"):

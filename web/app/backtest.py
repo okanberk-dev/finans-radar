@@ -327,6 +327,22 @@ def _tr_short(x: float) -> str:
     return (text[:-1] if text.endswith("0") else text).replace(".", ",")
 
 
+def stale() -> bool:
+    """Tablo yok ya da eski sürümle kurulmuş (yeni eklenen bir sepeti içermiyor).
+
+    Bilanço verisi olmayan kurulumda değer ve çok etkenli sepetler hiç oluşmaz; bu eski sayılmaz.
+    """
+    if not db.has("bt_monthly"):
+        return True
+    built = {r["strategy"] for r in db.rows("SELECT DISTINCT strategy FROM bt_monthly")}
+    if not built:
+        return False
+    needs_fundamentals = {"deger", "cok_etkenli"}
+    if not (set(STRATEGIES) - OPTIONAL - needs_fundamentals) <= built:
+        return True
+    return "deger" in built and "cok_etkenli" not in built
+
+
 def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]:
     """Strateji sayfasının verisi. cost_pct: tek yönlü işlem maliyeti (%)."""
     cost_pct = max(0.0, min(cost_pct, 5.0))
