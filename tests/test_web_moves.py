@@ -182,8 +182,22 @@ def test_event_catalog_is_consistent():
         assert e.day.weekday() < 5, f"{e.day} hafta sonu"
         assert e.url.startswith("https://") and e.source and e.title and len(e.text) > 40
         assert e.move is None or 0.005 < abs(e.move) < 0.25, (e.day, e.move)
+        for name, url in e.also:
+            assert name and url.startswith("https://") and url != e.url, (e.day, name)
     assert sum(e.region == "TR" for e in events.EVENTS) >= 40
     assert sum(e.region == "US" for e in events.EVENTS) >= 40
+
+
+def test_extra_sources_reach_the_page_data():
+    # rakamı bir kaynak, nedeni başka bir kaynak veriyorsa ikisi de gösterilir
+    ev = events.on(date(2008, 10, 10), "TR")
+    assert ev["source"] and len(ev["also"]) == 1
+    ctx = moves.context({"date": date(2008, 10, 10)}, "bist")
+    assert ctx[0]["kind"] == "event" and ctx[0]["also"] == ev["also"]
+    row = next(
+        r for g in moves.catalog("bist") for r in g["rows"] if r["day"] == date(2008, 10, 10)
+    )
+    assert row["also"] == ev["also"]
 
 
 def test_catalog_groups_by_year_newest_first():

@@ -82,7 +82,7 @@
 {% if catalog %}
 <section id="tarihce">
   <div class="sec-head"><div><h2>{{ 'Borsa İstanbul' if p == 'bist' else 'ABD borsaları' }} tarihinden sert günler: ne olmuştu?</h2>
-    <p>{{ 'BIST 100' if p == 'bist' else 'S&P 500' }} endeksinin en sert hareket ettiği günlerden, nedeni kaynağıyla belgelenebilenler. Yüzde, resmi endeksin o günkü değişimidir. Liste elle derlenmiştir ve eksiksiz değildir; her satırdaki bağlantıdan o günlerin haberlerine ulaşabilirsiniz.</p></div></div>
+    <p>{{ 'BIST 100' if p == 'bist' else 'S&P 500' }} endeksinin en sert hareket ettiği günlerden, nedeni kaynağıyla belgelenebilenler. Yüzde, resmi endeksin o günkü değişimidir; doğrulanamayan günlerde gösterilmez. Notlar yalnızca gösterilen kaynakta yazanı aktarır. Liste elle derlenmiştir ve eksiksiz değildir; her satırdaki bağlantıdan o günlerin haberlerine ulaşabilirsiniz.</p></div></div>
   {% for g in catalog %}
   <details class="years"{{ ' open' if loop.index <= 3 }}>
     <summary><b>{{ g.year }}</b> <span class="muted">{{ g.rows|length }} gün</span></summary>
@@ -92,7 +92,7 @@
         <div class="when">{% if e.move is not none %}<b class="{{ e.move|sign }}">{{ e.move|pct(2) }}</b>{% endif %}<time>{{ e.day|tarih }}</time></div>
         <div>
           <p class="ctx"><b>{{ e.title }}.</b> {{ e.text }}</p>
-          <a class="src" href="{{ e.url }}" target="_blank" rel="noopener nofollow">Kaynak: {{ e.source }}</a>
+          <a class="src" href="{{ e.url }}" target="_blank" rel="noopener nofollow">Kaynak: {{ e.source }}</a>{% for s in e.also %} <a class="src" href="{{ s[1] }}" target="_blank" rel="noopener nofollow">+ {{ s[0] }}</a>{% endfor %}
           &nbsp;·&nbsp; <a class="src" href="{{ e.search }}" target="_blank" rel="noopener nofollow">O günlerin haberlerini ara</a>
         </div>
       </li>

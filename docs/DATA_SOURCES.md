@@ -23,7 +23,7 @@ connector dosyalarının başında da yazılıdır.
 ## Haberler ve olay açıklamaları (site)
 
 - **Şirket haberleri:** yalnızca KAP bildirimleri (`kap.disclosures`) ve SEC bildirimleri (`sec.filings`); sert fiyat hareketlerinin altında, yayın zamanına göre listelenir.
-- **Seçilmiş piyasa olayları:** `web/app/events.py` içinde elle derlenmiş, her biri kaynak bağlantılı kısa özetler (Türkiye ve ABD). Metinler kendi cümlelerimizdir; haber sitelerinden metin kopyalanmaz, sayfalar otomatik taranmaz.
+- **Seçilmiş piyasa olayları:** `web/app/events.py` içinde elle derlenmiş, her biri kaynak bağlantılı kısa özetler (Türkiye ve ABD). Metinler kendi cümlelerimizdir; haber sitelerinden metin kopyalanmaz, sayfalar otomatik taranmaz. Kaynak denetimi için 111 bağlantı bir kez, saniyede en çok bir istekle ve açıklayıcı User-Agent ile indirildi; 403 veren siteler (CNBC, UPI, Gazete Oksijen) zorlanmadı, o kayıtların kaynağı değiştirildi. İndirilen sayfalar repoda tutulmaz. Resmi endeks rakamlarının sağlaması için FRED `SP500` serisi (anahtarsız CSV), Wikipedia'daki S&P 500 en büyük günlük değişimler tablosu ve Endeks24'ün BIST 100 tablosu kullanıldı (ADR-022).
 - **Haber araması:** olayların yanındaki "haberlerde ara" bağlantısı, tarih aralığı verilmiş bir Google Haberler aramasını kullanıcının tarayıcısında açar. Site arama sonuçlarını çekmez ve saklamaz (ADR-022).
 
 ## Kullanılmayan kaynaklar

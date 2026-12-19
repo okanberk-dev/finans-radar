@@ -3,6 +3,8 @@
 Kurallar (geleceği görmeden):
 - Evren: her ay, bir önceki ayın en yüksek işlem hacimli 100 Borsa İstanbul hissesi.
 - Seçim: ay sonunda, o güne kadar bilinen veriyle (fiyat; bilançoda KAP yayın tarihi).
+  Fiyat ölçüleri (momentum, oynaklık), bilanço ölçüleri (PD/DD, F-skoru) ve bunların
+  birleşimi (çok etkenli) ayrı sepetlerdir.
 - Sepet: seçilen 20 hisse eşit ağırlıkla alınır, bir ay tutulur, ay sonunda yenilenir.
 - Maliyet: sepete giren ve çıkan her hisse için tek yönlü oran (komisyon, BSMV, alış-satış
   farkı); sayfada değiştirilebilir.
@@ -53,12 +55,26 @@ STRATEGIES: dict[str, tuple[str, str, str]] = {
         "PD/DD oranı en düşük 20 hisse (KAP'ta yayımlanmış son bilançoyla)",
         "Defter değerine göre ucuz hisseler. Bilanço, yayımlandığı günden sonra kullanılır.",
     ),
+    "fskor": (
+        "F-skoru",
+        "F-skoru en yüksek 20 hisse (eşitlikte PD/DD oranı düşük olan)",
+        "Kârlılığı, borçluluğu ve verimliliği iyileşen şirketler. Skor, KAP'ta yayımlanmış son "
+        "rapordan gelir; dokuz ölçütün tamamı hesaplanabilen raporlar kullanılır.",
+    ),
+    "cok_etkenli": (
+        "Çok etkenli",
+        "Momentum, düşük oynaklık ve değer sıralarının ortalaması en iyi 20 hisse",
+        "Tek bir ölçüye yaslanmak yerine üçünü birlikte kullanır: yükselen, sakin ve ucuz hisseler. "
+        "Ölçülerden biri kötü gittiği dönemde diğerleri dengeleyebilir.",
+    ),
     "dip": (
         "Dip avcılığı",
         "Son 12 ayda en çok düşen 20 hisse (son ay hariç)",
         "Çok düşeni toplama fikrinin sınaması. Momentumun tam tersidir.",
     ),
 }
+# Verisi pipeline'dan henüz gelmemişse sayfada hiç gösterilmeyen stratejiler
+OPTIONAL = {"fskor"}
 
 _COMMON = """
   px AS (
@@ -100,7 +116,7 @@ _COMMON = """
            CASE WHEN u.m12 = (u.m - INTERVAL 12 MONTH)::DATE AND u.p12 > 0
                 THEN u.p1 / u.p12 - 1 END AS mom,
            CASE WHEN u.nd6 >= 100 AND u.var6 > 0 THEN sqrt(u.var6) END AS vol,
-           {pb} AS pb
+           {pb} AS pb, {fs} AS fs
     FROM uni u {fund_join}
     WHERE u.liq <= {universe}
   ),
@@ -110,10 +126,25 @@ _COMMON = """
            row_number() OVER (PARTITION BY m ORDER BY mom ASC NULLS LAST, k) AS r_dip,
            row_number() OVER (PARTITION BY m ORDER BY vol ASC NULLS LAST, k) AS r_vol,
            row_number() OVER (PARTITION BY m ORDER BY pb ASC NULLS LAST, k) AS r_pb,
+           row_number() OVER (
+             PARTITION BY m ORDER BY fs DESC NULLS LAST, pb ASC NULLS LAST, k) AS r_fs,
            count(mom) OVER (PARTITION BY m) AS c_mom,
            count(vol) OVER (PARTITION BY m) AS c_vol,
-           count(pb) OVER (PARTITION BY m) AS c_pb
+           count(pb) OVER (PARTITION BY m) AS c_pb,
+           count(fs) OVER (PARTITION BY m) AS c_fs
     FROM sig
+  ),
+  multi AS (
+    -- Üç ölçüsü de bilinen hisseler arasında yüzdelik sıraların ortalaması (yüksek olan iyi)
+    SELECT k, m, p_end,
+           (percent_rank() OVER (PARTITION BY m ORDER BY mom ASC)
+            + percent_rank() OVER (PARTITION BY m ORDER BY vol DESC)
+            + percent_rank() OVER (PARTITION BY m ORDER BY pb DESC)) / 3 AS comp,
+           count(*) OVER (PARTITION BY m) AS c_comp
+    FROM sig WHERE mom IS NOT NULL AND vol IS NOT NULL AND pb IS NOT NULL
+  ),
+  multi_r AS (
+    SELECT *, row_number() OVER (PARTITION BY m ORDER BY comp DESC, k) AS r_comp FROM multi
   ),
   picks AS (
     SELECT 'piyasa' AS s, k, m, p_end, NULL::DOUBLE AS score FROM ranked
@@ -129,6 +160,12 @@ _COMMON = """
     UNION ALL
     SELECT 'deger', k, m, p_end, pb FROM ranked
       WHERE pb IS NOT NULL AND r_pb <= {basket} AND c_pb >= {min_c}
+    UNION ALL
+    SELECT 'fskor', k, m, p_end, fs FROM ranked
+      WHERE fs IS NOT NULL AND r_fs <= {basket} AND c_fs >= {min_c}
+    UNION ALL
+    SELECT 'cok_etkenli', k, m, p_end, comp FROM multi_r
+      WHERE r_comp <= {basket} AND c_comp >= {min_c}
   )
 """
 
@@ -140,7 +177,7 @@ _COMMON = """
 _FUND = """
   rep AS (
     SELECT symbol AS k, publish_ts::DATE AS pub, report_end::DATE AS rend,
-           equity_parent AS eq, paid_in_capital AS cap
+           equity_parent AS eq, paid_in_capital AS cap, {fs_cols}
     FROM kap_fundamentals
     WHERE publish_ts IS NOT NULL AND report_end IS NOT NULL
       AND equity_parent > 0 AND paid_in_capital > 0
@@ -148,7 +185,7 @@ _FUND = """
       ORDER BY (consolidation = 'Konsolide') DESC, report_end DESC) = 1
   ),
   repx AS (
-    SELECT r.k, r.pub, r.eq, r.cap * x.c AS mcap_ref, x.p AS p_ref
+    SELECT r.k, r.pub, r.eq, r.cap * x.c AS mcap_ref, x.p AS p_ref, r.fs, r.fs_n
     FROM rep r ASOF JOIN px x ON r.k = x.k AND r.rend >= x.d
     WHERE x.d >= r.rend - {anchor}
   ),
@@ -159,6 +196,10 @@ _PB = (
     "CASE WHEN f.pub >= u.d_end - {stale} AND f.eq > 0 AND f.p_ref > 0 "
     "THEN f.mcap_ref * (u.p_end / f.p_ref) / f.eq END"
 )
+# F-skoru: dokuz ölçütün tamamı hesaplanabilen, bayatlamamış son rapor
+_FS = "CASE WHEN f.pub >= u.d_end - {stale} AND f.fs_n = 9 THEN f.fs END"
+_FS_COLS = "f_score::DOUBLE AS fs, f_score_n AS fs_n"
+_NO_FS_COLS = "NULL::DOUBLE AS fs, NULL::INTEGER AS fs_n"
 
 MONTHLY_SQL = """
 COPY (
@@ -205,11 +246,15 @@ COPY (
 
 def _common() -> str:
     has_fund = db.has("kap_fundamentals")
+    # F-skoru sütunları pipeline güncellenince gelir; yoksa strateji hiç kurulmaz
+    has_fs = has_fund and {"f_score", "f_score_n"} <= db.columns("kap_fundamentals")
+    fund = _FUND.format(anchor=ANCHOR_DAYS, fs_cols=_FS_COLS if has_fs else _NO_FS_COLS)
     return _COMMON.format(
         fresh=FRESH_DAYS,
-        fund=_FUND.format(anchor=ANCHOR_DAYS) if has_fund else "",
+        fund=fund if has_fund else "",
         fund_join=_FUND_JOIN if has_fund else "",
         pb=_PB.format(stale=STALE_DAYS) if has_fund else "NULL::DOUBLE",
+        fs=_FS.format(stale=STALE_DAYS) if has_fund else "NULL::DOUBLE",
         universe=UNIVERSE,
         basket=BASKET,
         min_c=MIN_CANDIDATES,
@@ -340,7 +385,8 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
     for key, (label, rule, why) in STRATEGIES.items():
         data = by.get(key)
         if not data:
-            table.append({"key": key, "label": label, "rule": rule, "why": why, "stats": None})
+            if key not in OPTIONAL:
+                table.append({"key": key, "label": label, "rule": rule, "why": why, "stats": None})
             continue
         months = [d for d in sorted(data) if d.year >= first_year]
         if not months:

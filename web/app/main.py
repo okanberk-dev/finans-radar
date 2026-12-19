@@ -708,6 +708,7 @@ US_COLS = [
     ("roe", "ROE", "pct"),
     ("op_margin", "Faaliyet marjı", "pct"),
     ("revenue_growth", "Satış büyümesi", "pct"),
+    ("dividend_yield", "Temettü verimi", "pct"),
     ("ret_1m", "1 ay", "pct"),
     ("ret_12m", "12 ay", "pct"),
     ("vol_3m", "Oynaklık", "pct"),

@@ -913,21 +913,142 @@ def us_split_events(massive_splits: DataFrame | None, tiingo: DataFrame | None) 
     return df.where(F.col("ratio") > 0).dropDuplicates(["ticker", "execution_date"])
 
 
-def us_prices(px: DataFrame, universe: DataFrame | None, splits: DataFrame | None) -> DataFrame:
-    """Evren içi ABD fiyatları, bölünme düzeltmeli kapanış (adj_close)."""
+def us_dividend_events(
+    massive_dividends: DataFrame | None, tiingo: DataFrame | None
+) -> DataFrame | None:
+    """Nakit dağıtımlar: (ticker, ex_date, cash). cash hisse başına, o günün düzeltilmemiş doları.
+
+    İki kaynak aynı temettüyü üst üste saymasın diye her hissede Tiingo'nun kapsadığı günlerde
+    Tiingo (`div_cash`), Tiingo verisinin bittiği günden sonra Massive kullanılır. Aynı güne düşen
+    birden çok dağıtım (olağan + özel) toplanır.
+    """
+    parts = []
+    last_tiingo = None
+    if tiingo is not None:
+        t = drop_meta(latest(tiingo, ["symbol", "date"])).withColumn("ticker", tiingo_ticker())
+        last_tiingo = t.groupBy(F.col("ticker").alias("_t")).agg(F.max("date").alias("_last"))
+        parts.append(
+            t.where(F.col("div_cash") > 0).select(
+                "ticker", F.col("date").alias("ex_date"), F.col("div_cash").alias("cash")
+            )
+        )
+    if massive_dividends is not None:
+        m = (
+            drop_meta(massive_dividends)
+            .where((F.col("cash_amount") > 0) & F.col("ex_dividend_date").isNotNull())
+            .where(F.col("currency").isNull() | (F.upper("currency") == "USD"))
+            .dropDuplicates(["ticker", "ex_dividend_date", "cash_amount", "dividend_type"])
+            .select(
+                "ticker",
+                F.col("ex_dividend_date").alias("ex_date"),
+                F.col("cash_amount").alias("cash"),
+            )
+        )
+        if last_tiingo is not None:
+            m = (
+                m.join(last_tiingo, m.ticker == last_tiingo._t, "left")
+                .where(F.col("_last").isNull() | (F.col("ex_date") > F.col("_last")))
+                .drop("_t", "_last")
+            )
+        parts.append(m)
+    if not parts:
+        return None
+    df = parts[0]
+    for p in parts[1:]:
+        df = df.unionByName(p)
+    return df.groupBy("ticker", "ex_date").agg(F.sum("cash").alias("cash"))
+
+
+def us_prices(
+    px: DataFrame,
+    universe: DataFrame | None,
+    splits: DataFrame | None,
+    dividends: DataFrame | None = None,
+) -> DataFrame:
+    """Evren içi ABD fiyatları; adj_close bölünme ve nakit temettüye göre düzeltilmiş kapanıştır.
+
+    Temettü düzeltmesi (toplam getiri): temettüsüz ilk işlem gününde (ex-date) hisse başına D
+    dağıtılmışsa o günden önceki bütün fiyatlar (1 - D / önceki kapanış) ile çarpılır; böylece
+    adj_close'un günlük değişimi, temettünün temettüsüz fiyattan (önceki kapanış - D) yeniden
+    yatırıldığı getiriyi verir (yaygın geriye dönük çarpan yöntemi).
+    `tr_factor` bu çarpanların birikimidir (temettü yoksa 1); adj_close / tr_factor yalnızca
+    bölünmeye göre düzeltilmiş fiyattır. `div_cash` ex-date satırında, bugünkü pay sayısına göre
+    (bölünme düzeltmeli) hisse başına temettüdür.
+
+    Fiyat satırı olmayan bir güne düşen ya da önceki kapanışa göre anlamsız büyüklükte olan
+    (D >= önceki kapanış) dağıtım yok sayılır.
+    """
     if universe is not None:
         px = px.join(universe.select(F.col("symbol").alias("ticker")).distinct(), "ticker")
     px = px.withColumn("value_traded", F.col("close") * F.col("volume"))
     if splits is None:
-        return px.withColumn("adj_close", F.col("close"))
-    s = splits.select(F.col("ticker").alias("_t"), "execution_date", (-F.log("ratio")).alias("lf"))
-    adj = (
-        px.join(s, (px.ticker == s._t) & (s.execution_date > px.date), "left")
-        .groupBy(*px.columns)
-        .agg(F.sum("lf").alias("lf"))
+        px = px.withColumn("_sf", F.lit(1.0))
+    else:
+        s = splits.select(
+            F.col("ticker").alias("_t"), "execution_date", (-F.log("ratio")).alias("lf")
+        )
+        px = (
+            px.join(s, (px.ticker == s._t) & (s.execution_date > px.date), "left")
+            .groupBy(*px.columns)
+            .agg(F.sum("lf").alias("lf"))
+            .withColumn("_sf", F.exp(F.coalesce("lf", F.lit(0.0))))
+            .drop("lf")
+        )
+    if dividends is None:
+        px = px.withColumn("div_cash", F.lit(None).cast("double")).withColumn(
+            "tr_factor", F.lit(1.0)
+        )
+    else:
+        d = dividends.select(
+            F.col("ticker").alias("_dt"),
+            F.col("ex_date").alias("_dd"),
+            F.col("cash").alias("_cash"),
+        )
+        w = Window.partitionBy("ticker").orderBy("date")
+        later = (
+            Window.partitionBy("ticker")
+            .orderBy(F.col("date").desc())
+            .rowsBetween(Window.unboundedPreceding, -1)
+        )
+        px = (
+            px.join(d, (px.ticker == d._dt) & (px.date == d._dd), "left")
+            .drop("_dt", "_dd")
+            .withColumn("_prev", F.lag("close").over(w))
+            .withColumn(
+                "_y",
+                F.when(
+                    (F.col("_cash") > 0) & (F.col("_prev") > 0) & (F.col("_cash") < F.col("_prev")),
+                    div("_cash", "_prev"),
+                ),
+            )
+            .withColumn("div_cash", F.when(F.col("_y").isNotNull(), F.col("_cash") * F.col("_sf")))
+            .withColumn(
+                "tr_factor",
+                F.exp(F.coalesce(F.sum(F.log1p(-F.col("_y"))).over(later), F.lit(0.0))),
+            )
+            .drop("_cash", "_prev", "_y")
+        )
+    return px.withColumn("adj_close", F.col("close") * F.col("_sf") * F.col("tr_factor")).drop(
+        "_sf"
     )
-    return adj.withColumn("adj_close", F.col("close") * F.exp(F.coalesce("lf", F.lit(0.0)))).drop(
-        "lf"
+
+
+def us_dividend_yield(prices: DataFrame) -> DataFrame:
+    """Son 365 günde dağıtılan nakit temettünün son kapanışa oranı: (symbol, dividend_yield).
+
+    Temettü dağıtmayan hissede 0'dır. div_cash bugünkü pay sayısına göre düzeltilmiş olduğundan
+    son (düzeltilmemiş) kapanışla aynı tabandadır.
+    """
+    last_day = prices.agg(F.max("date").alias("_mx"))
+    return (
+        prices.crossJoin(F.broadcast(last_day))
+        .where(F.col("date") > F.date_sub("_mx", 365))
+        .groupBy(F.col("ticker").alias("symbol"))
+        .agg(
+            F.coalesce(F.sum("div_cash"), F.lit(0.0)).alias("_div"),
+            F.max_by("close", "date").alias("_close"),
+        )
+        .select("symbol", div("_div", "_close").alias("dividend_yield"))
     )
 
 
@@ -1131,12 +1252,22 @@ def us_fundamentals(facts: DataFrame) -> DataFrame:
     return tickers.join(flows_wide, "cik", "left").join(stocks_wide, "cik", "left")
 
 
-def us_screen(features: DataFrame, fundamentals: DataFrame, universe: DataFrame) -> DataFrame:
+def us_screen(
+    features: DataFrame,
+    fundamentals: DataFrame,
+    universe: DataFrame,
+    prices: DataFrame | None = None,
+) -> DataFrame:
     """Değer, kalite, büyüme, momentum ve risk skorlarıyla ABD taraması.
 
     Büyüme skoru son 12 ay satışlarının bir yıl öncesine oranından gelir (nominal USD).
+    Fiyat tablosu verilirse son 12 ayın temettü verimi (`dividend_yield`) bilgi sütunu olarak
+    eklenir; skorlara katılmaz.
     """
     feats = recent_only(features, "date")
+    if prices is not None:
+        dy = us_dividend_yield(prices).withColumnRenamed("symbol", "ticker")
+        feats = feats.join(dy, "ticker", "left")
     uni = universe.groupBy("symbol").agg(
         F.first("name", ignorenulls=True).alias("name"),
         F.first("sector", ignorenulls=True).alias("sector"),

@@ -324,10 +324,17 @@ def stock(market: str, symbol: str) -> Asset | None:
                 [symbol],
             )
         ).scaled(fx)
-        note = (
-            "Bölünmeye göre düzeltilmiş dolar fiyatının o günkü kurla TL karşılığı; "
-            "temettüler, işlem maliyeti ve vergi yok."
-        )
+        # Pipeline'ın temettü düzeltmeli sürümü us_screen'e dividend_yield sütununu da getirir
+        if "dividend_yield" in db.columns("us_screen"):
+            note = (
+                "Bölünme ve nakit temettüye göre düzeltilmiş dolar fiyatının o günkü kurla "
+                "TL karşılığı (temettüler yeniden yatırılmış sayılır); işlem maliyeti ve vergi yok."
+            )
+        else:
+            note = (
+                "Bölünmeye göre düzeltilmiş dolar fiyatının o günkü kurla TL karşılığı; "
+                "temettüler, işlem maliyeti ve vergi yok."
+            )
     if len(c) < 2:
         return None
     return Asset(
