@@ -310,15 +310,21 @@ def test_stock_page_shows_jump_day_news_and_lookback(client):
     assert "En büyük yükseliş ve düşüş dönemleri" in html
 
 
-def test_market_crash_is_not_a_stock_specific_day(client, site):
-    """Bütün piyasanın düştüğü gün, hissenin 'piyasadan arındırılmış' sert günlerine girmez."""
+def test_market_crash_day_is_flagged_as_market_wide(client, site):
+    """Bütün piyasanın düştüğü gün listede kalır ama 'piyasayla birlikte' diye işaretlenir."""
     from app import main, moves
 
     series = main.price_series("bist_prices", "symbol", "BBB02", bench="bist_ew")
     story = moves.stock_story(series, "bist", "BBB02", "BBB02 A.Ş.")
-    assert webdata.CRASH_DAY not in [m["date"] for m in story["top"]["down"]]
-    raw = moves.extremes(moves.daily(series), k=3, key="ret")
-    assert webdata.CRASH_DAY in [m["date"] for m in raw["down"]]
+    crash = next(m for m in story["top"]["down"] if m["date"] == webdata.CRASH_DAY)
+    assert crash["with_market"] and abs(crash["abn"]) < 0.01 and crash["ret"] < -0.06
+    # Piyasadan arındırılmış sıralamada aynı gün sıra dışı değildir
+    specific = moves.extremes(moves.daily(series), k=6, key="abn")
+    assert webdata.CRASH_DAY not in [m["date"] for m in specific["down"]]
+    jump = moves.stock_story(
+        main.price_series("bist_prices", "symbol", "AAA01", bench="bist_ew"), "bist", "AAA01", ""
+    )["top"]["up"][0]
+    assert jump["date"] == webdata.JUMP_DAY and not jump["with_market"]
 
 
 def test_scenario_page_content(client):
@@ -361,3 +367,42 @@ def test_pages_render_without_data(client, scratch_site, path):
     r = client.get(path)
     assert r.status_code == 200, path
     assert config.DISCLAIMER in r.text
+
+
+def test_kap_headline_prefers_summary_for_generic_subjects():
+    from app import main
+
+    generic = {
+        "subject": "Özel Durum Açıklaması (Genel)",
+        "summary": "BİRLEŞME İŞLEMİNDEN VAZGEÇİLMESİ HK.",
+    }
+    assert main.kap_headline(generic) == {
+        "title": "Birleşme işleminden vazgeçilmesi hk.",
+        "detail": None,
+    }
+    same = {"subject": "Yeni İş İlişkisi", "summary": "YENİ İŞ İLİŞKİSİ"}
+    assert main.kap_headline(same) == {"title": "Yeni İş İlişkisi", "detail": None}
+    both = {
+        "subject": "Kar Payı Dağıtım İşlemlerine İlişkin Bildirim",
+        "summary": "2025 Yılı Kar Payı",
+    }
+    assert main.kap_headline(both)["detail"] == "2025 Yılı Kar Payı"
+    assert main.kap_headline({"subject": None, "summary": None})["title"] == "Bildirim"
+    assert main.soften("IŞIK İLE ILIK") == "Işık ile ılık"  # Türkçe büyük/küçük harf
+    assert main.soften("Kasım 2026 Trafik Sonuçları") == "Kasım 2026 Trafik Sonuçları"
+
+
+def test_backtest_yearly_rows_use_matching_inflation(site):
+    page = backtest.page(cost_pct=0.2, start_year=2022)
+    rows = {r["year"]: r for r in page["year_rows"]}
+    cpi = curves.cpi()
+    full = rows[2024]
+    assert not full["partial"] and full["months"] == 12
+    assert full["infl"] == pytest.approx(
+        cpi.at(date(2024, 12, 31)) / cpi.at(date(2023, 12, 31)) - 1
+    )
+    assert rows[2026]["partial"] is False  # 2026'nın 12 ayı da var (aralık ayı sürüyor)
+    assert all(c is None or c["n"] == 12 for c in full["vals"].values())
+    # Çizgilerin hepsi piyasa takvimindeki günlere oturur: grafikte boşluk kalmaz
+    market = next(p for p in page["chart"]["paths"] if p["key"] == "piyasa")
+    assert all(v is not None for v in market["v"])

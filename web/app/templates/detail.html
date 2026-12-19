@@ -69,7 +69,7 @@
 <section id="ya-alsaydim">
   <div class="sec-head"><div><h2>Ya alsaydım?</h2>
     <p>Geçmişte {{ lookback.amount|num(0) }} TL'lik {{ symbol }} alınsaydı {{ lookback.end|tarih }} günü kaç TL ederdi; aynı para başka yerde olsaydı ne olurdu?{% if market == 'abd' %} Dolar fiyatı o günün kuruyla TL'ye çevrilir.{% endif %}</p></div>
-    <a href="/senaryo?v={{ lookback.key }}">Kendi senaryonu kur: tarih, tutar, düzenli alım</a></div>
+    <a href="/senaryo?v={{ lookback.key }}">Kendi senaryonuzu kurun: tarih, tutar, düzenli alım</a></div>
   <div class="panel flush table-wrap">
     <table class="data">
       <thead><tr><th class="l">Alım zamanı</th><th>Bugünkü değer</th><th>Nominal TL</th><th>Reel TL</th><th>Dolar</th>
@@ -178,7 +178,7 @@
 {% if story %}
 <section id="sert-gunler">
   <div class="sec-head"><div><h2>En sert günler ve o günlerin haberleri</h2>
-    <p>Hissenin {{ 'piyasanın o günkü hareketinden arındırılmış ' if story.has_bench }}en büyük günlük yükseliş ve düşüşleri; yanlarında bir önceki işlem gününden o güne kadar yayımlanan {{ 'KAP bildirimleri' if market == 'bist' else 'SEC başvuruları' }} ve o günün bilinen piyasa olayı. Art arda gelen günler tek olay sayılır. Bir bildirimin aynı güne denk gelmesi, hareketin nedeni olduğunu kanıtlamaz.</p></div></div>
+    <p>Hissenin en büyük günlük yükseliş ve düşüşleri{{ '; her birinin altında piyasanın aynı günkü hareketi ve aradaki fark' if story.has_bench }}. Yanlarında bir önceki işlem gününden o güne kadar yayımlanan {{ 'KAP bildirimleri' if market == 'bist' else 'SEC başvuruları' }} ve o günün bilinen piyasa olayı yer alır. Art arda aynı yönde sert hareket eden günler tek hareket sayılır. Bir bildirimin aynı güne denk gelmesi, hareketin nedeni olduğunu kanıtlamaz.</p></div></div>
   <div class="cols wide">
     {% for title, rows in [('En sert yükselişler', story.top.up), ('En sert düşüşler', story.top.down)] %}
     <div>
@@ -189,19 +189,20 @@
           <div class="when"><b class="{{ x.ret|sign }}">{{ x.ret|pct }}</b>
             {% if x.days > 1 %}<time>{{ x.first.strftime('%d.%m') }} – {{ x.date|tarih }}</time><small class="muted">{{ x.days }} işlem günü art arda</small>
             {% else %}<time>{{ x.date|tarih }}</time>{% endif %}
-            {% if x.mkt is not none %}<small class="muted">piyasa {{ x.mkt|pct }}</small>{% endif %}</div>
+            {% if x.mkt is not none %}<small class="muted">piyasa {{ x.mkt|pct }}</small><small class="muted">fark {{ x.abn|pct }}</small>{% endif %}</div>
           <div>
-            {% if x.with_market %}<p class="ctx"><span class="tag">Piyasayla birlikte</span> <span class="muted">O gün piyasanın geneli de sert hareket etti.</span></p>{% endif %}
+            {% if x.with_market %}<p class="ctx"><span class="tag">Piyasayla birlikte</span> <span class="muted">{{ 'Bu günlerde' if x.days > 1 else 'O gün' }} piyasanın geneli de sert hareket etti.</span></p>{% endif %}
             {% for n in x.news %}
               {% if market == 'bist' %}
-              <p class="ctx"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.subject or 'Bildirim' }}</a> <small class="muted">{{ n.publish_ts.strftime('%d.%m %H:%M') if n.publish_ts else '' }}</small>{% if n.disclosure_class == 'ODA' %} <span class="tag oda">Özel durum</span>{% endif %}{% if n.summary and n.summary != n.subject %}<br><span class="muted">{{ n.summary|truncate(180, True, '…') }}</span>{% endif %}</p>
+              {% set hd = n|kap_baslik %}
+              <p class="ctx"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ hd.title|truncate(140, True, '…') }}</a> <small class="muted">{{ n.publish_ts.strftime('%d.%m %H:%M') if n.publish_ts else '' }}</small>{% if n.disclosure_class == 'ODA' %} <span class="tag oda">Özel durum</span>{% endif %}{% if hd.detail %}<br><span class="muted">{{ hd.detail|truncate(180, True, '…') }}</span>{% endif %}</p>
               {% else %}
               {% set labels = n['items']|sec_items %}
               <p class="ctx"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.form }}: {{ labels|join(', ') if labels else SEC_FORMS.get(n.form, n.description or '') }}</a> <small class="muted">{{ n.filing_date.strftime('%d.%m.%Y') if n.filing_date else '' }}</small></p>
               {% endif %}
             {% endfor %}
             {% if x.news_more %}<p class="ctx muted">+{{ x.news_more }} bildirim daha (aşağıdaki akışta).</p>{% endif %}
-            {% if not x.news %}<p class="ctx muted">{% if news_since and x.date < news_since %}Bu tarih için bildirim kaydı yok (kayıtlar {{ news_since.strftime('%m.%Y') }} tarihinde başlıyor).{% elif news_since %}O gün ve bir önceki işlem günü bildirim yayımlanmamış.{% else %}Bildirim verisi henüz yüklenmedi.{% endif %}</p>{% endif %}
+            {% if not x.news %}<p class="ctx muted">{% if news_since and x.date < news_since %}Bu tarih için bildirim kaydı yok (kayıtlar {{ news_since.strftime('%m.%Y') }} tarihinde başlıyor).{% elif news_since %}{{ 'Bu günlerde' if x.days > 1 else 'O gün' }} ve bir önceki işlem günü bildirim yayımlanmamış.{% else %}Bildirim verisi henüz yüklenmedi.{% endif %}</p>{% endif %}
             {{ move_context(x) }}
           </div>
         </li>

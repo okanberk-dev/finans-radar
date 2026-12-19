@@ -214,9 +214,10 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Hissenin günlük değişiminden, aynı gün piyasanın genelinin değişimini çıkarınca kalan kısım.",
         "Borsa %5 düştüğü gün bir hissenin %6 düşmesi o hisseye özgü bir haber sayılmaz; herkes "
         "düşmüştür. Ama borsa yatayken %9 düşmesi büyük olasılıkla şirkete özgü bir gelişmedir. 'En "
-        "sert günler' bu yüzden ham değişime göre değil, piyasanın hareketi çıkarıldıktan sonra kalan "
-        "farka göre seçilir. Bedelli, bedelsiz ve temettü günleri düzeltilmiş fiyat sayesinde sahte "
-        "düşüş olarak görünmez.",
+        "sert günler' listesinde her hareketin altında piyasanın aynı günkü değişimi ve aradaki "
+        "'fark' bu yüzden ayrıca gösterilir; fark küçükse nedeni şirkette değil piyasanın genelinde "
+        "aramak gerekir. Bedelli, bedelsiz ve temettü günleri düzeltilmiş fiyat sayesinde sahte düşüş "
+        "olarak görünmez.",
     ),
     "backtest": (
         "Geçmiş testi",

@@ -166,7 +166,13 @@ def page(
         "rows": rows,
         "skipped": skipped,
         "rank": next(r["rank"] for r in rows if r.get("main")),
-        "beaten": [r for r in rows if not r.get("main") and r["final"] > main["final"]],
+        "options": sum(1 for r in rows if not r.get("base")),
+        "option_rank": 1 + sum(1 for r in rows if not r.get("base") and r["final"] > main["final"]),
+        "beaten": [
+            r
+            for r in rows
+            if not r.get("main") and not r.get("base") and r["final"] > main["final"]
+        ],
         "rolling": whatif.rolling(curve, cpi, usd),
         "cpi_last": cpi.last,
         "chart": {

@@ -73,6 +73,36 @@ def sign_class(x: Any) -> str:
     return "pos" if float(x) > 0 else "neg" if float(x) < 0 else ""
 
 
+_TR_LOWER = str.maketrans("Iİ", "ıi")
+_TR_UPPER = str.maketrans("iı", "İI")
+# Başlığı içerik taşımayan KAP bildirim türleri: asıl konu özet alanındadır
+GENERIC_SUBJECTS = ("Özel Durum Açıklaması",)
+
+
+def tr_lower(text: str) -> str:
+    return text.translate(_TR_LOWER).lower()
+
+
+def soften(text: str | None) -> str:
+    """TAMAMI BÜYÜK HARFLE yazılmış başlığı okunaklı hale getirir ('Yeni iş ilişkisi')."""
+    text = " ".join((text or "").split())
+    letters = [ch for ch in text if ch.isalpha()]
+    if len(letters) < 4 or sum(ch.isupper() for ch in letters) < 0.8 * len(letters):
+        return text
+    low = tr_lower(text)
+    return low[:1].translate(_TR_UPPER).upper() + low[1:]
+
+
+def kap_headline(n: dict) -> dict[str, str | None]:
+    """KAP bildirimi için başlık ve varsa ayrıntı: genel türlerde özet başlık olur."""
+    subject = " ".join((n.get("subject") or "").split())
+    summary = soften(n.get("summary"))
+    if summary and (not subject or subject.startswith(GENERIC_SUBJECTS)):
+        return {"title": summary, "detail": None}
+    same = tr_lower(summary).rstrip(". ") == tr_lower(subject).rstrip(". ")
+    return {"title": subject or "Bildirim", "detail": None if same or not summary else summary}
+
+
 def to_json(obj: Any) -> str:
     def default(o: Any) -> Any:
         if isinstance(o, (date, datetime)):
@@ -122,7 +152,13 @@ def tr_date(d: Any) -> str:
 
 
 templates.env.filters.update(
-    num=tr_num, pct=tr_pct, big=tr_big, sign=sign_class, tojs=to_json, tarih=tr_date
+    num=tr_num,
+    pct=tr_pct,
+    big=tr_big,
+    sign=sign_class,
+    tojs=to_json,
+    tarih=tr_date,
+    kap_baslik=kap_headline,
 )
 # Statik dosyalar değişince tarayıcı önbelleği yenilensin: içerik özeti sürüm olarak eklenir
 STATIC_VER = hashlib.sha256(
@@ -913,11 +949,13 @@ def movers(market: str, sessions: int, top: int = 15) -> dict[str, Any] | None:
         marks = ", ".join("?" for _ in picked)
         if market == "bist":
             found = db.rows(
-                f"SELECT symbol AS k, publish_ts AS ts, subject AS title, url, disclosure_class "
+                f"SELECT symbol AS k, publish_ts AS ts, subject, summary, url, disclosure_class "
                 f"FROM kap_news WHERE symbol IN ({marks}) AND publish_ts::DATE BETWEEN ? AND ? "
                 "ORDER BY (disclosure_class = 'ODA') DESC, publish_ts DESC",
                 [*picked, d0, d1],
             )
+            for f in found:
+                f["title"] = kap_headline(f)["title"]
         else:
             found = db.rows(
                 f"SELECT ticker AS k, filing_date AS ts, form, items, url FROM sec_filings "

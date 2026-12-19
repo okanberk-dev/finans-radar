@@ -197,7 +197,11 @@ def build() -> None:
 
 # ----------------------------------------------------------------- özet ölçüler
 def _stats(
-    months: list[date], rets: list[float], cpi: whatif.Curve | None, usd: whatif.Curve | None
+    months: list[date],
+    rets: list[float],
+    cpi: whatif.Curve | None,
+    usd: whatif.Curve | None,
+    start: date | None = None,
 ) -> dict[str, Any] | None:
     """Aylık getiri dizisinden bileşik getiri (üç bazda), oynaklık ve en büyük düşüş."""
     if len(rets) < 12:
@@ -214,7 +218,7 @@ def _stats(
     mean = sum(rets) / len(rets)
     vol = math.sqrt(sum((r - mean) ** 2 for r in rets) / (len(rets) - 1)) * math.sqrt(12)
     # Dönemin başı: ilk ayın bir önceki ay sonu
-    start = whatif.add_months(months[0], -1)
+    start = start or whatif.add_months(months[0], -1)
     out: dict[str, Any] = {
         "cagr": cagr,
         "total": level - 1,
@@ -264,6 +268,12 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
     first_year = start_year if start_year in years_all else years_all[0]
     ctx["start_year"] = first_year
     cpi, usd = curves.cpi(), curves.usd()
+    # Her ayın bir önceki ay sonu (piyasa takviminden): çizgiler aynı günlere otursun
+    base_days = sorted(base)
+    prev_end = dict(zip(base_days[1:], base_days[:-1], strict=True))
+
+    def start_of(d: date) -> date:
+        return prev_end.get(d) or whatif.add_months(d, -1)
 
     table, paths, yearly = [], [], {}
     # Ortak dönem: her stratejinin kendi verisi başladığı aydan itibaren
@@ -284,8 +294,8 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
             - 1
             for i, d in enumerate(months)
         ]
-        stats = _stats(months, net, cpi, usd)
-        gross_stats = _stats(months, gross, cpi, usd)
+        stats = _stats(months, net, cpi, usd, start_of(months[0]))
+        gross_stats = _stats(months, gross, cpi, usd, start_of(months[0]))
         mkt = [base[d]["ret"] for d in months if d in base]
         beat = None
         if len(mkt) == len(net):
@@ -311,14 +321,18 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
         )
         if stats:
             level = 100.0
-            line = {whatif.add_months(months[0], -1): level}
+            line = {start_of(months[0]): level}
             for d, r in zip(months, net, strict=True):
                 level *= 1 + r
                 line[d] = level
             paths.append({"key": key, "label": label, "main": key == "piyasa", "line": line})
-            by_year: dict[int, float] = {}
+            # Yıl yıl: getirinin kapsadığı aylar ve aynı ayların enflasyonu
+            by_year: dict[int, dict[str, Any]] = {}
             for d, r in zip(months, net, strict=True):
-                by_year[d.year] = (1 + by_year.get(d.year, 0.0)) * (1 + r) - 1
+                y = by_year.setdefault(d.year, {"ret": 0.0, "n": 0, "from": start_of(d)})
+                y["ret"] = (1 + y["ret"]) * (1 + r) - 1
+                y["n"] += 1
+                y["to"] = d
             yearly[key] = by_year
     if not paths:
         return ctx
@@ -345,23 +359,32 @@ def page(cost_pct: float = 0.2, start_year: int | None = None) -> dict[str, Any]
     # Yıl yıl reel getiri (TÜFE varsa), yoksa nominal
     year_rows = []
     keys = [p["key"] for p in paths]
+
+    def inflation(a: date, b: date) -> float | None:
+        c0, c1 = (cpi.at(a), cpi.at(b)) if cpi else (None, None)
+        return c1 / c0 - 1 if c0 and c1 else None
+
     for y in sorted({y for v in yearly.values() for y in v}, reverse=True):
-        infl = None
-        if cpi:
-            a, b = cpi.at(date(y - 1, 12, 31)), cpi.at(min(date(y, 12, 31), grid[-1]))
-            infl = b / a - 1 if a and b else None
+        vals: dict[str, dict[str, Any] | None] = {}
+        for k in keys:
+            cell = yearly[k].get(y)
+            if not cell:
+                vals[k] = None
+                continue
+            infl = inflation(cell["from"], cell["to"])
+            vals[k] = {
+                "v": (1 + cell["ret"]) / (1 + infl) - 1 if infl is not None else cell["ret"],
+                "partial": cell["n"] < 12,
+                "n": cell["n"],
+            }
+        ref = yearly["piyasa"].get(y) if "piyasa" in yearly else None
         year_rows.append(
             {
                 "year": y,
-                "infl": infl,
-                "vals": {
-                    k: (
-                        (1 + yearly[k][y]) / (1 + infl) - 1
-                        if infl is not None and y in yearly[k]
-                        else yearly[k].get(y)
-                    )
-                    for k in keys
-                },
+                "infl": inflation(ref["from"], ref["to"]) if ref else None,
+                "partial": bool(ref and ref["n"] < 12),
+                "months": ref["n"] if ref else None,
+                "vals": vals,
             }
         )
     holdings: dict[str, list[dict]] = {}

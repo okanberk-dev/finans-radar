@@ -4,8 +4,9 @@
 1. Bu hisse (ya da piyasa) en çok hangi günlerde yükseldi ve düştü, o günlerde ne açıklandı?
 2. En büyük yükseliş ve düşüş dönemleri hangileriydi?
 
-Bir günün hareketi piyasanın o günkü hareketinden arındırılarak ölçülür: piyasa %5 düşerken
-%5 düşen hisse sıra dışı değildir; piyasa yatayken %8 düşen hisse sıra dışıdır.
+Hisse sayfasında günler yatırımcının yaşadığı ham getiriyle sıralanır; her günün yanında
+piyasanın aynı günkü hareketi ve aradaki fark verilir. Böylece piyasa %5 düşerken %5 düşen
+hisse ("piyasayla birlikte") ile piyasa yatayken %8 düşen hisse (şirkete özgü) ayırt edilir.
 """
 
 from __future__ import annotations
@@ -274,7 +275,7 @@ def stock_story(
     if len(moves) < 60:
         return None
     has_bench = any(m["abn"] is not None for m in moves[-60:])
-    top = extremes(moves, k=6, key="abn" if has_bench else "ret")
+    top = extremes(moves, k=6, key="ret")
     query = f"{symbol} {name}" if name and name != symbol else f"{symbol} hisse"
     picked = top["up"] + top["down"]
     news = load_news([(m["prev_date"], m["date"]) for m in picked]) if load_news else []

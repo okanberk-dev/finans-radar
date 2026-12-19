@@ -12,7 +12,8 @@
 <section>
   <form class="what-form panel" method="get" action="/senaryo">
     <label>Varlık
-      <select name="v">
+      <select name="v" onchange="this.form.h.value=''">
+        {% if form.h %}<option value="" selected>Hisse: {{ form.h }}</option>{% endif %}
         {% for a in classes %}<option value="{{ a.key }}" {{ 'selected' if form.v == a.key and not form.h }}>{{ a.label }}</option>{% endfor %}
       </select>
     </label>
@@ -31,7 +32,7 @@
       <input name="tutar" inputmode="decimal" value="{{ (result.amount|num(0)) if result else form.tutar }}" placeholder="10.000">
     </label>
     <button class="primary" type="submit">Hesapla</button>
-    <label class="check"><input type="checkbox" name="sabit" value="1" {{ 'checked' if not endeksli }}> Düzenli alımda tutar TL olarak sabit kalsın <span class="muted">(işaretli değilse her taksit bugünün parasına göre ayarlanır)</span></label>
+    <label class="check"><input type="checkbox" name="sabit" value="1" {{ 'checked' if not endeksli }}> <span>Düzenli alımda tutar TL olarak sabit kalsın <span class="muted">(işaretli değilse her taksit bugünün parasına göre ayarlanır)</span></span></label>
   </form>
   {% if quick %}
   <p class="quick">Hızlı seçim:
@@ -59,7 +60,7 @@
     {% elif m.nominal is not none and m.nominal > 0 %}TL olarak kazanç var ama enflasyonun gerisinde kaldı: bugünün parasıyla yatırılan her 100 TL, {{ (100 * (1 + m.real))|num(0) }} TL'ye indi.
     {% else %}Hem TL olarak hem satın alma gücü olarak kayıp: bugünün parasıyla yatırılan her 100 TL, {{ (100 * (1 + m.real))|num(0) }} TL'ye indi.
     {% endif %}
-    Karşılaştırılan {{ r.rows|length }} seçenek arasında <b>{{ r.rank }}.</b> sırada{% if r.beaten %}; daha fazla kazandıranlar:
+    Karşılaştırılan {{ r.options }} seçenek arasında <b>{{ r.option_rank }}.</b> sırada{% if r.beaten %}; daha fazla kazandıranlar:
     {% for b in r.beaten[:4] %}{{ b.label }}{{ ', ' if not loop.last }}{% endfor %}{{ ' ve diğerleri' if r.beaten|length > 4 else '' }}{% endif %}.
   </p>
   {% if r.clamped %}<p class="small muted">Veri {{ r.first|tarih }} günü başladığı için hesap o günden yapıldı.</p>{% endif %}

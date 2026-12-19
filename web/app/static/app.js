@@ -14,10 +14,19 @@
     return [css('--nom'), css('--real'), css('--usd'), '#6b8f3a', '#8a4f9e', '#c25b3a', '#3a8f8a', css('--bench'), '#b08a2e', '#4f6fb0'];
   }
 
+  let localeReady = false;
   function base(id) {
     const el = document.getElementById(id);
     if (!el || !window.echarts) return null;
-    const c = echarts.init(el, null, { renderer: 'canvas' });
+    if (!localeReady) { // zaman eksenindeki ay adları Türkçe olsun
+      echarts.registerLocale('TR', { time: {
+        month: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'],
+        monthAbbr: ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'],
+        dayOfWeek: ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'],
+        dayOfWeekAbbr: ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] } });
+      localeReady = true;
+    }
+    const c = echarts.init(el, null, { renderer: 'canvas', locale: 'TR' });
     charts[id] = c;
     new ResizeObserver(() => c.resize()).observe(el);
     return c;
@@ -114,7 +123,7 @@
     const pins = (opt.pins || []).map((q) => ({ ...q, i: indexOfDay.get(Date.parse(q.d)) })).filter((q) => q.i !== undefined);
     const pinAt = new Map(pins.map((q) => [T[q.i], q]));
     const pinText = (q) => `${q.k === 'up' ? 'Sert yükseliş' : 'Sert düşüş'}: <b>${trPct(q.v)}</b>`
-      + (isNum(q.a) && Math.abs(q.a - q.v) > 0.002 ? ` (piyasaya göre ${trPct(q.a)})` : '');
+      + (isNum(q.a) && Math.abs(q.a - q.v) > 0.002 ? ` (piyasadan farkı ${trPct(q.a)})` : '');
 
     const values = () => P[state.lens];
     const benchValues = () => {
@@ -454,6 +463,10 @@
     const T = P.d.map((s) => Date.parse(s));
     const ctrl = document.getElementById(id + '-controls');
     const state = { lens: 'n', log: !!(opt && opt.log) };
+    if (opt && opt.log === 'auto') { // uzun dönemde değerler onlarca katına çıkıyorsa log ölçek okunaklıdır
+      const all = P.paths.flatMap((p) => p.v).filter((v) => isNum(v) && v > 0);
+      state.log = all.length > 1 && Math.max(...all) / Math.min(...all) > 30;
+    }
     ctrl?.querySelector('[data-log]')?.classList.toggle('on', state.log);
     const lensColor = { n: css('--nom'), r: css('--real'), u: css('--usd') };
     const others = ['#6b8f3a', '#8a4f9e', '#c25b3a', '#3a8f8a', '#b08a2e', '#4f6fb0', '#a34f6f', '#5f7f5f', '#7a6a9a', '#9a7a4a', '#4a8ab0'];

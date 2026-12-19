@@ -36,7 +36,7 @@
     <div class="toggles"><button type="button" class="toggle on" data-log>Log ölçek</button></div>
   </div>
   <div class="chart" id="bt" style="height:480px" role="img" aria-label="Strateji sepetlerinin değeri"></div>
-  <script>window.addEventListener('load', () => FR.scenario('bt', {{ chart|tojs }}, { log: true }));</script>
+  <script>window.addEventListener('load', () => FR.scenario('bt', {{ chart|tojs }}, { log: 'auto' }));</script>
   <p class="small muted" style="margin-top:6px">Her çizgi başlangıçta 100'dür. Maliyet düşülmüş getirilerdir. Bir stratejinin verisi daha geç başlıyorsa çizgisi o tarihten itibaren görünür.</p>
 </section>
 
@@ -78,14 +78,14 @@
 {% if year_rows %}
 <section>
   <div class="sec-head"><div><h2>Yıl yıl</h2>
-    <p>{{ 'Enflasyondan arındırılmış (reel) yıllık getiriler.' if real_years else 'Nominal yıllık getiriler.' }} Bir stratejinin her yıl kazandırmadığını, kötü yılların ne kadar sürebildiğini gösterir.</p></div></div>
+    <p>{{ 'Enflasyondan arındırılmış (reel) yıllık getiriler.' if real_years else 'Nominal yıllık getiriler.' }} Bir stratejinin her yıl kazandırmadığını, kötü yılların ne kadar sürebildiğini gösterir. Yıldız (*), yılın tamamını kapsamayan dönemdir; enflasyon da aynı aylar için hesaplanır.</p></div></div>
   <div class="panel flush table-wrap tall">
     <table class="data">
       <thead><tr><th class="l">Yıl</th>{% if real_years %}<th>Enflasyon</th>{% endif %}{% for k, label in year_keys %}<th>{{ label }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for y in year_rows %}
-        <tr><td class="l"><b>{{ y.year }}</b></td>{% if real_years %}<td>{{ y.infl|pct(0) }}</td>{% endif %}
-          {% for k, label in year_keys %}{{ heat(y.vals[k], 0.6, 0) }}{% endfor %}</tr>
+        <tr><td class="l"><b>{{ y.year }}</b>{% if y.partial %} <small class="muted">{{ y.months }} ay*</small>{% endif %}</td>{% if real_years %}<td>{{ y.infl|pct(0) }}</td>{% endif %}
+          {% for k, label in year_keys %}{% set c = y.vals[k] %}{% if c %}{{ heat(c.v, 0.6, 0, '*' if c.partial else '', (c.n ~ ' aylık dönem') if c.partial else '') }}{% else %}<td class="muted">–</td>{% endif %}{% endfor %}</tr>
       {% endfor %}
       </tbody>
     </table>
@@ -96,7 +96,7 @@
 {% if holdings %}
 <section>
   <div class="sec-head"><div><h2>Bu ayın sepetleri</h2>
-    <p>{{ holdings_month.strftime('%m.%Y') if holdings_month else '' }} sonu verisiyle kuralların seçtiği hisseler. Bu bir tarama sinyalidir, al-sat önerisi değildir.</p></div></div>
+    <p>{{ last|tarih }} kapanışına kadarki veriyle kuralların seçtiği hisseler; ay bitene kadar değişebilir. Bu bir tarama sinyalidir, al-sat önerisi değildir.</p></div></div>
   <div class="cols">
     {% for key, items in holdings.items() %}
     <div class="panel">
