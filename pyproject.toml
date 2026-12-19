@@ -26,6 +26,11 @@ dev = [
     "ruff",
     # Pipeline dönüşüm mantığının yerel testleri (Java 17+ gerekir)
     "pyspark>=4.0",
+    # Web sitesinin testleri (web/requirements.txt ile aynı kütüphaneler)
+    "fastapi>=0.115",
+    "jinja2>=3.1",
+    "duckdb>=1.1",
+    "python-multipart>=0.0.9",
 ]
 
 [project.scripts]
@@ -40,7 +45,7 @@ packages = ["src/finans_radar"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "web"]
 
 [tool.ruff]
 line-length = 100

@@ -11,11 +11,20 @@ from . import config
 
 _conn: duckdb.DuckDBPyConnection | None = None
 _lock = threading.Lock()
+_generation = 0
+
+
+def generation() -> int:
+    """Her yeniden yüklemede artar; veriden türetilen önbellekler bununla geçersizlenir."""
+    return _generation
 
 
 def _build() -> duckdb.DuckDBPyConnection:
     conn = duckdb.connect(database=":memory:")
     conn.execute("SET threads TO 2")
+    # Konteyner belleği sınırlı: büyük türetme sorguları diske taşabilsin
+    conn.execute(f"SET memory_limit = '{config.DUCKDB_MEMORY}'")
+    conn.execute(f"SET temp_directory = '{(config.DATA_DIR / '.duckdb_tmp').as_posix()}'")
     for path in sorted(config.DATA_DIR.glob("*.parquet")):
         name = path.stem
         conn.execute(
@@ -25,9 +34,10 @@ def _build() -> duckdb.DuckDBPyConnection:
 
 
 def reload() -> None:
-    global _conn
+    global _conn, _generation
     with _lock:
         _conn = _build()
+        _generation += 1
 
 
 def has(*tables: str) -> bool:

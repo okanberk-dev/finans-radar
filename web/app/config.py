@@ -13,6 +13,8 @@ DATABRICKS_TOKEN = os.environ.get(
 DATABRICKS_WAREHOUSE_ID = os.environ.get("DATABRICKS_WAREHOUSE_ID", "").strip()
 CATALOG = os.environ.get("FINANS_CATALOG", "finans")
 SYNC_INTERVAL_HOURS = float(os.environ.get("SYNC_INTERVAL_HOURS", "6"))
+# DuckDB bellek sınırı (konteyner sınırının altında kalmalı; aşan sorgular diske taşar)
+DUCKDB_MEMORY = os.environ.get("DUCKDB_MEMORY", "640MB")
 
 # Site kişisel kullanım içindir (BIST verisi yeniden dağıtılamaz): parola zorunlu
 SITE_USER = os.environ.get("SITE_USER", "").strip()
