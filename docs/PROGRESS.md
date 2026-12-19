@@ -1,5 +1,45 @@
 # İlerleme
 
+## 2026-12-19
+
+### Geçmişe bakan analizler, strateji testi, pipeline eklemeleri
+
+**Site (web/)**
+
+- **Ya alsaydım?** (`/senaryo`): tek seferlik ya da aylık düzenli alım; hisse, dolar, euro, altın, TL faizi, piyasa vekili, S&P 500, Nasdaq, konut, otomobil. Sonuç nominal TL, reel TL ve dolar olarak; para ağırlıklı yıllık getiri, yolculuk (en büyük düşüş, zararda geçen süre), aynı paranın diğer varlıklardaki karşılığı ve "şans payı" (her ay başlayan pencerelerin dağılımı). Hisse sayfalarında "1, 3, 5, 10 yıl önce 10.000 TL" özeti.
+- **Hareketler** (`/hareketler`): dönemin en çok yükselen ve düşenleri (gün, hafta, ay, 3 ay, yıl; BIST ve ABD), piyasanın en sert günleri ve o günlerin kaynaklı açıklamaları, yıllara göre seçilmiş 111 olay.
+- **Hisse sayfası:** en sert günler (tavan/taban serileri tek kayıt), o günlerde yayımlanan KAP/SEC bildirimleri, piyasanın aynı günkü hareketi, tarih aralıklı haber arama bağlantısı; en büyük yükseliş ve düşüş dönemleri; grafikte sert gün işaretleri.
+- **Strateji testi** (`/strateji`): momentum, düşük oynaklık, değer, dip avcılığı sepetleri piyasaya karşı; işlem maliyeti ayarlanabilir; nominal, reel, dolar; yıl yıl tablo ve son sepet.
+- Kavramlar rehberine yeni başlıklar (ya alsaydım, para ağırlıklı getiri, pencere dağılımı, piyasaya göre fark, strateji testi, devir, F-skoru).
+- Senkron: `policy_rates` tablosu eklendi; kalıcı hatada yeniden deneme sınırı; DuckDB bellek sınırı; türetilmiş tablolar açılışta kurulur.
+
+**Pipeline**
+
+- ABD büyüme skoru artık nötr değil: SEC verisinden son 12 ay satışının bir yıl öncesine oranı.
+- BIST: rapor başına Piotroski F-skoru (`silver.kap_fundamentals`, `gold.bist_screen`).
+
+**Doğrulama**
+
+- 150 test (ağsız; 21'i yerel PySpark), ruff temiz.
+- Yerel örnek veriyle (632 bin fiyat satırı, 182 bin KAP bildirimi; pipeline mantığından geçirilerek) sayfalar tarayıcıda açılıp ekran görüntüleriyle incelendi; seçilmiş olaylar gerçek sert günlerle eşleşti (ör. 2025-03-19).
+- Strateji testinde geleceği görmeme testle sabit: fiyat serisi kesildiğinde önceki ayların sonuçları değişmiyor; değer sepeti bilançoyu yayın gününden önce kullanmıyor.
+
+**Bilinen sınırlar**
+
+- GitHub Actions faturalama kilidi sürdükçe CI, veri çekme ve bundle deploy çalışmaz: pipeline değişiklikleri (ABD büyüme, F-skoru) ancak kilit kalkınca ya da kod workspace'e elle aktarılınca devreye girer. Site o zamana kadar bu sütunları gizler.
+- `policy_rates` sitede ilk senkrondan sonra görünür; o zamana kadar TL faizi eğrisi 2019'dan (TLREF) başlar.
+- Seçilmiş olayların 111 kaynak bağlantısından 107'si açıldı; 4'ü otomatik istemciyi reddettiği (403) için denetlenemedi. Bağlantının açılması metnin her ayrıntısının o kaynakta geçtiğini kanıtlamaz; üç olay kaynağıyla satır satır karşılaştırıldı.
+- Strateji testi yalnızca BIST içindir; ABD evreni bugünkü endeks üyeleriyle kurulu olduğundan (hayatta kalma yanlılığı) ABD için sepet testi yapılmadı.
+- F-skoru etiket eşlemesine dayanır; gerçek KAP raporlarında ilk pipeline güncellemesinden sonra birkaç şirkette elle karşılaştırılmalı.
+
+**Devam listesi** (sırayla)
+
+1. Actions kilidi kalkınca: `deploy.yml` ile bundle deploy, pipeline güncellemesi; `gold.us_screen.revenue_growth` ve `silver.kap_fundamentals.f_score` dolu mu kontrol et.
+2. Bankaların KAP tablo düzeni (`banks*` rolleri) için kalem eşlemesi.
+3. ABD'de temettü dahil getiri (Tiingo `divCash`) ve tarihsel endeks üyeliği.
+4. Strateji testine F-skoru ve bileşik tarama skoru sepetleri (rapor yayın tarihine göre).
+5. Seçilmiş olay metinlerinin kaynaklarıyla tek tek karşılaştırılması (şimdiye dek üçü yapıldı).
+
 ## 2026-12-18
 
 ### Web sitesi: analiz ve tasarım (2026-12-18 akşam)
@@ -28,7 +68,7 @@
 - İsteğe bağlı anahtarlar: `EVDS_API_KEY`, `MASSIVE_API_KEY`, `SEC_USER_AGENT`, `EODHD_API_KEY`.
 - Geçmiş veri yüklemesi (TSB 31 Aralık'tan önce).
 - AI/BI dashboard'ları ve Genie Agent (veri yüklendikten sonra).
-- Bilinen sınırlar: bankaların KAP tablo düzeni henüz ayrıştırılmıyor; ABD büyüme skoru nötr; backtest yok.
+- Bilinen sınırlar: bankaların KAP tablo düzeni henüz ayrıştırılmıyor. (ABD büyüme skoru ve strateji testi 2026-12-19'da eklendi.)
 
 ### Kapsam genişletme (2026-12-18 öğleden sonra)
 

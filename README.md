@@ -9,7 +9,7 @@ BIST ve ABD hisseleri, Türkiye makro verileri, konut ve otomobil fiyatları iç
 
 | Alan | Veri | Analiz (gold tabloları) |
 |---|---|---|
-| BIST | Borsa İstanbul günlük bülteni (2016'dan tüm hisseler), endeksler, KAP finansal raporları | `bist_features`, `bist_screen`: değer, kalite, reel büyüme, momentum, risk skorları |
+| BIST | Borsa İstanbul günlük bülteni (1998'den tüm hisseler), endeksler, KAP finansal raporları | `bist_features`, `bist_screen`: değer, kalite, reel büyüme, momentum, risk skorları; Piotroski F-skoru |
 | ABD | Massive gün sonu fiyatları, SEC XBRL finansalları, S&P 500 + Nasdaq-100 evreni, FRED | `us_features`, `us_fundamentals`, `us_screen` |
 | Makro | TCMB kurları, TÜFE/ÜFE, politika faizi, TLREF, altın (Kıymetli Madenler Piyasası) | `asset_monthly`, `asset_returns`: nominal TL, reel TL ve USD getiri |
 | Konut | TCMB konut fiyat ve kira endeksleri (EVDS) | `evds_latest`, varlık karşılaştırmasında "Konut (KFE)" |
@@ -84,4 +84,14 @@ LOCAL_RAW_DIR=data/raw python scripts/local_pipeline_check.py   # pipeline mant�
 
 ## Web sitesi
 
-`web/` klasörü kişisel kullanım için parola korumalı bir site içerir (FastAPI + DuckDB, Coolify'da `finans.okanberk.com`). Sayfalar: fırsat radarı, BIST ve ABD tarama, hisse detayı (düzeltilmiş fiyat geçmişi; nominal, reel ve döviz bazında getiriler; bilanço ve gelir tablosu geçmişi), varlık sınıfları, konut, otomobil, veri sağlığı. Ortam değişkenleri: `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_WAREHOUSE_ID`, `SITE_USER`, `SITE_PASSWORD`, `SYNC_INTERVAL_HOURS`.
+`web/` klasörü kişisel kullanım için parola korumalı bir site içerir (FastAPI + DuckDB, Coolify'da `finans.okanberk.com`). Ortam değişkenleri: `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_WAREHOUSE_ID`, `SITE_USER`, `SITE_PASSWORD`, `SESSION_SECRET`, `SYNC_INTERVAL_HOURS`, `DUCKDB_MEMORY`.
+
+| Sayfa | Ne gösterir |
+|---|---|
+| Radar, BIST ve ABD tarama | Skorlar, gerekçeler ve uyarılar; hisse detayı (düzeltilmiş fiyat; nominal, reel, dolar getiriler; bilanço geçmişi; değerleme geçmişi) |
+| Ya alsaydım? (`/senaryo`) | Geçmişte yapılan tek seferlik ya da düzenli yatırımın bugünkü değeri; aynı paranın dolar, altın, faiz, piyasa, konut ve otomobildeki karşılığı; başlangıç tarihine göre şans payı |
+| Hareketler (`/hareketler`) | En çok yükselen ve düşenler; piyasanın en sert günleri ve kaynaklı açıklamaları; hisse sayfalarında sert günlerin KAP/SEC bildirimleri |
+| Strateji testi (`/strateji`) | Momentum, düşük oynaklık, değer ve dip avcılığı sepetleri; işlem maliyeti ve enflasyon sonrası, geleceği görmeden |
+| Krizler, Varlıklar, Konut, Otomobil, Haberler, Rehber, Veri | Kriz dönemleri, varlık sınıfı karşılaştırmaları, resmi endeksler, kavram açıklamaları, veri sağlığı |
+
+Yöntem ve sınırlar: `docs/DECISIONS.md` ADR-016 – ADR-025. Sitenin testleri sentetik veriyle çalışır (`tests/webdata.py`); yerelde açmak için boş olmayan bir `DATA_DIR` (Parquet tabloları) ve `SITE_USER` / `SITE_PASSWORD` / `SESSION_SECRET` vererek `uvicorn app.main:app --app-dir web` yeterlidir. Veri dosyaları repoya konmaz.
