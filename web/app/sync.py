@@ -238,7 +238,7 @@ def start_background() -> None:
         while True:
             try:
                 # Yeni sürüm yeni bir türetilmiş tablo getirdiyse bir sonraki senkronu beklemeden kur
-                if first and db.has("bist_prices") and not db.has("bt_monthly"):
+                if first and db.has("bist_prices") and backtest.stale():
                     build_local()
                 meta = read_meta()
                 failed = any(t.get("error") for t in meta.get("tables", {}).values())
