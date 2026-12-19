@@ -238,7 +238,9 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Geçmiş testi",
         "Basit bir seçim kuralını geçmiş veriye uygulayıp ne sonuç vereceğine bakmak.",
         "Her ay sonunda yalnızca o gün bilinen veriyle hisseler sıralanır, en üstteki 20 hisseye eşit "
-        "para konur ve bir ay tutulur; sonra işlem yinelenir. Bilanço verisi KAP'ta yayımlandığı günden "
+        "para konur ve bir ay tutulur; sonra işlem yinelenir. Sıralama tek bir ölçüyle (momentum, "
+        "oynaklık, PD/DD, F-skoru) ya da üç ölçünün sıra ortalamasıyla (çok etkenli) yapılır. "
+        "Bilanço verisi KAP'ta yayımlandığı günden "
         "önce kullanılmaz, borsadan çıkmış hisseler evrende kalır. Yine de geçmişte işe yaramış bir "
         "kural gelecekte çalışmayabilir: kurallar geçmişe bakılarak seçildiği için sonuçlar olduğundan "
         "iyi görünür. Bu sayfa bir kuralın nasıl davrandığını anlamak içindir, alım satım önerisi değildir.",

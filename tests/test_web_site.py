@@ -158,7 +158,7 @@ def test_backtest_tables(site):
     }
     assert set(got) == set(backtest.STRATEGIES)
     assert got["piyasa"]["largest"] == webdata.N_BIST
-    for key in ("momentum", "dusuk_oynaklik", "deger", "dip"):
+    for key in ("momentum", "dusuk_oynaklik", "deger", "dip", "fskor", "cok_etkenli"):
         assert got[key]["smallest"] == got[key]["largest"] == backtest.BASKET
         assert 0 <= got[key]["t0"] <= got[key]["t1"] <= 1
     # Momentum 12 aylık geçmiş ister: ilk sepet verinin başlamasından 13 ay sonra tutulur
@@ -224,7 +224,77 @@ def test_backtest_without_fundamentals(scratch_site, site):
     db.reload()
     backtest.build()
     names = {r["strategy"] for r in pq.read_table(scratch_site / "bt_monthly.parquet").to_pylist()}
-    assert names == set(backtest.STRATEGIES) - {"deger"}
+    # Bilanço gerektiren sepetler kurulmaz; çok etkenli sepet de değer ölçüsü olmadan kurulmaz
+    assert names == set(backtest.STRATEGIES) - {"deger", "fskor", "cok_etkenli"}
+
+
+def _last_sepet(folder, key: str) -> dict[str, float]:
+    rows = pq.read_table(folder / "bt_holdings.parquet").to_pylist()
+    return {r["symbol"]: r["score"] for r in rows if r["strategy"] == key}
+
+
+def test_fscore_basket_takes_highest_complete_scores(site):
+    """F-skoru sepeti: dokuz ölçütü de hesaplanan raporlar, en yüksek skor, eşitlikte ucuz olan."""
+    held = _last_sepet(site, "fskor")
+    assert len(held) == backtest.BASKET
+    symbols = webdata.bist_symbols()
+    # Bir ölçütü hesaplanamayan (f_score_n = 8) hisseler sepete girmez
+    incomplete = {s for i, s in enumerate(symbols) if i % 5 == 0}
+    assert not set(held) & incomplete
+    # Sepetteki en düşük skor, sepet dışında kalan uygun hisselerin en yükseğinden küçük olamaz
+    month = db.one("SELECT max(month) AS m FROM bt_holdings")["m"]
+    fund = db.rows(
+        "SELECT symbol, f_score FROM kap_fundamentals WHERE f_score_n = 9 "
+        "QUALIFY row_number() OVER (PARTITION BY symbol ORDER BY publish_ts DESC) = 1"
+    )
+    assert month >= date(2026, 11, 1)
+    latest = {r["symbol"]: r["f_score"] for r in fund}
+    assert {s: float(latest[s]) for s in held} == held
+    outside = [v for s, v in latest.items() if s not in held and s != webdata.DELISTED]
+    assert min(held.values()) >= max(outside)
+
+
+def test_fscore_basket_is_hidden_until_the_column_arrives(scratch_site, site):
+    """Pipeline güncellenmeden önce (sütun yokken) strateji kurulmaz ve sayfada görünmez."""
+    shutil.copy(site / "bist_prices.parquet", scratch_site / "bist_prices.parquet")
+    fund = pq.read_table(site / "kap_fundamentals.parquet").drop_columns(["f_score", "f_score_n"])
+    pq.write_table(fund, scratch_site / "kap_fundamentals.parquet")
+    db.reload()
+    backtest.build()
+    db.reload()
+    names = {r["strategy"] for r in pq.read_table(scratch_site / "bt_monthly.parquet").to_pylist()}
+    assert names == set(backtest.STRATEGIES) - {"fskor"}
+    page = backtest.page()
+    assert page["ready"] and "fskor" not in {r["key"] for r in page["table"]}
+    # Sütun gelince diğer sepetlerin sonuçları değişmez
+    with_fs = {
+        (r["strategy"], r["month"]): r["ret"]
+        for r in pq.read_table(site / "bt_monthly.parquet").to_pylist()
+        if r["strategy"] != "fskor"
+    }
+    without = {
+        (r["strategy"], r["month"]): r["ret"]
+        for r in pq.read_table(scratch_site / "bt_monthly.parquet").to_pylist()
+    }
+    assert set(without) == set(with_fs)
+    for key, ret in with_fs.items():  # toplama sırası değişebilir: son basamak farkı olağan
+        assert without[key] == pytest.approx(ret, abs=1e-12), key
+
+
+def test_multi_factor_basket_averages_three_ranks(site):
+    """Çok etkenli sepet: yalnızca üç ölçüsü de bilinen hisseler; skor 0 ile 1 arasında."""
+    held = _last_sepet(site, "cok_etkenli")
+    assert len(held) == backtest.BASKET
+    assert all(0 <= v <= 1 for v in held.values())
+    # Üç ölçünün de uç sepetlerinde olmayan bir hisse seçilebilir; ama üçünde de en kötü olamaz:
+    # seçilenlerin ortalama sırası evrenin ortasının (0,5) üstündedir
+    assert min(held.values()) > 0.5
+    # Değer ölçüsü ilk bilançonun yayımlanmasını bekler: çok etkenli sepet değer sepetiyle başlar
+    first = {
+        r["strategy"]: r["m"]
+        for r in db.rows("SELECT strategy, min(month) AS m FROM bt_monthly GROUP BY 1")
+    }
+    assert first["cok_etkenli"] == first["deger"] > first["momentum"]
 
 
 def test_backtest_page_costs_and_window(site):
@@ -233,7 +303,7 @@ def test_backtest_page_costs_and_window(site):
     a = {r["key"]: r for r in free["table"]}
     b = {r["key"]: r for r in costly["table"]}
     assert a["piyasa"]["stats"]["cagr"] == b["piyasa"]["stats"]["cagr"]  # ölçüt maliyetsiz
-    for key in ("momentum", "dusuk_oynaklik", "deger", "dip"):
+    for key in ("momentum", "dusuk_oynaklik", "deger", "dip", "fskor", "cok_etkenli"):
         assert b[key]["stats"]["cagr"] < a[key]["stats"]["cagr"]
         assert b[key]["cost_drag"] > 0 and a[key]["cost_drag"] == pytest.approx(0.0, abs=1e-12)
         assert a[key]["gross"]["cagr"] == pytest.approx(b[key]["gross"]["cagr"])

@@ -243,6 +243,10 @@ def build(folder: Path, *, fundamentals: bool = True) -> Path:
                         "paid_in_capital": 1e8,
                         # Özkaynak hisseden hisseye farklı: PD/DD sıralaması anlamlı olsun
                         "equity_parent": 1e8 * (2 + i) * 1.3 ** (year - 2018),
+                        # F-skoru hisseden hisseye ve yıldan yıla değişir (0-9); her beşinci
+                        # hissede bir ölçüt hesaplanamaz (sepete girmemeli)
+                        "f_score": (i * 7 + year) % 10 if i % 5 else (i + year) % 9,
+                        "f_score_n": 9 if i % 5 else 8,
                     }
                 )
         _write(folder, "kap_fundamentals", fund)

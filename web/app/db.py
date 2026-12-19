@@ -44,6 +44,13 @@ def has(*tables: str) -> bool:
     return all((config.DATA_DIR / f"{t}.parquet").exists() for t in tables)
 
 
+def columns(table: str) -> set[str]:
+    """Tablonun sütun adları; tablo yoksa boş küme."""
+    if not has(table):
+        return set()
+    return {r["column_name"] for r in rows(f"DESCRIBE {table}")}
+
+
 def rows(sql: str, params: list[Any] | None = None) -> list[dict[str, Any]]:
     global _conn
     with _lock:
