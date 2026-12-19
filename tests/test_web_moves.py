@@ -193,3 +193,19 @@ def test_catalog_groups_by_year_newest_first():
     assert all(r["region"] == "US" and "search" in r for g in cat for r in g["rows"])
     black_monday = [r for g in cat if g["year"] == 1987 for r in g["rows"]]
     assert min(r["move"] for r in black_monday) < -0.2
+
+
+def test_streak_does_not_bridge_a_trading_halt():
+    # +%8, ardından üç haftalık askı ve -%50 açılış (askı günü listeden çıkarılır), sonra +%9:
+    # iki yükseliş art arda gün değildir, tek seri sayılmamalı
+    s = series([100] * 5 + [108])
+    reopen = s[-1]["date"] + timedelta(days=21)
+    s.append({"date": reopen, "adj_close": 54.0, "close": 54.0})
+    s.append({"date": reopen + timedelta(days=1), "adj_close": 58.86, "close": 58.86})
+    s += series([58.86] * 6, start=reopen + timedelta(days=2))
+    rows = [m for m in moves.daily(s) if not m["halt"]]
+    ups = moves.extremes(rows, k=5, key="ret", gap=1)["up"]
+    assert [u["days"] for u in ups] == [1, 1]
+    assert sorted(round(u["ret"], 3) for u in ups) == [0.08, 0.09]
+    for u in ups:
+        assert u["first"] == u["date"]

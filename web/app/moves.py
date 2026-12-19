@@ -99,7 +99,13 @@ def extremes(
         while i < n:
             j = i
             if streaks and sign * score(moves[i]) >= STREAK_MIN:
-                while j + 1 < n and sign * score(moves[j + 1]) >= STREAK_MIN:
+                # Yalnızca gerçekten art arda günler birleşir: araya askı (listeden çıkarılmış
+                # gün) girdiyse seri orada biter
+                while (
+                    j + 1 < n
+                    and sign * score(moves[j + 1]) >= STREAK_MIN
+                    and moves[j + 1].get("prev_date", moves[j]["date"]) == moves[j]["date"]
+                ):
                     j += 1
             total = 1.0
             for m in moves[i : j + 1]:
