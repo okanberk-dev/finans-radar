@@ -28,7 +28,7 @@
 
 - GitHub Actions faturalama kilidi sürdükçe CI, veri çekme ve bundle deploy çalışmaz: pipeline değişiklikleri (ABD büyüme, F-skoru) ancak kilit kalkınca ya da kod workspace'e elle aktarılınca devreye girer. Site o zamana kadar bu sütunları gizler.
 - `policy_rates` sitede ilk senkrondan sonra görünür; o zamana kadar TL faizi eğrisi 2019'dan (TLREF) başlar.
-- Seçilmiş olayların 111 kaynak bağlantısından 107'si açıldı; 4'ü otomatik istemciyi reddettiği (403) için denetlenemedi. Bağlantının açılması metnin her ayrıntısının o kaynakta geçtiğini kanıtlamaz; üç olay kaynağıyla satır satır karşılaştırıldı.
+- Seçilmiş olayların 111 kaynak bağlantısından 107'si açıldı; 4'ü otomatik istemciyi reddettiği (403) için denetlenemedi. Bağlantının açılması metnin her ayrıntısının o kaynakta geçtiğini kanıtlamaz; üç olayın kaynağı açılıp metinle karşılaştırıldı.
 - Strateji testi yalnızca BIST içindir; ABD evreni bugünkü endeks üyeleriyle kurulu olduğundan (hayatta kalma yanlılığı) ABD için sepet testi yapılmadı.
 - F-skoru etiket eşlemesine dayanır; gerçek KAP raporlarında ilk pipeline güncellemesinden sonra birkaç şirkette elle karşılaştırılmalı.
 

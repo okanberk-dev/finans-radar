@@ -25,6 +25,16 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 # httpx her isteği önceden imzalı (gizli) adresleriyle yazar; yalnızca uyarılar
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
+
+class _SkipHealthChecks(logging.Filter):
+    """Konteyner sağlık denetimi 30 saniyede bir /healthz çağırır; erişim kaydını doldurmasın."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "/healthz" not in record.getMessage()
+
+
+logging.getLogger("uvicorn.access").addFilter(_SkipHealthChecks())
+
 HERE = Path(__file__).parent
 app = FastAPI(title="Finans Radarı", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")

@@ -444,3 +444,17 @@ def test_new_pipeline_columns_appear_only_when_present(client, scratch_site, sit
     us_page = client.get("/abd").text
     assert "Satış büyümesi" in us_page and "Büyüme" in us_page
     assert "Satış büyümesi (12 ay, $)" in client.get(f"/abd/{us[3]['ticker']}").text
+
+
+def test_health_checks_stay_out_of_access_log():
+    import logging
+
+    from app import main
+
+    f = main._SkipHealthChecks()
+
+    def rec(line: str) -> logging.LogRecord:
+        return logging.LogRecord("uvicorn.access", logging.INFO, "", 0, line, None, None)
+
+    assert not f.filter(rec('127.0.0.1:1 - "GET /healthz HTTP/1.1" 200'))
+    assert f.filter(rec('127.0.0.1:1 - "GET /senaryo HTTP/1.1" 200'))
