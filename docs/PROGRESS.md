@@ -7,7 +7,9 @@
 - **Olay kayıtları (ADR-022):** 111 kaydın tamamı kaynak sayfasıyla cümle cümle karşılaştırıldı. 62 kayıt, kaynağın söylediğiyle sınırlı kalacak biçimde yeniden yazıldı; 11 kaydın kaynağı değiştirildi, 17 kayda ikinci kaynak eklendi (sayfada "+ kaynak" olarak görünür), iki endeks rakamı düzeltildi, doğrulanamayan üçü boşaltıldı. Düzeltilen kayıtlar ikinci kez denetlendi (62'den 60'ı eksiksiz, ikisi yeniden düzeltildi).
 - **Strateji testi (ADR-023):** F-skoru sepeti (dokuz ölçütü tam raporlar, eşitlikte düşük PD/DD) ve çok etkenli sepet (momentum, düşük oynaklık, değer sıralarının ortalaması). F-skoru sepeti, sütun veride yokken gizlidir.
 - **ABD'de temettü dahil getiri (ADR-026):** pipeline artık Tiingo `div_cash` ve Massive `us_dividends` ile `adj_close`'u nakit temettüye göre de düzeltir; `us_screen`'e son 12 ayın temettü verimi eklendi. Site, sütun veriye gelene kadar "temettüler hariç" notunu korur.
-- 173 test (24'ü yerel PySpark), ruff temiz.
+- Site açılışta strateji tablosunu eski sürümle kurulmuşsa (yeni sepeti içermiyorsa) senkronu beklemeden yeniden kurar.
+- Bağımlılık: `requires-python` `>=3.11.5` yapıldı; kilit dosyasındaki eski `soupsieve` 2.10 (üç güvenlik bildirimi) düştü, tek sürüm 4.1.5. CI ve veri çekme zaten Python 3.12 kullanıyor.
+- 174 test (24'ü yerel PySpark), ruff temiz.
 
 **Bu turda doğrulanamayan**
 
