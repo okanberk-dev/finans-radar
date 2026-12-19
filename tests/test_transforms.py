@@ -419,6 +419,123 @@ def test_us_prices_merge_massive_tiingo_and_splits(spark):
     assert out[date(2020, 1, 3)]["adj_close"] == pytest.approx(2.5)  # bölünme günü düzeltilmez
 
 
+def _us_div_inputs(spark):
+    """T: Tiingo 2020-01-07'ye kadar, Massive sonrasını kapsar; 1 Ocak'ta 2:1 bölünme yok."""
+    tiingo = spark.createDataFrame(
+        [
+            ("AAA", date(2020, 1, 2), 100.0, 100.0, 100.0, 100.0, 10.0, 0.0, 1.0, ts(1)),
+            ("AAA", date(2020, 1, 3), 98.0, 98.0, 98.0, 98.0, 10.0, 2.0, 1.0, ts(1)),  # 2 $ temettü
+            ("AAA", date(2020, 1, 6), 98.0, 98.0, 98.0, 98.0, 10.0, 0.0, 1.0, ts(1)),
+            ("AAA", date(2020, 1, 7), 49.0, 49.0, 49.0, 49.0, 20.0, 0.0, 2.0, ts(1)),  # 2:1 bölünme
+        ],
+        "symbol string, date date, open double, high double, low double, close double, "
+        "volume double, div_cash double, split_factor double, _ingested_at timestamp",
+    )
+    massive = spark.createDataFrame(
+        [
+            ("AAA", date(2020, 1, 8), 49.0, 49.0, 49.0, 49.0, 20.0, ts(2)),
+            ("AAA", date(2020, 1, 9), 48.5, 48.5, 48.5, 48.5, 20.0, ts(2)),
+        ],
+        "ticker string, date date, open double, high double, low double, close double, "
+        "volume double, _ingested_at timestamp",
+    )
+    massive_div = spark.createDataFrame(
+        [
+            # Tiingo'nun zaten verdiği temettü: ikinci kez sayılmamalı
+            ("AAA", date(2020, 1, 3), date(2020, 1, 20), 2.0, "USD", 4, "CD", ts(2)),
+            # Tiingo verisinden sonraki temettü, iki pencerede iki kez gelmiş (aynı kayıt)
+            ("AAA", date(2020, 1, 9), date(2020, 1, 25), 0.49, "USD", 4, "CD", ts(2)),
+            ("AAA", date(2020, 1, 9), date(2020, 1, 25), 0.49, "USD", 4, "CD", ts(3)),
+            # aynı gün özel temettü: toplanır
+            ("AAA", date(2020, 1, 9), date(2020, 1, 25), 0.49, "USD", 0, "SC", ts(2)),
+            # dolar dışı ve fiyat günü olmayan kayıtlar yok sayılır
+            ("AAA", date(2020, 1, 8), date(2020, 1, 25), 5.0, "CAD", 4, "CD", ts(2)),
+            ("AAA", date(2020, 1, 11), date(2020, 1, 25), 1.0, "USD", 4, "CD", ts(2)),
+        ],
+        "ticker string, ex_dividend_date date, pay_date date, cash_amount double, "
+        "currency string, frequency long, dividend_type string, _ingested_at timestamp",
+    )
+    return tiingo, massive, massive_div
+
+
+def test_us_dividend_events_do_not_double_count(spark):
+    tiingo, _, massive_div = _us_div_inputs(spark)
+    ev = {
+        (r["ticker"], r["ex_date"]): r["cash"]
+        for r in L.us_dividend_events(massive_div, tiingo).collect()
+    }
+    assert ev == {
+        ("AAA", date(2020, 1, 3)): pytest.approx(2.0),  # yalnızca Tiingo'dan
+        ("AAA", date(2020, 1, 9)): pytest.approx(0.98),  # olağan + özel, yinelenen tek sayılır
+        ("AAA", date(2020, 1, 11)): pytest.approx(1.0),
+    }
+    assert L.us_dividend_events(None, None) is None
+    only_massive = L.us_dividend_events(massive_div, None).collect()
+    assert {r["ex_date"] for r in only_massive} == {
+        date(2020, 1, 3),
+        date(2020, 1, 9),
+        date(2020, 1, 11),
+    }
+
+
+def test_us_prices_total_return_adjustment(spark):
+    tiingo, massive, massive_div = _us_div_inputs(spark)
+    raw = L.us_prices_raw(massive, tiingo)
+    splits = L.us_split_events(None, tiingo)
+    div_events = L.us_dividend_events(massive_div, tiingo)
+    out = {r["date"]: r for r in L.us_prices(raw, None, splits, div_events).collect()}
+    assert len(out) == 6
+    f1 = 1 - 2.0 / 100.0  # 3 Ocak temettüsü, önceki kapanış 100
+    f2 = 1 - 0.98 / 49.0  # 9 Ocak temettüsü, önceki kapanış 49
+    # son gün düzeltilmez
+    assert out[date(2020, 1, 9)]["adj_close"] == pytest.approx(48.5)
+    assert out[date(2020, 1, 9)]["tr_factor"] == pytest.approx(1.0)
+    assert out[date(2020, 1, 8)]["adj_close"] == pytest.approx(49.0 * f2)
+    assert out[date(2020, 1, 3)]["adj_close"] == pytest.approx(98.0 / 2 * f2)
+    assert out[date(2020, 1, 2)]["adj_close"] == pytest.approx(100.0 / 2 * f1 * f2)
+    assert out[date(2020, 1, 2)]["tr_factor"] == pytest.approx(f1 * f2)
+    # günlük getiri = fiyat değişimi + temettü: 3 Ocak'ta 100 -> 98 + 2 = %0
+    r = out[date(2020, 1, 3)]["adj_close"] / out[date(2020, 1, 2)]["adj_close"] - 1
+    assert r == pytest.approx(0.0, abs=1e-12)
+    # 9 Ocak: temettü, temettüsüz fiyattan (49 - 0,98) yeniden yatırılmış sayılır
+    r = out[date(2020, 1, 9)]["adj_close"] / out[date(2020, 1, 8)]["adj_close"] - 1
+    assert r == pytest.approx(48.5 / (49.0 - 0.98) - 1)
+    # div_cash bugünkü pay sayısına göre: bölünme öncesi 2 $ -> 1 $
+    assert out[date(2020, 1, 3)]["div_cash"] == pytest.approx(1.0)
+    assert out[date(2020, 1, 9)]["div_cash"] == pytest.approx(0.98)
+    assert out[date(2020, 1, 8)]["div_cash"] is None
+    # adj_close / tr_factor yalnızca bölünme düzeltmeli fiyattır
+    plain = {r["date"]: r for r in L.us_prices(raw, None, splits).collect()}
+    for d, row in out.items():
+        assert row["adj_close"] / row["tr_factor"] == pytest.approx(plain[d]["adj_close"])
+        assert plain[d]["tr_factor"] == 1.0 and plain[d]["div_cash"] is None
+    # son 12 ayın temettü verimi: (1 + 0,98) / 48,5
+    dy = L.us_dividend_yield(spark.createDataFrame(list(out.values()))).collect()
+    assert dy[0]["symbol"] == "AAA"
+    assert dy[0]["dividend_yield"] == pytest.approx(1.98 / 48.5)
+
+
+def test_us_prices_ignores_implausible_dividend(spark):
+    px = spark.createDataFrame(
+        [
+            ("BBB", date(2020, 1, 2), 10.0, 100.0),
+            ("BBB", date(2020, 1, 3), 10.0, 100.0),
+            ("BBB", date(2020, 1, 6), 10.0, 100.0),
+        ],
+        "ticker string, date date, close double, volume double",
+    )
+    divs = spark.createDataFrame(
+        [
+            ("BBB", date(2020, 1, 2), 1.0),  # ilk gün: önceki kapanış yok
+            ("BBB", date(2020, 1, 3), 10.0),  # fiyatın tamamı kadar: veri hatası
+        ],
+        "ticker string, ex_date date, cash double",
+    )
+    out = L.us_prices(px, None, None, divs).collect()
+    assert all(r["adj_close"] == pytest.approx(10.0) and r["tr_factor"] == 1.0 for r in out)
+    assert all(r["div_cash"] is None for r in out)
+
+
 def test_latest_snapshot_keeps_last_run(spark):
     df = spark.createDataFrame(
         [("DAX", "SAP", ts(1)), ("DAX", "SAP", ts(2)), ("DAX", "ADS", ts(2))],
@@ -912,3 +1029,14 @@ def test_us_screen_growth_score(spark):
     assert screen["T3"]["growth_score"] == pytest.approx(L.MISSING_SCORE)
     assert screen["T1"]["market_cap"] == pytest.approx(screen["T1"]["close"] * 100)
     assert "f_score" not in screen["T1"].asDict()
+    assert "dividend_yield" not in screen["T1"].asDict()
+    # fiyat tablosu verilince son 12 ayın temettü verimi eklenir; skorlar değişmez
+    F = pyspark.sql.functions
+    full = px.withColumn(
+        "div_cash",
+        F.when((F.col("ticker") == "T1") & (F.col("date") == days[-10]), F.lit(0.5)),
+    )
+    with_dy = {r["symbol"]: r for r in L.us_screen(feats, fund, universe, full).collect()}
+    assert with_dy["T1"]["dividend_yield"] == pytest.approx(0.5 / with_dy["T1"]["close"])
+    assert with_dy["T2"]["dividend_yield"] == 0.0
+    assert with_dy["T1"]["composite_score"] == pytest.approx(screen["T1"]["composite_score"])

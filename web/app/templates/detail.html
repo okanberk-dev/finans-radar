@@ -273,6 +273,7 @@
     {% else %}
     <div><span>Serbest nakit getirisi</span><b>{{ s.fcf_yield|pct }}</b></div>
     {% if s.revenue_growth is defined %}<div><span>Satış büyümesi (12 ay, $)</span><b class="{{ s.revenue_growth|sign }}">{{ s.revenue_growth|pct }}</b></div>{% endif %}
+    {% if s.dividend_yield is defined and s.dividend_yield is not none %}<div><span>Temettü verimi (son 12 ay)</span><b>{{ s.dividend_yield|pct }}</b></div>{% endif %}
     <div><span>Son 10-K / 10-Q</span><b>{{ s.last_filed or '–' }}</b></div>
     {% endif %}
     <div><span>{{ t('momentum') }}</span><b class="{{ s.mom_12_1|sign }}">{{ s.mom_12_1|pct }}</b></div>

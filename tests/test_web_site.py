@@ -254,6 +254,23 @@ def test_fscore_basket_takes_highest_complete_scores(site):
     assert min(held.values()) >= max(outside)
 
 
+def test_us_price_note_follows_the_pipeline_version(scratch_site, site):
+    """ABD fiyat notu, temettü düzeltmesi veriye gelmeden 'temettü dahil' demez."""
+    for name in ("us_prices", "usdtry", "us_screen"):
+        shutil.copy(site / f"{name}.parquet", scratch_site / f"{name}.parquet")
+    db.reload()
+    assert "dividend_yield" not in db.columns("us_screen")
+    assert "temettüler, işlem maliyeti ve vergi yok" in curves.stock("abd", "U000").note
+    screen = pq.read_table(scratch_site / "us_screen.parquet")
+    screen = screen.append_column("dividend_yield", pa.array([0.02] * screen.num_rows))
+    pq.write_table(screen, scratch_site / "us_screen.parquet")
+    db.reload()
+    assert "temettüler yeniden yatırılmış" in curves.stock("abd", "U000").note
+    assert ("dividend_yield", "Temettü verimi", "pct") in main.visible_cols(
+        main.US_COLS, db.rows("SELECT * FROM us_screen"), main.US_NEEDS
+    )
+
+
 def test_fscore_basket_is_hidden_until_the_column_arrives(scratch_site, site):
     """Pipeline güncellenmeden önce (sütun yokken) strateji kurulmaz ve sayfada görünmez."""
     shutil.copy(site / "bist_prices.parquet", scratch_site / "bist_prices.parquet")

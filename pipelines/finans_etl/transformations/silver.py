@@ -120,7 +120,10 @@ HAS_US_PX = has(("massive", "us_daily")) or has(("tiingo", "us_history"))
 
 if HAS_US_PX:
 
-    @mv("us_prices_daily", "ABD hisse fiyatları (Massive + Tiingo, evren içi, bölünme düzeltmeli)")
+    @mv(
+        "us_prices_daily",
+        "ABD hisse fiyatları (Massive + Tiingo, evren içi, bölünme ve temettü düzeltmeli)",
+    )
     def us_prices_daily():
         massive = read("bronze.massive_us_daily") if has(("massive", "us_daily")) else None
         tiingo = read("bronze.tiingo_us_history") if has(("tiingo", "us_history")) else None
@@ -128,7 +131,11 @@ if HAS_US_PX:
         splits = L.us_split_events(
             read("bronze.massive_us_splits") if has(("massive", "us_splits")) else None, tiingo
         )
-        return L.us_prices(L.us_prices_raw(massive, tiingo, universe), universe, splits)
+        dividends = L.us_dividend_events(
+            read("bronze.massive_us_dividends") if has(("massive", "us_dividends")) else None,
+            tiingo,
+        )
+        return L.us_prices(L.us_prices_raw(massive, tiingo, universe), universe, splits, dividends)
 
 
 if has(("nasdaqtrader", "us_listings")):
