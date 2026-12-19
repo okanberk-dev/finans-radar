@@ -20,7 +20,8 @@
 
 **Doğrulama**
 
-- 150 test (ağsız; 21'i yerel PySpark), ruff temiz.
+- 165 test (ağsız; 21'i yerel PySpark), ruff temiz.
+- Bağımsız kod incelemesi (ayrı bir oturum; hesap çekirdeği bağımsız yeniden hesapla, sayfalar 600 rastgele istekle sınandı): güvenlik açığı bulunmadı; bulunan sekiz kusur düzeltildi ve her biri için kalıcı test eklendi (askıdan dönen hissenin zararı, bedelsiz sonrası PD/DD, son ayın enflasyonu, tam bir yıllık dönemin yıllıklandırılması, askı üzerinden seri birleştirme, seansı bekleyen taksit, strateji sayfasında geçersiz yıl ve maliyet girdileri).
 - Yerel örnek veriyle (632 bin fiyat satırı, 182 bin KAP bildirimi; pipeline mantığından geçirilerek) sayfalar tarayıcıda açılıp ekran görüntüleriyle incelendi; seçilmiş olaylar gerçek sert günlerle eşleşti (ör. 2025-03-19).
 - Strateji testinde geleceği görmeme testle sabit: fiyat serisi kesildiğinde önceki ayların sonuçları değişmiyor; değer sepeti bilançoyu yayın gününden önce kullanmıyor.
 
