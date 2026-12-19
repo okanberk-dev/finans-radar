@@ -173,8 +173,13 @@ def page(
             for r in rows
             if not r.get("main") and not r.get("base") and r["final"] > main["final"]
         ],
-        "rolling": whatif.rolling(curve, cpi, usd),
-        "cpi_last": cpi.last,
+        # Doların dolara karşı sonucu anlamsızdır: o sütun boş kalır
+        "rolling": [
+            {**w, "beat_usd": None if asset.key == "usd" else w["beat_usd"]}
+            for w in whatif.rolling(curve, cpi, usd)
+        ],
+        "cpi_last": curves.cpi_published() or cpi.last,
+        "cpi_estimated": (curves.cpi_published() or cpi.last) < cpi.last,
         "chart": {
             "d": [grid[i] for i in idx],
             "f": [sc.cpi_f[i] for i in idx],

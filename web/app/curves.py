@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from . import db
-from .whatif import Curve, month_end
+from .whatif import Curve, add_months, month_end
 
 
 @dataclass(frozen=True)
@@ -133,11 +133,47 @@ def as_of() -> date | None:
     return row["d"] if row else None
 
 
+CPI_NOWCAST_MONTHS = 3  # açıklanmamış en çok bu kadar ay tahminle doldurulur
+
+
+def nowcast(points: list[tuple[date, float]], until: date | None) -> list[tuple[date, float]]:
+    """Henüz açıklanmamış aylar için TÜFE tahmini: son aylık artış hızı sürer.
+
+    TÜFE bir ay gecikmeyle açıklanır. Tahmin olmazsa bugüne kadarki her reel getiri bir ay
+    eksik enflasyonla hesaplanır (başlangıç günü kendi ayının, bitiş günü bir önceki ayın
+    endeksini kullanır) ve reel getiri bir aylık enflasyon kadar yüksek görünür.
+    """
+    if until is None or len(points) < 2:
+        return points
+    (d0, v0), (d1, v1) = points[-2], points[-1]
+    if v0 <= 0 or v1 <= 0 or add_months(d0, 1) != d1:
+        return points
+    step = v1 / v0
+    out = list(points)
+    for i in range(1, CPI_NOWCAST_MONTHS + 1):
+        d = add_months(d1, i)
+        if d > until:
+            break
+        out.append((d, v1 * step**i))
+    return out
+
+
+def cpi_published() -> date | None:
+    """Resmî olarak açıklanmış son TÜFE ayı (ayın ilk günü)."""
+    if not db.has("cpi"):
+        return None
+    row = db.one("SELECT max(date)::DATE AS d FROM cpi")
+    return row["d"] if row else None
+
+
 def cpi() -> Curve | None:
+    """TÜFE eğrisi; son açıklanan aydan verinin son gününe kadarki aylar tahminle uzatılır."""
+
     def build() -> Curve | None:
         if not db.has("cpi"):
             return None
-        c = Curve(_points("SELECT date::DATE AS d, index_level AS v FROM cpi ORDER BY 1"))
+        pts = _points("SELECT date::DATE AS d, index_level AS v FROM cpi ORDER BY 1")
+        c = Curve(nowcast(pts, as_of()))
         return c or None
 
     return _cached("_cpi", build)

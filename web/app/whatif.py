@@ -178,7 +178,11 @@ def xirr(cashflows: Sequence[tuple[date, float]]) -> float | None:
         return None
 
     def npv(rate: float) -> float:
-        return sum(v / (1.0 + rate) ** ((d - t0).days / DAYS_PER_YEAR) for d, v in flows)
+        try:
+            return sum(v / (1.0 + rate) ** ((d - t0).days / DAYS_PER_YEAR) for d, v in flows)
+        except (OverflowError, ZeroDivisionError):
+            # Çok uzun dönem ve -%100'e yakın oran: en sondaki (pozitif) değer baskındır
+            return math.inf
 
     lo, hi = -0.999999, 10.0
     while npv(hi) > 0 and hi < 1e6:
@@ -201,22 +205,29 @@ def simulate(curve: Curve, flows: Sequence[Flow], grid: Sequence[date]) -> list[
     """Nakit akışlarını eğride uygular; ızgaranın her günü için portföy değeri (TL).
 
     Varlık bir akış gününde henüz yoksa sonuç boştur: kıyaslama adil olmaz.
+    Emri verilmiş ama seansı bekleyen tutar (ör. cumartesi yatırılan taksit) nakit olarak
+    sayılır; yoksa "yatırılan" tutara girip değere girmez ve getiriyi olduğundan düşük gösterir.
     """
-    trades: list[tuple[date, float]] = []  # (gerçekleşme günü, pay adedi)
+    trades: list[tuple[date, date, float, float]] = []  # (gerçekleşme, akış günü, pay, tutar)
     for f in flows:
         t = curve.trade(f.day)
         if t is None:
             return [None] * len(grid)
-        trades.append((t[0], f.amount / t[1]))
+        trades.append((t[0], f.day, f.amount / t[1], f.amount))
     trades.sort()
     out: list[float | None] = []
     units, k = 0.0, 0
     for d in grid:
         while k < len(trades) and trades[k][0] <= d:
-            units += trades[k][1]
+            units += trades[k][2]
             k += 1
+        waiting, j = 0.0, k
+        while j < len(trades) and trades[j][1] <= d:
+            waiting += trades[j][3]
+            j += 1
         price = curve.at(d)
-        out.append(units * price if units and price else None)
+        value = (units * price if units and price else 0.0) + waiting
+        out.append(value if value else None)
     return out
 
 
@@ -298,7 +309,8 @@ def summary(final: float, sc: Scenario) -> dict[str, Any]:
     final_usd = final / fx_end if fx_end else None
     end = sc.end
     years = (end - sc.start).days / DAYS_PER_YEAR
-    annual = years >= 1.0
+    # Takvim yılıyla: 18.12.2025 → 18.12.2026 tam bir yıldır (365 gün / 365,25 < 1 olsa da)
+    annual = end >= add_years(sc.start, 1)
     nom_flows = [(f.day, -f.amount) for f in sc.flows]
     real_flows = [(f.day, -x) for f, x in zip(sc.flows, sc.flow_real, strict=True)]
     usd_flows = [(f.day, -x) for f, x in zip(sc.flows, sc.flow_usd, strict=True) if x]

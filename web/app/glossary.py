@@ -31,9 +31,11 @@ TERMS: dict[str, tuple[str, str, str]] = {
     "tufe": (
         "TÜFE (enflasyon)",
         "Tüketici fiyat endeksi: market, kira, ulaşım gibi bir sepetin fiyat değişimi.",
-        "TÜİK her ay yayımlar; bir ay gecikmeyle geldiği için son ayın reel getirisi bir ay "
-        "geriden hesaplanır. 2005 öncesi için OECD'nin aynı seriyi geriye uzattığı veriyi "
-        "kullanıyoruz.",
+        "TÜİK her ay yayımlar ve bir ay gecikmeyle gelir. Henüz açıklanmamış son ay için "
+        "enflasyon, bir önceki ayın artış hızı sürdürülerek tahmin edilir; aksi halde bugüne "
+        "kadarki her reel getiri bir ay eksik enflasyonla hesaplanır ve olduğundan yüksek "
+        "görünürdü. Resmî veri açıklanınca tahmin yerini ona bırakır. 2005 öncesi için OECD'nin "
+        "aynı seriyi geriye uzattığı veriyi kullanıyoruz.",
     ),
     "cagr": (
         "Yıllık bileşik getiri",

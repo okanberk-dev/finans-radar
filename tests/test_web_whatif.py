@@ -192,3 +192,46 @@ def test_thin_keeps_endpoints():
     idx = whatif.thin(5000, 100)
     assert idx[0] == 0 and idx[-1] == 4999 and len(idx) <= 101
     assert whatif.thin(10, 100) == list(range(10))
+
+
+def test_exactly_one_calendar_year_is_annualised():
+    # 365 gün / 365,25 < 1 olsa da 18.12.2025 → 18.12.2026 tam bir yıldır
+    start, end = date(2025, 12, 18), date(2026, 12, 18)
+    asset = Curve([(start, 10.0), (end, 15.0)])
+    cpi = Curve([(date(2025, 12, 1), 100.0), (date(2026, 12, 1), 125.0)])
+    sc = whatif.build([Flow(start, 100.0)], [start, end], cpi, None)
+    res = whatif.outcome(whatif.simulate(asset, sc.flows, sc.grid), sc)
+    assert res["nominal_ann"] == pytest.approx(0.5, abs=2e-3)
+    assert res["real_ann"] == pytest.approx(0.2, abs=2e-3)
+    # Bir gün eksiği yıllıklandırılmaz
+    short = whatif.build([Flow(start, 100.0)], [start, end - timedelta(days=1)], cpi, None)
+    assert whatif.summary(150.0, short)["nominal_ann"] is None
+
+
+def test_installment_waiting_for_a_session_counts_as_cash():
+    # Cumartesi yatırılan taksit pazartesi gerçekleşir; senaryo pazar biterse para nakittedir
+    fri, sat, sun, mon = (date(2024, 7, 5) + timedelta(days=i) for i in range(4))
+    asset = Curve([(date(2024, 6, 3), 10.0), (fri, 20.0), (mon, 20.0)])
+    flows = [Flow(date(2024, 6, 3), 1000.0), Flow(sat, 1000.0)]
+    values = whatif.simulate(asset, flows, [date(2024, 6, 3), fri, sat, sun, mon])
+    assert values[1] == pytest.approx(2000.0)  # 100 pay × 20
+    assert values[2] == pytest.approx(3000.0)  # ikinci taksit emirde, nakit olarak bekliyor
+    assert values[3] == pytest.approx(3000.0)
+    assert values[4] == pytest.approx(3000.0)  # pazartesi 50 pay daha alındı
+    cpi = Curve([(date(2024, 6, 1), 100.0)])
+    sc = whatif.build(flows, [date(2024, 6, 3), sun], cpi, None)
+    res = whatif.outcome(whatif.simulate(asset, flows, sc.grid), sc)
+    assert res["invested"] == pytest.approx(2000.0)
+    assert res["nominal"] == pytest.approx(0.5)  # yatırılan 2.000, değer 3.000
+
+
+def test_first_installment_waiting_is_worth_its_cash():
+    sat, mon = date(2024, 1, 6), date(2024, 1, 8)
+    asset = Curve([(date(2024, 1, 5), 12.0), (mon, 10.0)])
+    assert whatif.simulate(asset, [Flow(sat, 500.0)], [sat, mon]) == [500.0, 500.0]
+
+
+def test_xirr_survives_very_long_periods():
+    # 60 yıl: -%100'e yakın oranlarda iskonto çarpanı taşar; hata vermemeli
+    rate = whatif.xirr([(date(1962, 1, 2), -100.0), (date(2022, 1, 2), 100.0 * 1.08**60)])
+    assert rate == pytest.approx(0.08, abs=1e-3)

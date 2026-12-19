@@ -181,6 +181,6 @@
 {% endif %}
 
 <section>
-  <p class="small muted" style="max-width:86ch">Geçmiş getiri gelecek için güvence değildir. Hesaplar gün sonu fiyatlarıyla yapılır; alım-satım komisyonu, vergi, stopaj ve alış-satış farkı düşülmez. Reel hesapta TÜFE kullanılır; son açıklanan ay {{ result.cpi_last.strftime('%m.%Y') if result else '' }} olduğundan sonraki günler o ayın düzeyiyle değerlenir. {{ DISCLAIMER }}</p>
+  <p class="small muted" style="max-width:86ch">Geçmiş getiri gelecek için güvence değildir. Hesaplar gün sonu fiyatlarıyla yapılır; alım-satım komisyonu, vergi, stopaj ve alış-satış farkı düşülmez. Reel hesapta TÜFE kullanılır; son açıklanan ay {{ result.cpi_last.strftime('%m.%Y') if result else '' }}.{% if result and result.cpi_estimated %} Sonraki günlerin enflasyonu, son aylık artış hızı sürdürülerek tahmin edilir ve resmî veri açıklanınca yerini ona bırakır.{% endif %} {{ DISCLAIMER }}</p>
 </section>
 {% endblock %}
