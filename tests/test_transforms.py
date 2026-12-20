@@ -10,6 +10,7 @@ import pytest
 
 pyspark = pytest.importorskip("pyspark")
 from pyspark.sql import SparkSession  # noqa: E402
+from pyspark.sql import functions as F  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "pipelines" / "finans_etl"))
 import finans_logic as L  # noqa: E402
@@ -289,6 +290,145 @@ def test_kap_items_and_fundamentals(spark):
     assert fund["paid_in_capital_prior"] is None
     assert fund["f_profit"] == 1 and fund["f_roa_up"] is None
     assert (fund["f_score"], fund["f_score_n"]) == (1, 1)
+
+
+KAP_BRONZE_COLS = (
+    "disclosure_index long, stock_codes string, company string, publish_ts timestamp, year long, "
+    "period long, period_type string, currency string, scale double, consolidation string, "
+    "role string, row_no long, label string, col_no long, col_header string, value double, "
+    "_ingested_at timestamp"
+)
+BANK_BS_HEADERS = (
+    "Cari Dönem 30.09.2026",
+    "Önceki Dönem 31.12.2025",
+    "TP TC",
+    "YP FC",
+    "Toplam Total",
+    "TP TC",
+)
+BANK_IS_HEADERS = (
+    "Cari Dönem 01.01.2026 - 30.09.2026",
+    "Önceki Dönem 01.01.2025 - 30.09.2025",
+    "Cari Dönem 3 Aylık 01.07.2026 - 30.09.2026",
+    "Önceki Dönem 3 Aylık 01.07.2025 - 30.09.2025",
+)
+
+
+def _bank_rows(index, symbol, role_prefix, bs, inc, year=2026):
+    """KAP'taki gibi düzleşmiş başlıklı banka raporu satırları.
+
+    bs: {etiket: (cari TP, cari YP, önceki TP, önceki YP)}; toplam kolonları (2 ve 5) üretilir.
+    inc: {etiket: (cari YTD, önceki YTD)}.
+    """
+    base = (
+        index,
+        symbol,
+        f"{symbol} Bankası",
+        datetime(year, 11, 5, 18),
+        year,
+        3,
+        "9 Aylık",
+        "TL",
+        1e6,
+        "Konsolide",
+    )
+    rows = []
+    for r, (label, (ct, cy, pt, py)) in enumerate(bs.items()):
+        for c, v in enumerate((ct, cy, ct + cy, pt, py, pt + py)):
+            rows.append(
+                (*base, f"{role_prefix}_role_210011", r, label, c, BANK_BS_HEADERS[c], v, ts(1))
+            )
+    for r, (label, (cur, prior)) in enumerate(inc.items()):
+        for c, v in enumerate((cur, prior, cur / 3, prior / 3)):
+            rows.append(
+                (*base, f"{role_prefix}_role_310017", r, label, c, BANK_IS_HEADERS[c], v, ts(1))
+            )
+    return rows
+
+
+def test_kap_bank_layout(spark):
+    rows = _bank_rows(
+        10,
+        "BANKA",
+        "banks",
+        {
+            "Krediler": (300.0, 100.0, 250.0, 90.0),
+            "VARLIKLAR TOPLAMI": (900.0, 500.0, 800.0, 400.0),
+            "MEVDUAT": (500.0, 300.0, 450.0, 250.0),
+            "ÖZKAYNAKLAR": (110.0, 10.0, 100.0, 5.0),
+            "Ödenmiş Sermaye": (10.0, 0.0, 10.0, 0.0),
+            "Azınlık Payları": (20.0, 0.0, 15.0, 0.0),
+        },
+        {
+            "FAALİYET BRÜT KÂRI": (90.0, 60.0),
+            "NET FAALİYET KARI (ZARARI)": (36.0, 30.0),
+            "DÖNEM NET KARI VEYA ZARARI": (30.0, 24.0),
+            "Grubun Karı (Zararı)": (27.0, 21.0),
+        },
+    )
+    # 2018 öncesi düzen: 'Krediler' adlı küçük alt kalem 'KREDİLER VE ALACAKLAR'dan önce gelir
+    rows += _bank_rows(
+        11,
+        "ESKI",
+        "banks",
+        {
+            "Krediler": (0.0, 0.0, 0.0, 0.0),
+            "KREDİLER VE ALACAKLAR": (60.0, 20.0, 50.0, 10.0),
+            "AKTİF TOPLAMI": (150.0, 50.0, 120.0, 40.0),
+            "ÖZKAYNAKLAR": (25.0, 0.0, 20.0, 0.0),
+        },
+        {"NET DÖNEM KARI (ZARARI)": (6.0, 3.0)},
+    )
+    # Katılım bankası: rol adı 'par-banks', mevduat yerine katılım fonu
+    rows += _bank_rows(
+        12,
+        "KATIL",
+        "par-banks",
+        {"VARLIKLAR TOPLAMI": (100.0, 50.0, 90.0, 40.0), "KATILIM FONU": (70.0, 30.0, 60.0, 20.0)},
+        {"Grubun Karı (Zararı)": (3.0, 2.0)},
+    )
+    bronze = spark.createDataFrame(rows, KAP_BRONZE_COLS)
+    items = L.kap_financial_items({"bronze.kap_financial_reports": bronze}.get)
+    # TP / YP kolonları alınmaz: bilanço kalemi başına yalnızca cari ve önceki toplam
+    kinds = {r["col_kind"] for r in items.where("statement = 'BS'").collect()}
+    assert kinds == {"balance_current", "balance_prior"}
+    f = {r["symbol"]: r for r in L.kap_fundamentals(items).collect()}
+
+    b = f["BANKA"]
+    assert b["layout"] == "bank"
+    assert b["total_assets"] == pytest.approx(1400e6)  # 900 + 500 (toplam kolonu)
+    assert b["total_assets_prior"] == pytest.approx(1200e6)
+    assert b["loans"] == pytest.approx(400e6) and b["deposits"] == pytest.approx(800e6)
+    assert b["equity_total"] == pytest.approx(120e6)
+    assert b["equity_parent"] == pytest.approx(100e6)  # özkaynaklar - azınlık payları
+    assert b["paid_in_capital"] == pytest.approx(10e6)
+    assert b["revenue_ytd"] == pytest.approx(90e6) and b["revenue_ytd_prior"] == pytest.approx(60e6)
+    assert b["operating_profit_ytd"] == pytest.approx(36e6)
+    assert b["net_income_parent_ytd"] == pytest.approx(27e6)
+    assert b["net_income_parent_ann"] == pytest.approx(36e6)
+    assert b["report_end"] == date(2026, 9, 30)
+    # F-skoru sanayi şirketleri için: bankada boş
+    assert b["f_score"] is None and b["f_score_n"] is None and b["f_profit"] is None
+
+    old = f["ESKI"]
+    assert old["loans"] == pytest.approx(80e6)
+    assert old["total_assets"] == pytest.approx(200e6)
+    # Grup kârı satırı yoksa net kâr
+    assert old["net_income_parent_ytd"] == pytest.approx(6e6)
+    assert old["equity_parent"] == pytest.approx(25e6)
+
+    par = f["KATIL"]
+    assert par["layout"] == "bank" and par["deposits"] == pytest.approx(100e6)
+    assert par["total_assets"] == pytest.approx(150e6)
+
+    # Taramada banka: F/K ve PD/DD var; borç, nakit akışı ve marj ölçütleri boş
+    px = _price_series(spark, {"BANKA": 0.001}).withColumn("symbol", F.lit("BANKA"))
+    feats = L.price_features(px, "symbol", "trade_date", "adj_close", "traded_value")
+    scr = L.bist_screen(feats, L.kap_fundamentals(items)).collect()[0]
+    assert scr["pb"] is not None and scr["pe"] is not None and scr["roe"] is not None
+    assert scr["net_debt"] is None and scr["ev_ebit"] is None
+    assert scr["debt_to_equity"] is None and scr["fcf_yield"] is None and scr["op_margin"] is None
+    assert scr["revenue_growth_real"] == pytest.approx(0.5)
 
 
 def _price_series(spark, symbols: dict[str, float], days: int = 300):

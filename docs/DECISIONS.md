@@ -197,3 +197,15 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - Her gözlem kaynağını ve dönemini yazar; verisi olmayan gözlem atlanır, bir gözlemin hatası sayfayı düşürmez.
 - Cümleler durumu tarif eder, al/sat demez; sayfa "tarama sinyali" ve "yatırım tavsiyesi değildir" notlarını taşır.
 - Model ya da dış servis kullanılmaz (ücretsiz, açıklanabilir, testle sabitlenebilir). Sonuçlar senkron nesli ve gün değişene kadar önbellekte tutulur.
+
+## ADR-030: Bankaların KAP raporları (2026-12-20)
+
+**Bağlam:** Bankalar BDDK tablo düzeniyle raporlar (rol adı `banks_role_…`, katılım bankalarında `par-banks_role_…`); bu yüzden taramada bilançosuz görünüyor ve değer/kalite skorları nötr kalıyordu. BIST'in en büyük şirketlerinin bir kısmı banka. Ayrıca `par-banks` rolleri "banks ile başlamıyor" filtresinden kaçıp sanayi etiketleriyle eşlenmeye açıktı.
+**Karar:** Gerçek raporlarla (HALKB, VAKBN 2026/9A ve 2017/9A, ALBRK 2026/9A) doğrulanan ayrı bir etiket listesi (`BANK_ITEMS`):
+- Bilanço: varlıklar toplamı (2018 öncesi "AKTİF TOPLAMI"), krediler (2018 öncesi "KREDİLER VE ALACAKLAR"), mevduat (katılım bankalarında "KATILIM FONU"), ödenmiş sermaye, özkaynaklar, azınlık payları. Ana ortaklık özkaynağı = özkaynaklar − azınlık payları.
+- Gelir tablosu: faaliyet brüt kârı (2018 öncesi "FAALİYET GELİRLERİ (GİDERLERİ) TOPLAMI") hasılat yerine, net faaliyet kârı esas faaliyet kârı yerine, vergi öncesi kâr, net kâr, grup kârı (yoksa net kâr), net parasal pozisyon. Nakit akışından yalnızca temettü ve sermaye ihracı.
+- Banka bilançosunda her dönem için TP / YP / Toplam kolonları var ve iki satırlı başlık düzleştiğinde başlık metni kolonlarla hizalanmıyor: toplamlar kolon sırasından alınır (altı kolonda 2 cari, 5 önceki dönem).
+- Birden çok etiketi olan kalemde listede önce gelen etiket kazanır (2018 öncesi düzende "Krediler" adlı sıfır değerli bir alt kalem gerçek kredi toplamından önce geliyor).
+- Taramada bankanın F/K, PD/DD, özkaynak kârlılığı ve reel faaliyet geliri büyümesi hesaplanır; net borç, FD/FAVÖK, borç/özkaynak, serbest nakit getirisi ve faaliyet marjı sanayiyle karşılaştırılamadığı için boş kalır (skorda nötr). F-skoru bankada hesaplanmaz (ADR-025).
+- `silver.kap_fundamentals`'a `layout`, `loans`, `deposits`, `minority_equity` kolonları eklendi; site banka sayfasında kredi/mevduat tablosunu gösterir.
+**Sonuçlar:** Sigorta ve faktoring gibi başka özel düzenler hâlâ sanayi etiketleriyle eşlenir; eşleşmeyen kalemler boş kalır.

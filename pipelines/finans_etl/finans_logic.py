@@ -340,6 +340,34 @@ KAP_ITEMS: list[tuple[str, str, str]] = [
     ),
 ]
 
+# Bankalar (BDDK düzeni; rol adı 'banks_role_…', katılım bankalarında 'par-banks_role_…').
+# Aynı kaleme birden çok etiket eşlenebilir; listede önce gelen etiket önceliklidir (2018
+# öncesi düzende 'Krediler' adlı küçük bir alt kalem 'KREDİLER VE ALACAKLAR'dan önce gelir).
+# Hasılat yerine faaliyet brüt kârı (net faiz + net ücret/komisyon + diğer faaliyet gelirleri),
+# esas faaliyet kârı yerine net faaliyet kârı kullanılır. Nakit akışı (işletme) bankada
+# mevduat hareketini içerdiği için eşlenmez.
+BANK_ITEMS: list[tuple[str, str, str]] = [
+    ("VARLIKLAR TOPLAMI", "total_assets", "BS"),
+    ("AKTİF TOPLAMI", "total_assets", "BS"),  # 2018 öncesi
+    ("KREDİLER VE ALACAKLAR", "loans", "BS"),  # 2018 öncesi
+    ("Krediler", "loans", "BS"),
+    ("MEVDUAT", "deposits", "BS"),
+    ("KATILIM FONU", "deposits", "BS"),  # katılım bankaları
+    ("Ödenmiş Sermaye", "paid_in_capital", "BS"),
+    ("ÖZKAYNAKLAR", "equity_total", "BS"),
+    ("Azınlık Payları", "minority_equity", "BS"),
+    ("FAALİYET BRÜT KÂRI", "revenue", "IS"),
+    ("FAALİYET GELİRLERİ (GİDERLERİ) TOPLAMI", "revenue", "IS"),  # 2018 öncesi
+    ("NET FAALİYET KARI (ZARARI)", "operating_profit", "IS"),
+    ("SÜRDÜRÜLEN FAALİYETLER VERGİ ÖNCESİ KARI (ZARARI)", "pretax_income", "IS"),
+    ("DÖNEM NET KARI VEYA ZARARI", "net_income", "IS"),
+    ("NET DÖNEM KARI (ZARARI)", "net_income", "IS"),  # 2018 öncesi
+    ("Grubun Karı (Zararı)", "net_income_parent", "IS"),
+    ("NET PARASAL POZİSYON KARI (ZARARI)", "monetary_gain", "IS"),
+    ("Temettü Ödemeleri", "dividends_paid", "CF"),
+    ("İhraç Edilen Sermaye Araçları", "share_issue", "CF"),
+]
+
 STATEMENT_BY_ROLE_DIGIT = {"2": "BS", "3": "IS", "4": "IS", "5": "CF"}
 
 
@@ -347,14 +375,26 @@ def kap_financial_items(read: Reader) -> DataFrame:
     """Rapor satırlarını standart kalemlere eşler; kolonları dönem türüne göre sınıflar.
 
     col_kind: balance_current, balance_prior, ytd_current, ytd_prior, q_current, q_prior.
-    Bankalar farklı tablo düzeni kullanır ve şimdilik dışarıda bırakılır.
+    Bankalar (`layout` = 'bank') ayrı etiket listesiyle eşlenir. Banka bilançosunda her dönem
+    için TP / YP / Toplam olmak üzere altı kolon vardır ve iki satırlı başlık düzleştiğinde
+    başlık metni kolonlarla hizalanmaz: toplam kolonları sıra numarasından alınır (2: cari,
+    5: önceki dönem; yalnızca iki kolon varsa 0 ve 1).
     """
     raw = read("bronze.kap_financial_reports")
     spark = raw.sparkSession
-    items = spark.createDataFrame(KAP_ITEMS, "label_text string, item string, statement string")
+    item_rows = [(*x, "general", i) for i, x in enumerate(KAP_ITEMS)]
+    item_rows += [(*x, "bank", i) for i, x in enumerate(BANK_ITEMS)]
+    items = spark.createDataFrame(
+        item_rows, "label_text string, item string, statement string, layout string, prio int"
+    )
     items = items.withColumn("label_key", norm_label("label_text"))
 
-    df = raw.where(~F.col("role").startswith("banks") & F.col("col_header").isNotNull())
+    df = raw.where(F.col("col_header").isNotNull()).withColumn(
+        "layout", F.when(F.col("role").contains("banks"), "bank").otherwise("general")
+    )
+    df = df.withColumn(
+        "_ncols", F.max("col_no").over(Window.partitionBy("disclosure_index", "role")) + 1
+    )
     df = df.withColumn(
         "statement",
         F.element_at(
@@ -365,15 +405,23 @@ def kap_financial_items(read: Reader) -> DataFrame:
         ),
     )
     df = df.withColumn("label_key", norm_label("label"))
-    df = df.join(F.broadcast(items.drop("label_text")), ["label_key", "statement"])
+    df = df.join(F.broadcast(items.drop("label_text")), ["label_key", "statement", "layout"])
 
     h = F.col("col_header")
     start = to_date_safe(F.regexp_extract(h, r"(\d{2}\.\d{2}\.\d{4})\s*-", 1), "dd.MM.yyyy")
     end = to_date_safe(F.regexp_extract(h, r"(\d{2}\.\d{2}\.\d{4})\s*$", 1), "dd.MM.yyyy")
     current = h.startswith("Cari")
     three_m = h.contains("3 Aylık")
+    n, c = F.col("_ncols"), F.col("col_no")
+    bank_balance = (
+        F.when((n == 6) & (c == 2), "balance_current")
+        .when((n == 6) & (c == 5), "balance_prior")
+        .when((n == 2) & (c == 0), "balance_current")
+        .when((n == 2) & (c == 1), "balance_prior")
+    )
     kind = (
-        F.when(start.isNull() & current, "balance_current")
+        F.when((F.col("layout") == "bank") & (F.col("statement") == "BS"), bank_balance)
+        .when(start.isNull() & current, "balance_current")
         .when(start.isNull(), "balance_prior")
         .when(three_m & current, "q_current")
         .when(three_m, "q_prior")
@@ -392,10 +440,12 @@ def kap_financial_items(read: Reader) -> DataFrame:
             ),
         )
         .withColumn("symbol", F.explode(F.split("stock_codes", r",\s*")))
+        .where(F.col("col_kind").isNotNull())
     )
-    # Aynı etiket bir tabloda birden çok kez geçebilir (ör. 'Ana Ortaklık Payları'): ilki
+    # Aynı etiket bir tabloda birden çok kez geçebilir (ör. 'Ana Ortaklık Payları'): ilki.
+    # Birden çok etiketi olan kalemde listede önce gelen etiket kazanır.
     w = Window.partitionBy("disclosure_index", "symbol", "item", "col_kind").orderBy(
-        "row_no", "col_no"
+        "prio", "row_no", "col_no"
     )
     df = df.withColumn("_rn", F.row_number().over(w)).where("_rn = 1").drop("_rn")
     return df.select(
@@ -407,6 +457,7 @@ def kap_financial_items(read: Reader) -> DataFrame:
         "period",
         "period_type",
         "consolidation",
+        "layout",
         "statement",
         "item",
         "col_kind",
@@ -525,6 +576,9 @@ def kap_fundamentals(items: DataFrame) -> DataFrame:
         "paid_in_capital",
         "equity_parent",
         "equity_total",
+        "minority_equity",
+        "loans",
+        "deposits",
     )
     keys = [
         "symbol",
@@ -535,6 +589,7 @@ def kap_fundamentals(items: DataFrame) -> DataFrame:
         "period",
         "period_type",
         "consolidation",
+        "layout",
     ]
     aggs = [
         F.max(
@@ -570,11 +625,30 @@ def kap_fundamentals(items: DataFrame) -> DataFrame:
         F.min(F.when(F.col("col_kind") == "ytd_current", F.col("period_start"))).alias("ytd_start"),
     ]
     wide = items.groupBy(*keys).agg(*aggs).where(F.col("report_end").isNotNull())
+    # Banka: ana ortaklık özkaynağı = özkaynaklar - azınlık payları; grup kârı yoksa net kâr
+    bank = F.col("layout") == "bank"
+    wide = wide.withColumn(
+        "equity_parent",
+        F.when(
+            bank & F.col("equity_parent").isNull(),
+            F.col("equity_total") - F.coalesce("minority_equity", F.lit(0.0)),
+        ).otherwise(F.col("equity_parent")),
+    )
+    for suffix in ("ytd", "ytd_prior", "q"):
+        wide = wide.withColumn(
+            f"net_income_parent_{suffix}",
+            F.when(
+                bank, F.coalesce(f"net_income_parent_{suffix}", f"net_income_{suffix}")
+            ).otherwise(F.col(f"net_income_parent_{suffix}")),
+        )
     months = F.round(F.months_between(F.date_add("report_end", 1), "ytd_start"))
     wide = wide.withColumn("ytd_months", F.when(months.between(1, 12), months))
     for f in flows:
         wide = wide.withColumn(f"{f}_ann", F.col(f"{f}_ytd") * 12 / F.col("ytd_months"))
     wide = piotroski(wide)
+    # F-skoru sanayi şirketleri için tanımlı (ADR-025): bankada boş
+    for c in (*F_CRITERIA, "f_score", "f_score_n"):
+        wide = wide.withColumn(c, F.when(~bank, F.col(c)))
     # Aynı dönem için birden fazla rapor (düzeltme, konsolide/solo): konsolide ve en yeni
     pref = F.when(F.col("consolidation") == "Konsolide", 0).otherwise(1)
     w = Window.partitionBy("symbol", "report_end").orderBy(pref, F.col("publish_ts").desc())
@@ -655,17 +729,23 @@ def bist_screen(
         "net_income_parent_ytd",
         "net_income_parent_ytd_prior",
         "operating_profit_ytd",
-        *[c for c in ("f_score", "f_score_n") if c in fund.columns],
+        *[c for c in ("f_score", "f_score_n", "layout") if c in fund.columns],
     )
     for c in ("f_score", "f_score_n"):
         if c not in fund.columns:
             fund = fund.withColumn(c, F.lit(None).cast("int"))
+    if "layout" not in fund.columns:
+        fund = fund.withColumn("layout", F.lit(None).cast("string"))
     df = feats.join(fund, "symbol", "left")
-    net_debt = (
+    # Bankada borç, nakit akışı ve faaliyet marjı sanayiyle karşılaştırılamaz: boş bırakılır
+    # (skorda nötr); F/K, PD/DD, özkaynak kârlılığı ve büyüme hesaplanır
+    nonbank = F.coalesce(F.col("layout"), F.lit("general")) != "bank"
+    net_debt = F.when(
+        nonbank,
         F.coalesce("st_debt", F.lit(0))
         + F.coalesce("lt_debt_current", F.lit(0))
         + F.coalesce("lt_debt", F.lit(0))
-        - F.coalesce("cash", F.lit(0))
+        - F.coalesce("cash", F.lit(0)),
     )
     df = (
         df.withColumn("market_cap", F.col("close") * F.col("paid_in_capital"))
@@ -693,7 +773,11 @@ def bist_screen(
         .withColumn("earnings_yield", div("net_income_parent_ann", "market_cap"))
         .withColumn("book_to_price", div("equity_parent", "market_cap"))
         .withColumn(
-            "fcf_yield", div(F.col("cfo_ann") + F.coalesce("capex_ann", F.lit(0)), "market_cap")
+            "fcf_yield",
+            F.when(
+                nonbank,
+                div(F.col("cfo_ann") + F.coalesce("capex_ann", F.lit(0)), "market_cap"),
+            ),
         )
         .withColumn(
             "roe",
@@ -703,7 +787,10 @@ def bist_screen(
         )
         .withColumn(
             "op_margin",
-            F.when(F.col("revenue_ytd") > 0, F.col("operating_profit_ytd") / F.col("revenue_ytd")),
+            F.when(
+                nonbank & (F.col("revenue_ytd") > 0),
+                F.col("operating_profit_ytd") / F.col("revenue_ytd"),
+            ),
         )
         .withColumn(
             "debt_to_equity",

@@ -265,10 +265,14 @@
     <div><span>{{ t('op_margin') }}</span><b>{{ s.op_margin|pct }}</b></div>
     <div><span>{{ t('debt_to_equity') }}</span><b>{{ s.debt_to_equity|num(2) }}</b></div>
     {% if market == 'bist' %}
+    {% if s.layout == 'bank' %}
+    <div><span>Reel faaliyet geliri büyümesi</span><b class="{{ s.revenue_growth_real|sign }}">{{ s.revenue_growth_real|pct }}</b></div>
+    {% else %}
     <div><span>Net borç</span><b>{{ s.net_debt|big }} TL</b></div>
     <div><span>Reel satış büyümesi</span><b class="{{ s.revenue_growth_real|sign }}">{{ s.revenue_growth_real|pct }}</b></div>
     {% if s.f_score is defined and s.f_score is not none %}<div><span>{{ t('fscore', 'Piotroski F-skoru') }}</span><b>{{ s.f_score }} / {{ s.f_score_n }}</b></div>{% endif %}
     <div><span>FD / esas faaliyet kârı</span><b>{{ s.ev_ebit|num(1) }}</b></div>
+    {% endif %}
     <div><span>Son bilanço dönemi</span><b>{{ s.report_end or '–' }}</b></div>
     {% else %}
     <div><span>Serbest nakit getirisi</span><b>{{ s.fcf_yield|pct }}</b></div>
@@ -296,7 +300,34 @@
   {% if market == 'bist' %}
     <div class="sec-head"><div><h2>Gelir tablosu ve bilanço</h2>
       <p>KAP'taki finansal raporlardan, yayın tarihine göre. Tutarlar son 12 ay toplamıdır.</p></div></div>
-    {% if fundamentals %}
+    {% if fundamentals and fundamentals[-1].layout == 'bank' %}
+      <p class="small muted">Banka: BDDK tablo düzeni. Faaliyet geliri net faiz, net ücret-komisyon ve diğer faaliyet gelirlerinin toplamıdır (faaliyet brüt kârı); işletme nakit akışı mevduat hareketlerini içerdiği için gösterilmez.</p>
+      <div class="panel"><div class="chart" id="fund" style="height:320px"></div></div>
+      <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'report_end',
+        [['revenue_ann','Faaliyet geliri (12 ay)','bar'],['net_income_parent_ann','Net kâr (12 ay)','bar']]));</script>
+      <div class="panel flush table-wrap" style="margin-top:14px">
+      <table class="data compact">
+        <thead><tr><th class="l">Dönem</th><th class="l">Yayın</th><th>Faaliyet geliri</th><th>Net faaliyet kârı</th><th>Net kâr</th><th>Özkaynak kârlılığı</th><th>Özkaynak</th><th>Toplam varlık</th><th>Krediler</th><th>Mevduat</th><th>Kredi / mevduat</th></tr></thead>
+        <tbody>
+        {% for f in fundamentals|reverse %}
+          <tr>
+            <td class="l">{{ f.report_end }} <small class="muted">{{ f.period_type }}</small></td>
+            <td class="l">{{ f.publish_ts.strftime('%d.%m.%Y') if f.publish_ts else '' }}</td>
+            <td>{{ f.revenue_ann|big }}</td>
+            <td>{{ f.operating_profit_ann|big }}</td>
+            <td class="{{ f.net_income_parent_ann|sign }}">{{ f.net_income_parent_ann|big }}</td>
+            <td>{{ ((f.net_income_parent_ann / f.equity_parent) if f.equity_parent and f.equity_parent > 0 and f.net_income_parent_ann is not none else None)|pct }}</td>
+            <td>{{ f.equity_parent|big }}</td>
+            <td>{{ f.total_assets|big }}</td>
+            <td>{{ f.loans|big }}</td>
+            <td>{{ f.deposits|big }}</td>
+            <td>{{ ((f.loans / f.deposits) if f.loans and f.deposits else None)|pct(0) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% elif fundamentals %}
       <div class="panel"><div class="chart" id="fund" style="height:320px"></div></div>
       <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'report_end',
         [['revenue_ann','Satış (12 ay)','bar'],['net_income_parent_ann','Net kâr (12 ay)','bar'],['cfo_ann','Faaliyet nakit akışı (12 ay)','line']]));</script>
