@@ -41,6 +41,12 @@ CHECKS: dict[str, str] = {
           FROM bist_prices WHERE symbol = ? WINDOW w AS (ORDER BY date))
         WHERE corporate_action_day OR abs(adj_chg) > 0.25 ORDER BY date
     """,
+    # Bir hissenin iki tarih arasındaki günlük satırları
+    "fiyat": """
+        SELECT date, close, adj_close, round(adj_close / close, 6) AS factor, traded_value,
+               corporate_action_day
+        FROM bist_prices WHERE symbol = ? AND date BETWEEN ?::DATE AND ?::DATE ORDER BY date
+    """,
     # Son iki yılda ay sonundan ay sonuna getiri dağılımı ve kurumsal işlem sayısı
     "aylik": """
         WITH me AS (
