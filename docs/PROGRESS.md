@@ -1,5 +1,25 @@
 # İlerleme
 
+## 2026-12-20
+
+### Veri çekme Coolify'da, Çıkarımlar sayfası, bankalar, BIST tarih hatası
+
+- **Çalıştırıcı (ADR-027):** GitHub Actions faturalama kilidinde olduğu için veri çekme, Coolify'daki `finans-radar-ingest` konteynerine taşındı. Zamanlama `ops/schedule.yml`'de; çalıştırıcı açılışta pipeline kodu değişmişse bundle'ı yeniden yükler (`bundle deploy -t prod`), zamanı gelen veri çekme işlerini çalıştırır ve Databricks'teki güncelleme job'unu tetikler. Gizli değerler Coolify ortam değişkenlerinde (repoda değil). **Bekleyen:** ortam değişkenleri girilene kadar çalıştırıcı boşta.
+- **Veri kapsamı sayfası:** her tablonun en eski / en yeni tarihi ve yıllara göre hisse sayısı.
+- **Çıkarımlar (ADR-029):** `/cikarimlar` veriden kurallı, rakamlı gözlemler üretir: enflasyon yönü, reel faiz, dolar, varlıklar, BIST/ABD reel getiri, genişlik, değerleme, tarama ilk beşi, konut, otomobil, strateji özeti ve veri uyarıları. Sunucudaki gerçek veride çalıştırıldı (`python -m app.insights`).
+- **Hata sayfası:** bulunamayan sayfa ve sembolde HTML sayfa ve benzer sembol önerileri; JSON isteyen istemciye JSON.
+- **KAP (ADR-028):** gece işi 2000 rapor; geçmiş yaklaşık iki haftada dolar.
+- **Bankalar (ADR-030):** BDDK düzeni ayrı etiket listesiyle eşleniyor (HALKB, VAKBN 2026 ve 2017, ALBRK raporlarıyla PySpark üzerinde doğrulandı; VAKBN 2026/9A toplam varlık 6.395 milyar TL). Taramada bankaya özgü olmayan ölçütler boş, banka sayfasında kredi/mevduat tablosu.
+- **BIST tarih hatası (ADR-031):** 1-11 Haziran 2020 bültenlerindeki `8.06.2020` tarihi ay-önce okunup 6 Ağustos / 6 Eylül fiyatlarını eziyordu; 2020'de 173 sahte düzeltme sıçraması ve 2020 öncesi bütün düzeltilmiş fiyatlarda yanlış çarpan (THYAO 0,676) çıkıyordu. Bağlayıcı ve `conform` noktalı tarihi gün-önce okuyor; silver günü dosya anahtarından alıyor, yeniden indirme gerekmiyor.
+- **Diğer yıllar:** 1999-2002'deki ±%25 sıçramalar (yılda 12-25) tek tek hisselerde ve dağınık; çoğu uzun askıdan sonraki ilk işlem günü (ör. BYSAN mart -> kasım 1999). Aynı güne yığılma yok, sistematik hata görülmedi. Piyasa genelindeki 4 günden uzun boşlukların hepsi bayram tatili; tek istisna 29 Mayıs - 10 Haziran 2020 (ADR-031 ile düzeliyor).
+- **Sorgu aracı:** sitede salt-okur `python -m app.query` (yıllık ortanca getiri, hisse yıl sonları, olaylar, boşluklar, sıçramalar, sıçrama günleri).
+- **Doğrulanan:** Eylül-Ekim 2026 BIST düşüşü gerçek (resmi bültenlerle: 31.08 -> 30.10.2026 ortanca −%38,9, ilk 30 hisse −%38,5); sitedeki 2026 rakamları doğru.
+- 203 test, ruff temiz.
+
+**Bekleyen**
+
+- Coolify'da çalıştırıcının ortam değişkenleri: `DATABRICKS_TOKEN`, `EVDS_API_KEY`, `TIINGO_API_KEY`, `MASSIVE_API_KEY`, `TUIK_API_KEY`, `SEC_USER_AGENT` (EODHD isteğe bağlı). Ardından pipeline tarih düzeltmesiyle çalışınca sunucuda `python -m app.query sicramalar` ve `bist_yillik` ile yeniden bakılacak.
+
 ## 2026-12-19 (ikinci tur)
 
 ### Olay kayıtlarının kaynak denetimi, yeni sepetler, ABD'de temettü
