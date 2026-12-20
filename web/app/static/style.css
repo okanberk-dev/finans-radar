@@ -353,3 +353,8 @@ details.years > summary { cursor: pointer; padding: 12px 0; font-size: 17px; dis
 details.years > summary b { font-weight: 800; font-stretch: 110%; font-variant-numeric: tabular-nums; }
 details.years ol.daylist { border-top: 1px solid var(--rule-soft); margin-bottom: 8px; }
 details.years ol.daylist > li:last-child { border-bottom: 0; }
+
+/* Veri kapsamı: yıllara göre varlık sayısı */
+.depth { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.depth span { color: var(--muted, #667); white-space: nowrap; }
+.depth b { color: inherit; font-weight: 600; margin-right: 3px; }

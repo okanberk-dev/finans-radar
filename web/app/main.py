@@ -24,6 +24,7 @@ from . import (
     auth,
     backtest,
     config,
+    coverage,
     crises,
     curves,
     db,
@@ -1194,8 +1195,18 @@ def data_health(request: Request) -> HTMLResponse:
         if _need("ingest_runs")
         else []
     )
+    cover = coverage.compute()
+    depth = coverage.yearly_depth("bist_prices", "date", "symbol")
+    us_depth = coverage.yearly_depth("us_prices", "date", "ticker")
     return render(
-        request, "veri.html", fresh=fresh, runs=runs, configured=config.databricks_configured()
+        request,
+        "veri.html",
+        fresh=fresh,
+        runs=runs,
+        cover=cover,
+        depth=depth,
+        us_depth=us_depth,
+        configured=config.databricks_configured(),
     )
 
 

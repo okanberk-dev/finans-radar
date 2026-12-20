@@ -4,7 +4,7 @@
 <section class="hero">
   <div>
     <h1>Veri sağlığı</h1>
-    <p class="muted">Kaynaklar GitHub Actions ile Databricks'e yüklenir, pipeline tabloları üretir, bu site de tabloları birkaç saatte bir yerel kopyaya alır.</p>
+    <p class="muted">Kaynaklar sunucudaki veri çekme çalıştırıcısıyla Databricks'e yüklenir, pipeline tabloları üretir, bu site de tabloları birkaç saatte bir yerel kopyaya alır.</p>
   </div>
   <form method="post" action="/yonetim/senkron">
     <button class="primary" {{ 'disabled' if not configured }}>Şimdi senkronla</button>
@@ -14,6 +14,44 @@
 <section class="card warnbox">Databricks bağlantısı tanımlı değil: DATABRICKS_HOST, DATABRICKS_TOKEN ve DATABRICKS_WAREHOUSE_ID ortam değişkenleri gerekli.</section>
 {% endif %}
 {% if request.query_params.get('senkron') %}<section class="card">Senkron başlatıldı; birkaç dakika sürer.</section>{% endif %}
+
+<section class="card">
+  <h2>Veri kapsamı</h2>
+  <p class="muted">Her tablonun en eski ve en yeni tarihi. "Varlık" hisse, marka ya da seri sayısıdır.</p>
+  <div class="table-wrap">
+  <table class="data sortable compact">
+    <thead><tr><th>Veri</th><th>En eski</th><th>En yeni</th><th data-type="num">Gün önce</th><th data-type="num">Satır</th><th data-type="num">Varlık</th></tr></thead>
+    <tbody>
+    {% for c in cover %}
+      <tr>
+        <td>{{ c.label }}<span class="muted"> · {{ c.name }}</span></td>
+        {% if c.error %}<td colspan="5" class="warn">Okunamadı ({{ c.error }})</td>{% else %}
+        <td>{{ c.first or '–' }}</td><td>{{ c.last or '–' }}</td>
+        <td data-v="{{ c.days_old if c.days_old is not none else '' }}" class="{{ 'neg' if c.days_old and c.days_old > 7 and c.date_col in ('date', 'trade_date') }}">{{ c.days_old if c.days_old is not none else '–' }}</td>
+        <td data-v="{{ c.rows }}">{{ c.rows|num(0) }}</td>
+        <td data-v="{{ c.entities or '' }}">{{ c.entities|num(0) if c.entities else '–' }}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% if depth or us_depth %}
+<section class="card">
+  <h2>Fiyat geçmişinin derinliği</h2>
+  <p class="muted">Yıl başına fiyatı bulunan hisse sayısı (üzerine gelince işlem günü sayısı). Borsadan çıkan hisseler de sayılır.</p>
+  {% if depth %}
+  <h3>BIST</h3>
+  <div class="depth">{% for d in depth %}<span title="{{ d.days }} işlem günü"><b>{{ d.year }}</b> {{ d.entities }}</span>{% endfor %}</div>
+  {% endif %}
+  {% if us_depth %}
+  <h3>ABD</h3>
+  <div class="depth">{% for d in us_depth %}<span title="{{ d.days }} işlem günü"><b>{{ d.year }}</b> {{ d.entities }}</span>{% endfor %}</div>
+  {% endif %}
+</section>
+{% endif %}
 
 <section class="card">
   <h2>Site kopyası</h2>

@@ -769,3 +769,19 @@ def test_dollar_scenario_hides_beat_dollar_column(site):
     )
     assert res["result"]["rolling"]
     assert all(w["beat_usd"] is None for w in res["result"]["rolling"])
+
+
+# ----------------------------------------------------------------- veri kapsamı
+def test_coverage_reports_first_last_and_entities(site):
+    from app import coverage
+
+    rows = {r["name"]: r for r in coverage.compute(today=date(2026, 12, 20))}
+    bist = rows["bist_prices"]
+    assert bist["first"] == webdata.START
+    assert bist["last"] == webdata.END
+    assert bist["entities"] == webdata.N_BIST
+    assert bist["days_old"] == 2
+    assert rows["kap_news"]["date_col"] == "publish_ts"
+    depth = coverage.yearly_depth("bist_prices", "date", "symbol")
+    # Borsadan çıkan hisse çıktığı yıldan sonra sayılmaz
+    assert depth[0]["entities"] == webdata.N_BIST and depth[-1]["entities"] == webdata.N_BIST - 1
