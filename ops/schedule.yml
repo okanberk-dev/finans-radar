@@ -15,10 +15,11 @@ jobs:
     cron: "0 6 4 * *"       # Ayın 4'ü 09:00 TSİ
     command: schedule monthly
   - name: kap-rapor-gecmisi
-    cron: "15 21 * * *"     # 00:15 TSİ: KAP finansal rapor geçmişini kademeli doldur
+    cron: "15 21 * * *"     # 00:15 TSİ: KAP finansal rapor geçmişini yeniden eskiye kademeli doldur
     command: run kap.financial_reports --backfill
     env:
-      KAP_MAX_REPORTS: "800"
+      # İstekler arası 3 sn sabit; gecede ~2 saat (geçmiş ~10 gecede tamamlanır, ADR-028)
+      KAP_MAX_REPORTS: "2000"
   - name: tiingo-gecmis
     cron: "30 22 * * *"     # 01:30 TSİ: Tiingo ABD derin geçmişi (saatte 50 istek, kademeli)
     command: run tiingo.us_history

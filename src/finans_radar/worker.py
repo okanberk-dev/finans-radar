@@ -149,7 +149,7 @@ def read_requests(path: Path) -> list[str]:
 def request_jobs(commands: list[str]) -> list[Job]:
     jobs = []
     for i, command in enumerate(commands, start=1):
-        env = {"KAP_MAX_REPORTS": "800"} if command.startswith("run kap") else {}
+        env = {"KAP_MAX_REPORTS": "2000"} if command.startswith("run kap") else {}
         jobs.append(Job(name=f"istek-{i}", args=parse_command(command), env=env))
     return jobs
 

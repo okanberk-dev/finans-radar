@@ -183,3 +183,10 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - Durum `/state/worker.json` içinde (kalıcı volume); `:8080/healthz` son çalıştırmaları, kuyruğu ve eksik ayarları gösterir (dışarıya açık alan adı yok).
 - Alt süreç çıktısındaki gizli değerler (anahtarların kendisi ve `key=`/`token=` kalıpları) loglara yazılmadan önce maskelenir; Actions'taki otomatik maskeleme burada yok.
 **Sonuçlar:** Gizli değerler (Databricks PAT, EVDS, Tiingo, Massive, TÜİK, SEC User-Agent) yalnızca Coolify ortam değişkenlerinde durur; repo sahibi girer. Site token'ı yalnızca `sql` kapsamlı olduğu için çalıştırıcı ayrı, tam yetkili bir PAT kullanır. Actions'taki `ingest.yml`, `ingest-request.yml` ve `deploy.yml` yalnızca elle tetiklenir hale getirildi (kilit kalkınca çift çalışma olmasın); CI olduğu gibi duruyor.
+
+## ADR-028: KAP rapor geçmişi gecede 2000 rapor (2026-12-20)
+
+**Bağlam:** Gece KAP backfill'i Actions kilitlendiğinden beri hiç çalışmadı; sitedeki `kap_fundamentals` yalnızca 78 hissenin son raporunu içeriyor. Değer, kalite, büyüme skorları ve F-skoru bilançosu olmayan hissede nötr kalıyor. 2014'ten bu yana aranacak rapor sayısı yaklaşık 20-25 bin; gecede 800 raporla bu bir ay sürer.
+**Karar:** Coolify çalıştırıcısındaki gece işi (`kap-rapor-gecmisi`) ve istek dosyasından gelen KAP komutları `KAP_MAX_REPORTS=2000` ile çalışır. İstekler arası 3 saniyelik bekleme, tek bağlantı ve açıklayıcı User-Agent değişmedi; KAP'a giden anlık yük aynıdır, yalnızca gece işi daha uzun sürer (yaklaşık 2 saat, Türkiye saatiyle 00:15'ten sonra, trafiğin en düşük olduğu saatler). Var olan raporlar yeniden indirilmez.
+**Sonuçlar:** Geçmiş yaklaşık iki haftada dolar; sonra gece işi yalnızca yeni raporları çeker ve birkaç dakikada biter. KAP hız sınırı uyarısı (429/403) gelirse bağlayıcı o geceyi bitirir; o durumda sınır yeniden 800'e indirilmelidir. Actions'taki (artık elle tetiklenen) iş akışları eski değerde bırakıldı.
+
