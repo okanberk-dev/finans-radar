@@ -8,8 +8,9 @@
 - **Geçmiş krizlerde bu hisseler:** kriz pencerelerinde bugünkü ağırlıklarla getiri, piyasa, en çok düşen hisse ve kapsam.
 - **Dengeleme hesabı:** tek hisse sınırını aşan pozisyonda sınıra inmek için satılacak adet ve tutar.
 - **3 aylık kırılım uyarısı** ve her kartta son 3 ayın aralığı (dip, zirve, bugünkü yer) ile 200 günlük ortalama.
-- Sorgu aracına `abd_sicramalar` (düzeltilmiş ABD serisinde günlük %40'tan büyük sıçramalar) eklendi.
-- 226 test, ruff temiz.
+- Sorgu aracına `abd_sicramalar` (düzeltilmiş ABD serisinde günlük %40'tan büyük sıçramalar) eklendi. Sunucuda çalıştırıldı ve iki hata buldu (ADR-038): bazı 2025 bölünmeleri düzeltmeye girmemiş (NOW, IBKR, TPL) ve Massive'in sembol devirleri Tiingo geçmişini eziyor (BNY). Pipeline'da Tiingo dönemi önceliği ve aylık tam pencere bölünme/temettü işi eklendi; pipeline bir sonraki çalışmasında düzelir.
+- Türkçe sayı ekleri ("%26'sı", "%47'sini") okunuşa göre; kriz tablosunda kapsamı düşük satırlar soluk, piyasa sütununun hayatta kalma yanlılığı not edildi.
+- 228 test, ruff temiz.
 
 ## 2026-12-20 (üçüncü tur)
 

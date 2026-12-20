@@ -2,3 +2,4 @@
 # Biçim: finans-ingest alt komutu (run ... / schedule ...). Var olan dosyalar atlanır.
 run kap.disclosures --backfill
 run sec.filings
+run massive.us_splits massive.us_dividends --backfill

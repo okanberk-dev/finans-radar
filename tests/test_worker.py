@@ -78,6 +78,8 @@ def test_repo_schedule_and_requests_parse():
     assert "gunluk-tr" in names and "tiingo-gecmis" in names
     kap = next(j for j in jobs if j.name == "kap-rapor-gecmisi")
     assert kap.env["KAP_MAX_REPORTS"] == "2000"
+    splits = next(j for j in jobs if j.name == "abd-bolunme-gecmisi")
+    assert splits.command_line()[-1] == "--backfill" and splits.sources == frozenset({"massive"})
     for command in read_requests(ROOT / "ops" / "ingest_request.txt"):
         parse_command(command)
 

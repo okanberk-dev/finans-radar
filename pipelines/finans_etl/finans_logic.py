@@ -948,7 +948,12 @@ def tiingo_ticker(col: str = "symbol") -> Column:
 def us_prices_raw(
     massive: DataFrame | None, tiingo: DataFrame | None, universe: DataFrame | None = None
 ) -> DataFrame:
-    """Massive (son 2 yıl, tüm hisseler) ile Tiingo (1962'ye kadar) birleşimi; çakışmada Massive.
+    """Massive (son 2 yıl, tüm hisseler) ile Tiingo (1962'ye kadar) birleşimi.
+
+    Bir hisseyi Tiingo kapsıyorsa o hissede Massive yalnızca Tiingo'nun son gününden sonra
+    kullanılır (temettülerdeki kuralın aynısı, ADR-038). Massive sembolü o günkü sahibine göre
+    verir: sembol başka bir menkul kıymetten devralınmışsa (ör. bir fonun eski sembolü) çakışan
+    günlerde Massive başka bir şirketin fiyatını getirip Tiingo'nun doğru geçmişini eziyordu.
 
     Evren verilirse pencere işlemlerinden önce süzülür: Massive tüm ABD'yi (~11 bin sembol)
     getirdiği için süzmeden çalışmak sürücü belleğini aşıyordu.
@@ -959,15 +964,19 @@ def us_prices_raw(
         else None
     )
     parts = []
-    if massive is not None:
-        m = massive if keep is None else massive.join(F.broadcast(keep), "ticker")
-        m = drop_meta(latest(m, ["date", "ticker"]))
-        parts.append(m.select(*US_PRICE_COLS).withColumn("source", F.lit("massive")))
+    last_tiingo = None
     if tiingo is not None:
         t = tiingo.withColumn("ticker", tiingo_ticker())
         t = t if keep is None else t.join(F.broadcast(keep), "ticker")
         t = drop_meta(latest(t, ["symbol", "date"]))
+        last_tiingo = t.groupBy(F.col("ticker").alias("_t")).agg(F.max("date").alias("_last"))
         parts.append(t.select(*US_PRICE_COLS).withColumn("source", F.lit("tiingo")))
+    if massive is not None:
+        m = massive if keep is None else massive.join(F.broadcast(keep), "ticker")
+        m = drop_meta(latest(m, ["date", "ticker"]))
+        if last_tiingo is not None:
+            m = _after_tiingo(m, last_tiingo, "date")
+        parts.append(m.select(*US_PRICE_COLS).withColumn("source", F.lit("massive")))
     if not parts:
         raise ValueError("ABD fiyat kaynağı yok")
     df = parts[0]
@@ -979,25 +988,39 @@ def us_prices_raw(
     return df.withColumn("_rn", F.row_number().over(w)).where(F.col("_rn") == 1).drop("_rn")
 
 
+def _after_tiingo(df: DataFrame, last_tiingo: DataFrame, date_col: str) -> DataFrame:
+    """Tiingo'nun kapsadığı hisselerde yalnızca son Tiingo gününden sonraki satırlar."""
+    return (
+        df.join(last_tiingo, df.ticker == last_tiingo._t, "left")
+        .where(F.col("_last").isNull() | (F.col(date_col) > F.col("_last")))
+        .drop("_t", "_last")
+    )
+
+
 def us_split_events(massive_splits: DataFrame | None, tiingo: DataFrame | None) -> DataFrame | None:
-    """Bölünme olayları: ratio = yeni pay / eski pay (4:1 bölünmede 4)."""
+    """Bölünme olayları: ratio = yeni pay / eski pay (4:1 bölünmede 4).
+
+    Fiyatlardaki gibi: Tiingo'nun kapsadığı günlerde Tiingo `split_factor`, sonrasında Massive.
+    """
     parts = []
-    if massive_splits is not None:
-        parts.append(
-            drop_meta(massive_splits)
-            .where((F.col("split_from") > 0) & (F.col("split_to") > 0))
-            .select("ticker", "execution_date", div("split_to", "split_from").alias("ratio"))
-        )
+    last_tiingo = None
     if tiingo is not None:
+        t = drop_meta(latest(tiingo, ["symbol", "date"])).withColumn("ticker", tiingo_ticker())
+        last_tiingo = t.groupBy(F.col("ticker").alias("_t")).agg(F.max("date").alias("_last"))
         parts.append(
-            drop_meta(latest(tiingo, ["symbol", "date"]))
-            .where((F.col("split_factor") > 0) & (F.col("split_factor") != 1))
-            .select(
-                tiingo_ticker().alias("ticker"),
+            t.where((F.col("split_factor") > 0) & (F.col("split_factor") != 1)).select(
+                "ticker",
                 F.col("date").alias("execution_date"),
                 F.col("split_factor").alias("ratio"),
             )
         )
+    if massive_splits is not None:
+        m = (
+            drop_meta(massive_splits)
+            .where((F.col("split_from") > 0) & (F.col("split_to") > 0))
+            .select("ticker", "execution_date", div("split_to", "split_from").alias("ratio"))
+        )
+        parts.append(m if last_tiingo is None else _after_tiingo(m, last_tiingo, "execution_date"))
     if not parts:
         return None
     df = parts[0]
@@ -1038,11 +1061,7 @@ def us_dividend_events(
             )
         )
         if last_tiingo is not None:
-            m = (
-                m.join(last_tiingo, m.ticker == last_tiingo._t, "left")
-                .where(F.col("_last").isNull() | (F.col("ex_date") > F.col("_last")))
-                .drop("_t", "_last")
-            )
+            m = _after_tiingo(m, last_tiingo, "ex_date")
         parts.append(m)
     if not parts:
         return None

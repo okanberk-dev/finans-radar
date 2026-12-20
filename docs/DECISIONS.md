@@ -272,3 +272,13 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - **3 aylık kırılım uyarısı:** son kapanış önceki 63 işlem gününün en düşüğünün altına inerse olumsuz, en yükseğinin üstüne çıkarsa olumlu uyarı (trend izleyen yaklaşımların okuduğu destek/direnç kırılımı). Kartta son 3 ayın aralığı ve 200 günlük ortalama, düzeltilmiş seriden bugünkü fiyat ölçeğine çevrilerek gösterilir.
 - Ağır hesaplar yalnızca portföy sayfasında (`view(deep=True)`); ana sayfa ve bildirim görevi çalıştırmaz. Hesap hatası sayfayı düşürmez, bölüm boş kalır.
 **Sonuçlar:** Fiyat geçmişi olmayan hisseler bu bölümlerde yer almaz; veri çekme anahtarları girilip izleme listesi dolunca kapsam kendiliğinden genişler.
+
+## ADR-038: ABD fiyatlarında Tiingo dönemi önceliği ve bölünme geçmişinin tam penceresi (2026-12-20)
+
+**Bağlam:** Sitedeki tarama (`python -m app.query abd_sicramalar`) düzeltilmiş ABD serisinde iki tür hata buldu.
+- Bazı 2025 bölünmeleri düzeltmeye girmemişti: NOW 18.12.2025 (5:1), IBKR 18.06.2025 (4:1), TPL 23.12.2025 (3:1). Bir günde −%70..−%80 görünüyordu. Massive bölünme ve temettü olayları haftalık olarak yalnızca son 60 günlük pencereyle çekiliyordu; daha eski olaylar, o hissenin Tiingo geçmişi henüz inmemişse eksik kalıyordu.
+- Massive sembolü o günkü sahibine göre verir. Sembol bir fondan devralınmışsa (BNY: 2024-12 ile 2026-02 arası ~10 $'lık bir fon, sonrasında banka) ya da yeni halka arzda eski bir ETF'nin sembolü kullanılmışsa, çakışan günlerde Massive öncelikli olduğu için Tiingo'nun doğru geçmişi eziliyordu.
+**Karar:**
+- Silver'da bir hisseyi Tiingo kapsıyorsa o hissede Massive fiyatları ve bölünmeleri yalnızca son Tiingo gününden sonra kullanılır. Bu, temettüdeki kuralın (ADR-026) aynısıdır; Tiingo hisseyi şirket olarak izlediği için sembol devirlerinden etkilenmez.
+- Çalıştırıcı ayda bir (`abd-bolunme-gecmisi`) Massive bölünme ve temettülerini ücretsiz planın tam 2 yıllık penceresiyle yeniden çeker. Haftalık 60 günlük iş kesintiye uğrasa da olaylar eksik kalmaz; tekrarlar silver'da ayıklanır. Anahtarlar girilince ilk açılışta da bir kez çalışır (`ops/ingest_request.txt`).
+**Sonuçlar:** Massive'in Tiingo ile çakışan günlerdeki satırları artık kullanılmaz; iki kaynak da düzeltilmemiş kapanış verdiği için fiyat bazı değişmez. Tiingo geçmişi olmayan hisselerde sembol devri riski sürer; tarama sorgusu bu yüzden sitede kalır. 2000 öncesindeki birkaç sıçrama (eski Tiingo bölünme günleri) ayrıca incelenecek.

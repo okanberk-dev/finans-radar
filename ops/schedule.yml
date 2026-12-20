@@ -14,6 +14,9 @@ jobs:
   - name: aylik
     cron: "0 6 4 * *"       # Ayın 4'ü 09:00 TSİ
     command: schedule monthly
+  - name: abd-bolunme-gecmisi
+    cron: "0 7 5 * *"       # Ayın 5'i 10:00 TSİ: Massive bölünme ve temettülerinin tam 2 yılı (ADR-038)
+    command: run massive.us_splits massive.us_dividends --backfill
   - name: kap-rapor-gecmisi
     cron: "15 21 * * *"     # 00:15 TSİ: KAP finansal rapor geçmişini yeniden eskiye kademeli doldur
     command: run kap.financial_reports --backfill

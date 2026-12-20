@@ -596,10 +596,57 @@ def test_us_prices_merge_massive_tiingo_and_splits(spark):
     splits = L.us_split_events(None, tiingo)
     out = {r["date"]: r for r in L.us_prices(raw, universe, splits).collect()}
     assert len(out) == 4
-    assert out[date(2020, 1, 6)]["source"] == "massive"  # çakışmada Massive
-    assert out[date(2020, 1, 6)]["close"] == 2.7
+    assert out[date(2020, 1, 6)]["source"] == "tiingo"  # Tiingo'nun kapsadığı günde Tiingo
+    assert out[date(2020, 1, 6)]["close"] == 2.6
+    assert out[date(2020, 1, 7)]["source"] == "massive"  # son Tiingo gününden sonra Massive
     assert out[date(2020, 1, 2)]["adj_close"] == pytest.approx(2.5)  # 10 / 4
     assert out[date(2020, 1, 3)]["adj_close"] == pytest.approx(2.5)  # bölünme günü düzeltilmez
+
+
+def test_us_prices_ticker_reuse_and_split_sources(spark):
+    """Sembol devri: Massive'in Tiingo dönemindeki satırları (başka bir menkul kıymet) atılır."""
+    tiingo = spark.createDataFrame(
+        [
+            ("BBB", date(2025, 1, 2), 80.0, 80.0, 80.0, 80.0, 10.0, 1.0, ts(1)),
+            ("BBB", date(2025, 1, 3), 82.0, 82.0, 82.0, 82.0, 10.0, 1.0, ts(1)),
+        ],
+        "symbol string, date date, open double, high double, low double, close double, "
+        "volume double, split_factor double, _ingested_at timestamp",
+    )
+    massive = spark.createDataFrame(
+        [
+            ("BBB", date(2025, 1, 2), 10.0, 10.0, 10.0, 10.0, 5.0, ts(2)),  # eski sahibi: fon
+            ("BBB", date(2025, 1, 3), 10.1, 10.1, 10.1, 10.1, 5.0, ts(2)),
+            ("BBB", date(2025, 1, 6), 84.0, 84.0, 84.0, 84.0, 10.0, ts(2)),
+            ("CCC", date(2025, 1, 6), 50.0, 50.0, 50.0, 50.0, 10.0, ts(2)),  # Tiingo'da yok
+            ("CCC", date(2025, 1, 7), 10.0, 10.0, 10.0, 10.0, 50.0, ts(2)),  # 5:1 bölünme
+        ],
+        "ticker string, date date, open double, high double, low double, close double, "
+        "volume double, _ingested_at timestamp",
+    )
+    massive_splits = spark.createDataFrame(
+        [
+            (
+                "BBB",
+                date(2025, 1, 3),
+                1.0,
+                10.0,
+                ts(2),
+            ),  # fonun Tiingo dönemindeki işlemi: yok sayılır
+            ("CCC", date(2025, 1, 7), 1.0, 5.0, ts(2)),
+        ],
+        "ticker string, execution_date date, split_from double, split_to double, "
+        "_ingested_at timestamp",
+    )
+    raw = L.us_prices_raw(massive, tiingo)
+    splits = L.us_split_events(massive_splits, tiingo)
+    assert {(r["ticker"], r["execution_date"]) for r in splits.collect()} == {
+        ("CCC", date(2025, 1, 7))
+    }
+    out = {(r["ticker"], r["date"]): r for r in L.us_prices(raw, None, splits).collect()}
+    assert [out[("BBB", date(2025, 1, d))]["close"] for d in (2, 3, 6)] == [80.0, 82.0, 84.0]
+    assert out[("BBB", date(2025, 1, 2))]["adj_close"] == pytest.approx(80.0)
+    assert out[("CCC", date(2025, 1, 6))]["adj_close"] == pytest.approx(10.0)  # 50 / 5
 
 
 def _us_div_inputs(spark):
