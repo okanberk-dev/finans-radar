@@ -130,8 +130,17 @@ def _beta(r: list[float], rb: list[float]) -> float | None:
 def _window(
     table: str, key: str, col: str, symbols: list[str], start: date, end: date
 ) -> dict[str, float]:
-    """Pencerenin başından (bir önceki kapanış) sonuna getiri; o dönemde işlem görmeyen atlanır."""
+    """Pencerenin başından (bir önceki kapanış) sonuna getiri; o dönemde işlem görmeyen atlanır.
+
+    İşlem hacmi sıfır olan günler (işleme kapalı hisse için kaynağın tekrarladığı fiyat) sayılmaz:
+    ör. 2022'de aylarca işleme kapatılan bir hisse kriz penceresinde "işlem görüyor" görünmesin.
+    """
     where = f"{key} IN ({', '.join('?' * len(symbols))}) AND " if symbols else ""
+    traded = next(
+        (c for c in ("volume", "value_traded", "traded_value") if c in db.columns(table)), None
+    )
+    if traded:
+        where += f"{traded} > 0 AND "
     rows = db.rows(
         f"""
         SELECT {key if symbols else "'_'"} AS s,

@@ -115,6 +115,10 @@ CHECKS: dict[str, str] = {
         WHERE date >= (SELECT max(date) FROM us_prices) - INTERVAL 15 MONTH
         GROUP BY 1 ORDER BY 1
     """,
+    "abd_fiyat": """
+        SELECT date::DATE AS date, close, adj_close, value_traded
+        FROM us_prices WHERE ticker = ? AND date BETWEEN ?::DATE AND ?::DATE ORDER BY date
+    """,
     # Düzeltilmiş seride günlük %40'tan büyük sıçrama: çoğunlukla işlenmemiş bölünme ya da veri hatası
     "abd_sicramalar": """
         SELECT ticker, date::DATE AS date, round(prev, 2) AS prev_adj, round(adj_close, 2) AS adj,

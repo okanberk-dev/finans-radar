@@ -379,3 +379,16 @@ def test_turkish_number_suffix():
     assert ek("%47", belirtme=True) == "%47'sini" and ek("%26", belirtme=True) == "%26'sını"
     assert ek("%91", belirtme=True) == "%91'ini" and ek("%3", belirtme=True) == "%3'ünü"
     assert ek(4) == "4'ü"
+
+
+def test_stress_skips_halted_stock(pf_file):
+    from app import pfrisk
+
+    halted = webdata.HALTED_US
+    _write(pf_file, [{"symbol": halted, "qty": 10}, {"symbol": webdata.us_tickers()[0], "qty": 10}])
+    v = portfolio.view(today=date(2026, 12, 20))
+    st = {x["name"]: x for x in pfrisk.stress(v["held"], "abd")}
+    # Pencere sonu işleme kapalı döneme düşüyor: hisse kapsamda değil
+    assert halted not in st["Ukrayna işgali"]["symbols"]
+    assert halted not in st["2022 Fed sıkılaşması"]["symbols"]
+    assert halted in st["COVID-19 çöküşü"]["symbols"]

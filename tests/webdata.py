@@ -22,6 +22,8 @@ CRASH_DAY = date(2023, 2, 7)  # bütün BIST hisseleri -%7 (piyasa geneli)
 DELISTED = "ZZZ30"  # 2022 ortasında işlem görmeyi bırakır
 LATE_FILER = "AAA01"  # bilançosu dönem bitiminden 70 gün sonra yayımlanır
 N_BIST, N_US = 30, 60
+HALTED_US = "U059"  # 2022'de 10 ay işleme kapalı: kaynak fiyatı tekrarlar, hacim sıfır
+HALT = (date(2022, 2, 28), date(2022, 12, 30))
 
 
 def _weekdays(start: date, end: date) -> list[date]:
@@ -100,14 +102,17 @@ def build(folder: Path, *, fundamentals: bool = True) -> Path:
     for i, t in enumerate(us_tickers()):
         px, vol = 20.0 + 3 * i, 0.007 + 0.001 * (i % 8)
         for d in days:
-            px *= math.exp(us_market[d] + rng.gauss(0.0001 * (i % 5 - 2), vol))
+            step = math.exp(us_market[d] + rng.gauss(0.0001 * (i % 5 - 2), vol))
+            halted = t == HALTED_US and HALT[0] <= d <= HALT[1]
+            px *= 1.0 if halted else step
+            traded = 1e7 * (N_US - i) * (1 + rng.random())
             us.append(
                 {
                     "ticker": t,
                     "date": d,
                     "close": px,
                     "adj_close": px,
-                    "value_traded": 1e7 * (N_US - i) * (1 + rng.random()),
+                    "value_traded": 0.0 if halted else traded,
                 }
             )
     _write(folder, "us_prices", us)
