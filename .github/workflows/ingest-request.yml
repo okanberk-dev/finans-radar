@@ -1,13 +1,10 @@
 name: Veri çekme isteği
 
 # ops/ingest_request.txt dosyasındaki her satır ayrı bir iş olarak paralel çalışır
-# (ör. "run bist.equity_daily --backfill"). Dosya main'e push edilince tetiklenir;
-# böylece tarayıcı açmadan, commit ile backfill başlatılabilir.
+# (ör. "run bist.equity_daily --backfill").
 
+# İstekler artık Coolify çalıştırıcısında işlenir (ADR-027); burası yalnızca elle tetiklenir.
 on:
-  push:
-    branches: [main]
-    paths: ["ops/ingest_request.txt"]
   workflow_dispatch:
 
 concurrency:

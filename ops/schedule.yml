@@ -1,0 +1,24 @@
+# Coolify'daki veri çekme çalıştırıcısının zamanlaması (finans_radar.worker, ADR-027).
+# Saatler UTC yazılır; TSİ = UTC+3. "command" bir finans-ingest alt komutudur.
+# Aynı kaynağa dokunan iki iş aynı anda çalışmaz; biri bitince diğeri başlar.
+jobs:
+  - name: gunluk-tr
+    cron: "45 15 * * 1-5"   # 18:45 TSİ: BIST, TCMB, KAP, TSB, FRED, EVDS, SEC günlük
+    command: schedule daily --sources bist tcmb kap tsb fred evds eodhd sec
+  - name: gunluk-abd
+    cron: "30 5 * * 2-6"    # 08:30 TSİ: ABD gün sonu (Massive ücretsiz plan gece yarısı ET'den sonra açar)
+    command: schedule daily --sources massive
+  - name: haftalik
+    cron: "0 5 * * 0"       # Pazar 08:00 TSİ: SEC, ABD evreni, KAP şirketleri, enflasyon
+    command: schedule weekly
+  - name: aylik
+    cron: "0 6 4 * *"       # Ayın 4'ü 09:00 TSİ
+    command: schedule monthly
+  - name: kap-rapor-gecmisi
+    cron: "15 21 * * *"     # 00:15 TSİ: KAP finansal rapor geçmişini kademeli doldur
+    command: run kap.financial_reports --backfill
+    env:
+      KAP_MAX_REPORTS: "800"
+  - name: tiingo-gecmis
+    cron: "30 22 * * *"     # 01:30 TSİ: Tiingo ABD derin geçmişi (saatte 50 istek, kademeli)
+    command: run tiingo.us_history

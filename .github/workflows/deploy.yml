@@ -1,13 +1,7 @@
 name: Databricks deploy
 
+# Bundle deploy artık Coolify çalıştırıcısı açılırken yapılır (ADR-027); burası elle tetiklenir.
 on:
-  push:
-    branches: [main]
-    paths:
-      - databricks.yml
-      - resources/**
-      - pipelines/**
-      - dashboards/**
   workflow_dispatch:
 
 concurrency:

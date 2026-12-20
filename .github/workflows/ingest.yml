@@ -1,14 +1,8 @@
 name: Veri çekme
 
+# Zamanlanmış veri çekme artık Coolify'daki çalıştırıcıda (ops/schedule.yml, ADR-027).
+# Bu iş akışı yalnızca elle tetiklenir; zamanlamalar çift çalışma olmasın diye kapalı.
 on:
-  schedule:
-    # Saatler UTC. TSİ = UTC+3
-    - cron: "45 15 * * 1-5"   # 18:45 TSİ: BIST, TCMB, KAP, TSB, FRED, EVDS günlük
-    - cron: "30 5 * * 2-6"    # 08:30 TSİ: ABD gün sonu (Massive ücretsiz plan gece yarısı ET'den sonra açar)
-    - cron: "0 5 * * 0"       # Pazar 08:00 TSİ: haftalık (SEC, ABD evreni, KAP şirketleri, enflasyon)
-    - cron: "0 6 4 * *"       # Ayın 4'ü 09:00 TSİ: aylık
-    - cron: "15 21 * * *"     # Her gece 00:15 TSİ: KAP finansal rapor geçmişini kademeli doldur
-    - cron: "30 22 * * *"     # Her gece 01:30 TSİ: Tiingo ABD derin geçmişi (saatte 50 istek sınırı, kademeli)
   workflow_dispatch:
     inputs:
       group:
