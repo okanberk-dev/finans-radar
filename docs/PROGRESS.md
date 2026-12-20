@@ -1,5 +1,15 @@
 # İlerleme
 
+## 2026-12-20 (ikinci tur)
+
+### Portföy, uyarılar, ferah tasarım
+
+- **Portföyüm (ADR-032):** `/portfoy` toplam değer (dolar ve TL), son gün değişimi, kâr/zarar, dağılım çubuğu, hisseler tablosu (12 ay, zirveden uzaklık, 200 günlük ortalama), alıştan bu yana getiri üç bazda ve izleme listesi. `/portfoy/duzenle` formu: adet, ortalama maliyet, alış tarihi, zarar-kes, hedef, alım seviyesi, elle son fiyat. Pozisyonlar repoda değil, sitenin kalıcı klasöründe; ilk içerik `PORTFOLIO_SEED` ortam değişkeninden.
+- **Uyarılar:** kendi kuralların (zarar-kes, hedef, alım seviyesi, tek hisse sınırı) ve fiyat durumları (200 günlük ortalamanın kesilmesi, zirveden %30+ düşüş, yeni zirve, %7+ günlük hareket). Ana sayfada portföy şeridi. Telefona bildirim için kanal anahtarı bekleniyor.
+- **İzleme listesi (ADR-033):** endekslerde olmayan ABD sembolleri çalıştırıcının `WATCHLIST_US` değişkeniyle evrene eklenir; fiyat, geçmiş ve SEC temelleri onlar için de çekilir.
+- **Tasarım (ADR-034):** açık üst bant, yedi ana bölüm ve "Diğer" menüsü, 16 piksellik gövde, geniş boşluklar, okunaklı tablolar, karanlık mod. Masaüstü, telefon ve karanlık modda ekran görüntüleriyle denetlendi.
+- 213 test, ruff temiz.
+
 ## 2026-12-20
 
 ### Veri çekme Coolify'da, Çıkarımlar sayfası, bankalar, BIST tarih hatası

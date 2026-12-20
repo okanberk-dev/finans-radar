@@ -218,3 +218,26 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - BIST hisse bülteni bağlayıcısı satırların tarihini dosya adındaki günden yazar; tarih sütununa güvenmez.
 - `silver.bist_equity_daily` günü önce bronze anahtarından (`date=YYYY-MM-DD`), yoksa dosya yolundan, en son tarih sütunundan alır. Böylece yanlış tarihle kaydedilmiş eski bronze satırları yeniden indirmeye gerek kalmadan düzelir.
 **Sonuçlar:** Bir sonraki pipeline çalışmasında 2020 sıçramaları ve onlara bağlı geçmiş düzeltme çarpanları düzelir; uzun dönem getiri, strateji testi ve "Ya alsaydım?" sonuçları değişir. 1999-2002 arasındaki sıçramalar incelendi: tek hisselerde, dağınık ve çoğu askı sonrası; sistematik değil. Siteye eklenen salt-okur `python -m app.query` aracı (`bosluklar`, `sicramalar`, `hisse SYM`) bu tür veri hatalarını sunucudaki kopyada bulmak için kullanılır.
+
+## ADR-032: Kişisel portföy ve uyarılar (2026-12-20)
+
+**Bağlam:** Site sahibinin kendi hisselerini izleyebileceği, değerini ve dağılımını görebileceği, al/sat kararlarında hatırlatma alabileceği bir sayfa istendi. Repo herkese açık; kişisel pozisyonlar repoya yazılamaz.
+**Karar:**
+- `/portfoy` ve `/portfoy/duzenle` (giriş zorunlu). Pozisyonlar sitenin kalıcı veri klasöründe `portfolio.json` dosyasında (0600 izinli, her kayıtta bir önceki sürüm `.bak`). Dosya yoksa bir kez `PORTFOLIO_SEED` ortam değişkeninden (JSON) oluşturulur; sonra yalnızca site üzerinden düzenlenir. Form başka siteden gönderilemez (SameSite=Lax çerez + Origin kontrolü).
+- Pozisyon: sembol, piyasa (ABD/BIST), adet (0 = izleme listesi), isteğe bağlı ortalama maliyet, alış tarihi, zarar-kes, hedef, alım seviyesi, elle son fiyat, not. Fiyat verisi olmayan sembolde elle girilen fiyat kullanılır, veri gelince onun yerine geçer.
+- Değer hissenin para biriminde, toplam dolar ve TL olarak; alış tarihi ve maliyet girilen hissede getiri üç bazda (nominal TL, TÜFE ile reel TL, dolar).
+- Uyarılar iki türlü: kullanıcının kendi kuralları (zarar-kes, hedef, alım seviyesi, tek hisse sınırı, varsayılan %25) ve fiyat geçmişinden okunan durumlar (son 5 işlem gününde 200 günlük ortalamanın kesilmesi, 52 haftalık zirveden %30+ uzaklık ya da yeni zirve, %7+ günlük hareket, eski elle girilmiş fiyat). Cümleler durumu ve kuralı yazar; "al/sat" kararı yalnızca kullanıcının kendi kuralı için söylenir ("kendi kuralın satışı öngörüyor"). Sayfa "tarama sinyali, yatırım tavsiyesi değildir" notunu taşır.
+- Ana sayfada portföy şeridi (toplam, günlük değişim, ilk iki uyarı).
+**Sonuçlar:** Uyarılar şimdilik yalnızca sitede görünür. Telefona bildirim için bir kanal (ör. Telegram botu) ve anahtarı gerekir; anahtar gelince ayrı bir karar olarak eklenecek. Bölünme sonrası maliyet otomatik düzeltilmez, kullanıcı günceller.
+
+## ADR-033: ABD izleme listesi (2026-12-20)
+
+**Bağlam:** ABD fiyatları S&P 500 ve Nasdaq-100 evreniyle sınırlı (Massive tüm ABD'yi getirse de silver evrenle süzer); portföydeki bazı semboller bu evrende değil.
+**Karar:** Çalıştırıcının `WATCHLIST_US` ortam değişkenindeki semboller (virgülle ayrılmış) `wikipedia.us_universe` anlık görüntüsüne `WATCH` endeks koduyla eklenir. Böylece Massive günlük fiyatları, Tiingo geçmişi (listede önceliklidir) ve SEC temelleri bu semboller için de çekilir; pipeline değişmez. Liste repoda değil, Coolify ortam değişkeninde ve özel Databricks volume'unda durur. Sitede `WATCH` "İzleme listesi" olarak görünür.
+**Sonuçlar:** Siteye yeni eklenen bir ABD hissesinin fiyatı için sembol bu değişkene de eklenmelidir; o zamana kadar elle girilen fiyat kullanılır.
+
+## ADR-034: Ferah tasarım (2026-12-20)
+
+**Bağlam:** Koyu üst bant, 14 öğeli menü, 15 piksellik sık tablolar sayfaları kalabalık gösteriyordu; site sahibi aracı kurum uygulamasındaki gibi sade ve ferah bir görünüm istedi.
+**Karar:** Açık üst bant ve tek satırda yedi ana bölüm (Portföyüm, Radar, Çıkarımlar, BIST, ABD, Haberler) ile "Diğer" açılır menüsü (Araçlar, Piyasalar, Bilgi). Gövde 16 piksel / 1,6 satır aralığı, bölümler arası 64 piksel, tablolarda 11-14 piksel hücre boşluğu, 14 piksel köşe yarıçaplı kartlar, serin açık zemin. Üç mercek renkleri (nominal mürekkep, reel kehribar, dolar çelik mavisi) korunur. Portföy dağılımında doğrulanmış kategorik palet kullanılır; renk hisseye giriş sırasıyla bağlanır (ağırlık sırası değişince renk değişmez). Karanlık mod aynı tonların koyu zemin adımlarıyla.
+**Sonuçlar:** Sayfa şablonları değişmedi; değişiklik stil dosyası, üst bant ve yeni portföy bileşenleriyle sınırlı.

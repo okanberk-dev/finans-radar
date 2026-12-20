@@ -22,6 +22,10 @@ SITE_PASSWORD = os.environ.get("SITE_PASSWORD", "")
 # İsteğe bağlı: oturum imza sırrı (yoksa /data/.session_secret içinde üretilir)
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
 
+# Kişisel portföyün ilk içeriği (JSON); yalnızca /data/portfolio.json yoksa bir kez okunur.
+# Pozisyonlar repoya yazılmaz, Coolify ortam değişkeninde ve kalıcı veri klasöründe durur.
+PORTFOLIO_SEED = os.environ.get("PORTFOLIO_SEED", "")
+
 DISCLAIMER = "Tarama ve analiz aracıdır, yatırım tavsiyesi değildir."
 
 

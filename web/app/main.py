@@ -10,7 +10,7 @@ import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (
@@ -38,6 +38,7 @@ from . import (
     glossary,
     insights,
     moves,
+    portfolio,
     scenario,
     sync,
 )
@@ -182,7 +183,17 @@ def tr_date(d: Any) -> str:
     return f"{d.day} {AYLAR[d.month - 1]} {d.year}"
 
 
+INDEX_LABELS = {"SP500": "S&P 500", "NDX100": "Nasdaq-100", "WATCH": "İzleme listesi"}
+
+
+def index_labels(text: Any) -> str:
+    """'SP500, WATCH' -> 'S&P 500, İzleme listesi'."""
+    parts = [p.strip() for p in str(text or "").split(",") if p.strip()]
+    return ", ".join(INDEX_LABELS.get(p, p) for p in parts)
+
+
 templates.env.filters.update(
+    endeks=index_labels,
     num=tr_num,
     pct=tr_pct,
     big=tr_big,
@@ -200,7 +211,7 @@ templates.env.globals.update(
 )
 
 
-def render(request: Request, template: str, /, **ctx: Any) -> HTMLResponse:
+def render(request: Request, template: str, /, status_code: int = 200, **ctx: Any) -> HTMLResponse:
     meta = sync.read_meta()
     return templates.TemplateResponse(
         request,
@@ -211,6 +222,7 @@ def render(request: Request, template: str, /, **ctx: Any) -> HTMLResponse:
             "user": getattr(request.state, "user", None),
             **ctx,
         },
+        status_code=status_code,
     )
 
 
@@ -569,6 +581,13 @@ def home(request: Request) -> HTMLResponse:
         )
     ctx["mkt"] = index_series("bist_ew", "bist")
     ctx["crisis_list"] = crises.for_market("bist")
+    try:  # portföy özeti: bir hata ana sayfayı düşürmesin
+        pf = portfolio.view()
+        ctx["pf"] = pf if pf["held"] else None
+    except Exception:
+        logging.getLogger(__name__).exception("portföy özeti kurulamadı")
+        ctx["pf"] = None
+    ctx["money"], ctx["spct"] = portfolio.money, portfolio.pct
     if _need("kap_news"):
         ctx["news"] = db.rows(
             "SELECT * FROM kap_news WHERE disclosure_class = 'ODA' "
@@ -1242,6 +1261,52 @@ def cars(request: Request, q: str = "") -> HTMLResponse:
 @app.get("/cikarimlar", response_class=HTMLResponse)
 def inferences(request: Request) -> HTMLResponse:
     return render(request, "cikarimlar.html", groups=insights.build())
+
+
+def _same_origin(request: Request) -> bool:
+    """Form gönderimi siteden mi? (Çerez SameSite=Lax; bu ek bir kontrol.)"""
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    return urlparse(origin).netloc == request.headers.get("host", request.url.netloc)
+
+
+@app.get("/portfoy", response_class=HTMLResponse)
+def portfolio_page(request: Request) -> HTMLResponse:
+    return render(
+        request, "portfoy.html", v=portfolio.view(), pct=portfolio.pct, money=portfolio.money
+    )
+
+
+def _edit_page(request: Request, pf: portfolio.Portfolio, errors: list[str]) -> HTMLResponse:
+    rows = [*pf.holdings, *[portfolio.Holding(symbol="") for _ in range(3)]]
+    return render(
+        request,
+        "portfoy_duzenle.html",
+        pf=pf,
+        rows=rows,
+        errors=errors,
+        markets=portfolio.MARKETS,
+        fv=portfolio.field_value,
+        status_code=400 if errors else 200,
+    )
+
+
+@app.get("/portfoy/duzenle", response_class=HTMLResponse)
+def portfolio_edit(request: Request) -> HTMLResponse:
+    return _edit_page(request, portfolio.load(), [])
+
+
+@app.post("/portfoy/duzenle", response_class=HTMLResponse)
+async def portfolio_save(request: Request) -> Response:
+    if not _same_origin(request):
+        raise HTTPException(403, "Form başka bir siteden gönderildi")
+    form = await request.form()
+    pf, errors = portfolio.from_form(form, portfolio.load())
+    if errors:
+        return _edit_page(request, pf, errors)
+    portfolio.save(pf)
+    return RedirectResponse("/portfoy?kaydedildi=1", status_code=303)
 
 
 @app.get("/veri", response_class=HTMLResponse)

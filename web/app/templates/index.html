@@ -3,6 +3,25 @@
 {% block title %}Radar{% endblock %}
 {% block content %}
 
+{% if pf %}
+{% set urgent = pf.alerts|rejectattr('tone', 'equalto', 'info')|list %}
+<a class="pf-strip" href="/portfoy">
+  <span class="pf-strip-main">
+    <span class="muted">Portföyüm</span>
+    <b>{{ money(pf.total_usd) }}</b>
+    {% if pf.day_usd is not none %}<span class="{{ pf.day_usd|sign }}">{{ spct(pf.day_pct, 2, sign=True) }} son gün</span>{% endif %}
+  </span>
+  <span class="pf-strip-alerts">
+    {% if urgent %}
+      {% for a in urgent[:2] %}<span class="pf-strip-alert {{ a.tone }}">{{ a.title }}</span>{% endfor %}
+      {% if urgent|length > 2 %}<span class="muted">ve {{ urgent|length - 2 }} uyarı daha</span>{% endif %}
+    {% else %}
+      <span class="muted">Tetiklenen uyarı yok</span>
+    {% endif %}
+  </span>
+</a>
+{% endif %}
+
 <section>
   <div class="page-head">
     <div>

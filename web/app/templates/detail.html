@@ -12,7 +12,7 @@
     <p class="meta">
       {% if s and s.sector %}{{ s.sector }}. {% endif %}
       {% if market == 'bist' and s and s.in_bist100 %}BIST 100 üyesi. {% endif %}
-      {% if s and s.indices %}{{ s.indices }}. {% endif %}
+      {% if s and s.indices %}{{ s.indices|endeks }}. {% endif %}
       {% if first_date %}Fiyat geçmişi {{ first_date.strftime('%d.%m.%Y') }} tarihinden beri.{% endif %}
     </p>
   </div>

@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Pozisyonları düzenle{% endblock %}
+{% block content %}
+<section class="pf-head">
+  <div>
+    <h1>Pozisyonları düzenle</h1>
+    <p class="lede">
+      Sembol ve adet yeterli; diğer alanlar isteğe bağlı. Ondalık için virgül ya da nokta
+      kullanabilirsin (12,5). Adedi 0 olan semboller izleme listesine girer.
+    </p>
+  </div>
+  <a class="btn" href="/portfoy">Vazgeç</a>
+</section>
+
+{% if errors %}
+<div class="pf-errors" role="alert">
+  <b>Kaydedilmedi, şunları düzelt:</b>
+  <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<form method="post" action="/portfoy/duzenle" class="pf-form">
+  <div class="table-wrap">
+    <table class="pf-edit">
+      <thead>
+        <tr>
+          <th class="l">Sembol</th>
+          <th class="l">Piyasa</th>
+          <th>Adet</th>
+          <th>Ortalama maliyet</th>
+          <th>Alış tarihi</th>
+          <th>Zarar-kes</th>
+          <th>Hedef</th>
+          <th>Alım seviyesi</th>
+          <th>Son fiyat</th>
+          <th class="l">Not</th>
+          <th>Sil</th>
+        </tr>
+      </thead>
+      <tbody id="pf-rows">
+        {% for h in rows %}
+        <tr>
+          <td><input name="symbol" value="{{ h.symbol }}" placeholder="AAPL" maxlength="12" autocapitalize="characters" aria-label="Sembol"></td>
+          <td>
+            <select name="market" aria-label="Piyasa">
+              {% for k, label in markets.items() %}<option value="{{ k }}" {{ 'selected' if h.market == k }}>{{ label }}</option>{% endfor %}
+            </select>
+          </td>
+          <td><input name="qty" inputmode="decimal" value="{{ fv(h.qty) if h.symbol else '' }}" aria-label="Adet"></td>
+          <td><input name="cost" inputmode="decimal" value="{{ fv(h.cost) }}" aria-label="Ortalama maliyet"></td>
+          <td><input name="bought" type="date" value="{{ fv(h.bought) }}" aria-label="Alış tarihi"></td>
+          <td><input name="stop" inputmode="decimal" value="{{ fv(h.stop) }}" aria-label="Zarar-kes seviyesi"></td>
+          <td><input name="target" inputmode="decimal" value="{{ fv(h.target) }}" aria-label="Hedef fiyat"></td>
+          <td><input name="buy" inputmode="decimal" value="{{ fv(h.buy) }}" aria-label="Alım seviyesi"></td>
+          <td><input name="price" inputmode="decimal" value="{{ fv(h.price) }}" aria-label="Son fiyat (veri yoksa)"></td>
+          <td><input name="note" value="{{ h.note }}" maxlength="200" class="wide" aria-label="Not"></td>
+          <td class="c"><input type="checkbox" name="remove" value="{{ loop.index0 }}" aria-label="Satırı sil"></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="pf-form-foot">
+    <label class="pf-rule">
+      Tek hisse sınırı
+      <span><input name="max_weight" inputmode="decimal" value="{{ (pf.rules.max_weight * 100)|round|int }}" aria-describedby="mw-help"> %</span>
+    </label>
+    <p id="mw-help" class="muted">Bir hissenin portföydeki payı bunu aşınca uyarı verilir.</p>
+    <div class="pf-actions">
+      <button type="button" class="btn" id="pf-add">Satır ekle</button>
+      <button type="submit" class="btn primary">Kaydet</button>
+    </div>
+  </div>
+
+  <details class="explain">
+    <summary>Alanlar ne işe yarıyor?</summary>
+    <div class="body">
+      <p><b>Ortalama maliyet</b> ve <b>alış tarihi</b>: kâr/zararı ve getiriyi nominal TL, reel TL ve dolar bazında hesaplamak için.</p>
+      <p><b>Zarar-kes</b>, <b>hedef</b> ve <b>alım seviyesi</b>: fiyat bu seviyelere geldiğinde Portföyüm sayfasında uyarı çıkar. Seviyeler hissenin kendi para birimiyle.</p>
+      <p><b>Son fiyat</b>: yalnızca sitede fiyat verisi olmayan semboller için; veri geldiğinde onun yerine geçer.</p>
+    </div>
+  </details>
+</form>
+
+<script>
+document.getElementById("pf-add").addEventListener("click", function () {
+  var body = document.getElementById("pf-rows");
+  var last = body.rows[body.rows.length - 1];
+  var row = last.cloneNode(true);
+  row.querySelectorAll("input").forEach(function (el) {
+    if (el.type === "checkbox") { el.checked = false; el.value = String(body.rows.length); }
+    else { el.value = ""; }
+  });
+  body.appendChild(row);
+  row.querySelector("input").focus();
+});
+</script>
+{% endblock %}

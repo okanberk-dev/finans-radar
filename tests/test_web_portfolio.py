@@ -1,0 +1,191 @@
+"""Portföy: kayıt, değerleme, uyarılar ve düzenleme formu (sentetik veriyle, ağa çıkmadan)."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+import webdata
+from app import config, portfolio
+
+
+@pytest.fixture
+def pf_file(site, monkeypatch):
+    """Paylaşılan veri klasöründe geçici portföy dosyası; test sonunda silinir."""
+    path = site / portfolio.FILE
+    monkeypatch.setattr(config, "PORTFOLIO_SEED", "")
+    yield path
+    for p in (path, path.with_suffix(".json.bak"), path.with_suffix(".json.tmp")):
+        p.unlink(missing_ok=True)
+
+
+def _write(path, holdings, **extra):
+    path.write_text(json.dumps({"holdings": holdings, **extra}))
+
+
+def test_parse_number_and_field_value():
+    assert portfolio.parse_number("12,345678901") == pytest.approx(12.345678901)
+    assert portfolio.parse_number("1.234,56") == pytest.approx(1234.56)
+    assert portfolio.parse_number("1,234.56") == pytest.approx(1234.56)
+    assert portfolio.parse_number("$41,25") == pytest.approx(41.25)
+    assert portfolio.parse_number("12 TL") == 12
+    for bad in ("", None, "abc", "nan", "inf", True):
+        assert portfolio.parse_number(bad) is None
+    # Forma yazılan değer geri okununca hassasiyet kaybolmaz
+    for x in (250.123456789, 12.345678901, 0.000012, 1e-7, 5.0):
+        assert portfolio.parse_number(portfolio.field_value(x)) == pytest.approx(x, rel=1e-12)
+    assert portfolio.field_value(5.0) == "5"
+    assert portfolio.parse_day("20.12.2026") == date(2026, 12, 20)
+    assert portfolio.money(-1234.5) == "−$1.234,50"
+    assert portfolio.money(10, "bist", 0, sign=True) == "+10 TL"
+    assert portfolio.pct(None) == "–" and portfolio.pct(0.123, sign=True) == "+%12,3"
+
+
+def test_payload_validation():
+    pf = portfolio.from_payload(
+        [
+            {"symbol": "abcd", "qty": "12,5"},
+            {"symbol": "ABCD", "qty": 1},  # tekrar: atlanır
+            {"symbol": "bad symbol!", "qty": 1},
+            {"symbol": "THYAO", "market": "bist", "qty": -5, "stop": "0"},
+        ]
+    )
+    assert [(h.symbol, h.market, h.qty) for h in pf.holdings] == [
+        ("ABCD", "abd", pytest.approx(12.5)),
+        ("THYAO", "bist", 0.0),
+    ]
+    assert pf.holdings[1].stop is None
+    with pytest.raises(ValueError):
+        portfolio.from_payload("x")
+
+
+def test_seed_from_env_creates_private_file(pf_file, monkeypatch):
+    seed = [{"symbol": "WXYZ", "qty": 250.123456789, "price": 41.25, "price_date": "2026-12-20"}]
+    monkeypatch.setattr(config, "PORTFOLIO_SEED", json.dumps(seed))
+    pf = portfolio.load()
+    assert pf.holdings[0].symbol == "WXYZ" and pf_file.exists()
+    assert oct(pf_file.stat().st_mode & 0o777) == "0o600"
+    # Dosya varken tohum bir daha okunmaz
+    monkeypatch.setattr(config, "PORTFOLIO_SEED", "[]")
+    assert portfolio.load().holdings[0].qty == pytest.approx(250.123456789)
+
+
+def test_bad_seed_does_not_break(pf_file, monkeypatch):
+    monkeypatch.setattr(config, "PORTFOLIO_SEED", "{bozuk")
+    assert portfolio.load().holdings == []
+    assert not pf_file.exists()
+
+
+def test_view_values_weights_and_alerts(pf_file):
+    us = webdata.us_tickers()
+    _write(
+        pf_file,
+        [
+            {"symbol": us[0], "qty": 100, "stop": 1e6},  # zarar-kes çoktan aşılmış
+            {"symbol": us[1], "qty": 1, "cost": 1.0, "bought": "2022-01-03", "target": 0.5},
+            {"symbol": "YOKBU", "qty": 2, "price": 50, "price_date": "2026-01-02"},
+            {"symbol": us[2], "qty": 0, "buy": 1e6},
+        ],
+    )
+    v = portfolio.view(today=date(2026, 12, 20))
+    held = {p["symbol"]: p for p in v["held"]}
+    assert set(held) == {us[0], us[1], "YOKBU"} and [p["symbol"] for p in v["watch"]] == [us[2]]
+    assert sum(p["weight"] for p in v["held"]) == pytest.approx(1.0)
+    assert v["held"][0]["weight"] >= v["held"][-1]["weight"]
+    assert held["YOKBU"]["source"] == "elle" and held["YOKBU"]["value"] == 100
+    assert held[us[0]]["source"] == "veri" and "ma200" in held[us[0]]
+    assert v["total_usd"] == pytest.approx(sum(p["value"] for p in v["held"]))
+    assert v["total_try"] == pytest.approx(v["total_usd"] * v["fx_now"])
+    # Üç bazda getiri: dolar = fiyat/maliyet, TL = kur etkisiyle
+    since = held[us[1]]["since"]
+    assert since["usd"] == pytest.approx(held[us[1]]["price"] / 1.0 - 1)
+    assert since["tl"] is not None and since["real"] is not None
+    # Renkler girilen sıraya bağlı (ağırlık sırasına değil)
+    assert held[us[0]]["slot"] == 1 and held["YOKBU"]["slot"] == 3
+    titles = [a["title"] for a in v["alerts"]]
+    assert f"{us[0]} zarar-kes seviyesinin altında" in titles
+    assert f"{us[1]} hedef fiyata ulaştı" in titles
+    assert f"{us[2]} alım seviyene indi" in titles
+    assert any(t.startswith("YOKBU fiyatı") for t in titles)  # eski elle girilmiş fiyat
+    assert any("portföyün" in t for t in titles)  # tek hisse sınırı
+    tones = [a["tone"] for a in v["alerts"]]
+    assert tones == sorted(tones, key=portfolio.TONE_ORDER.get)
+
+
+def test_technicals_cross_and_drawdown():
+    up = [100.0] * 200 + [90.0] * 5 + [120.0]
+    t = portfolio.technicals(up)
+    assert t["cross"] == 1 and t["dist_ma200"] > 0 and t["at_high"]
+    down = [100.0] * 200 + [101.0] * 5 + [80.8]
+    t = portfolio.technicals(down)
+    assert t["cross"] == -1 and t["from_high"] == pytest.approx(-0.2)
+    assert t["day_chg"] == pytest.approx(-0.2)
+    # Ortalamanın hep altında seyreden hissede "kesme" yok
+    assert portfolio.technicals([100.0] * 200 + [90.0] * 6)["cross"] == 0
+    assert portfolio.technicals([]) == {}
+
+
+def test_portfolio_pages(client, pf_file):
+    r = client.get("/portfoy")
+    assert r.status_code == 200 and "Portföy henüz boş" in r.text
+    us = webdata.us_tickers()
+    _write(pf_file, [{"symbol": us[0], "qty": 10}, {"symbol": us[1], "qty": 5}])
+    r = client.get("/portfoy")
+    assert r.status_code == 200
+    assert "Uyarılar" in r.text and us[0] in r.text and "tarama sinyali" in r.text
+    assert 'href="/portfoy" class="on"' in r.text
+    home = client.get("/")
+    assert home.status_code == 200 and 'class="pf-strip"' in home.text
+    r = client.get("/portfoy/duzenle")
+    assert r.status_code == 200 and 'name="symbol"' in r.text
+
+
+def test_portfolio_edit_form(client, pf_file):
+    us = webdata.us_tickers()
+    form = {
+        "symbol": [us[0], "wxyz", "", us[1]],
+        "market": ["abd", "abd", "abd", "abd"],
+        "qty": ["12,345678901", "250.123456789", "", "3"],
+        "cost": ["", "40", "", ""],
+        "bought": ["", "2025-03-01", "", ""],
+        "stop": ["", "30", "", ""],
+        "target": ["", "", "", ""],
+        "buy": ["", "", "", ""],
+        "price": ["", "41,25", "", ""],
+        "note": ["", "deneme", "", ""],
+        "remove": ["3"],
+        "max_weight": "30",
+    }
+    r = client.post("/portfoy/duzenle", data=form, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/portfoy")
+    saved = json.loads(pf_file.read_text())
+    assert [h["symbol"] for h in saved["holdings"]] == [us[0], "WXYZ"]
+    added = saved["holdings"][1]
+    assert added["qty"] == pytest.approx(250.123456789) and added["price"] == pytest.approx(41.25)
+    assert added["price_date"] == date.today().isoformat() and added["note"] == "deneme"
+    assert saved["rules"]["max_weight"] == pytest.approx(0.30)
+
+    bad = dict(form, qty=["abc", "1", "", "1"], symbol=[us[0], "WXYZ", "", "WX YZ"])
+    r = client.post("/portfoy/duzenle", data=bad, follow_redirects=False)
+    assert r.status_code == 400 and "Kaydedilmedi" in r.text and "sayı olarak okunamadı" in r.text
+    assert json.loads(pf_file.read_text())["holdings"][1]["symbol"] == "WXYZ"  # değişmedi
+
+    r = client.post(
+        "/portfoy/duzenle",
+        data=form,
+        headers={"origin": "https://kotu.example"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 403
+
+
+def test_portfolio_requires_login(site):
+    from app import main
+    from fastapi.testclient import TestClient
+
+    anon = TestClient(main.app)
+    r = anon.get("/portfoy", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/giris")
+    r = anon.post("/portfoy/duzenle", data={"symbol": "X"}, follow_redirects=False)
+    assert r.status_code == 303

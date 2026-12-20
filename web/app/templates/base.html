@@ -24,21 +24,37 @@
       </svg>
       Finans Radarı
     </a>
+    {% set more_pages = ('senaryo', 'strateji', 'hareketler', 'krizler', 'assets', 'konut', 'otomobil', 'rehber', 'veri') %}
     <nav class="main" aria-label="Bölümler">
+      <a href="/portfoy" class="{{ 'on' if active in ('portfoy', 'portfoy_duzenle') }}">Portföyüm</a>
       <a href="/" class="{{ 'on' if active == 'index' }}">Radar</a>
       <a href="/cikarimlar" class="{{ 'on' if active == 'cikarimlar' }}">Çıkarımlar</a>
       <a href="/bist" class="{{ 'on' if market == 'bist' and active in ('list', 'detail') }}">BIST</a>
       <a href="/abd" class="{{ 'on' if market == 'abd' and active in ('list', 'detail') }}">ABD</a>
-      <a href="/senaryo" class="{{ 'on' if active == 'senaryo' }}">Ya alsaydım?</a>
-      <a href="/hareketler" class="{{ 'on' if active == 'hareketler' }}">Hareketler</a>
       <a href="/haberler" class="{{ 'on' if active == 'haberler' }}">Haberler</a>
-      <a href="/krizler" class="{{ 'on' if active == 'krizler' }}">Krizler</a>
-      <a href="/strateji" class="{{ 'on' if active == 'strateji' }}">Strateji testi</a>
-      <a href="/varliklar" class="{{ 'on' if active == 'assets' }}">Varlıklar</a>
-      <a href="/konut" class="{{ 'on' if active == 'konut' }}">Konut</a>
-      <a href="/otomobil" class="{{ 'on' if active == 'otomobil' }}">Otomobil</a>
-      <a href="/rehber" class="{{ 'on' if active == 'rehber' }}">Rehber</a>
-      <a href="/veri" class="{{ 'on' if active == 'veri' }}">Veri</a>
+      <details class="more">
+        <summary class="{{ 'on' if active in more_pages }}">Diğer</summary>
+        <div class="more-menu">
+          <div>
+            <p>Araçlar</p>
+            <a href="/senaryo" class="{{ 'on' if active == 'senaryo' }}">Ya alsaydım?</a>
+            <a href="/strateji" class="{{ 'on' if active == 'strateji' }}">Strateji testi</a>
+            <a href="/hareketler" class="{{ 'on' if active == 'hareketler' }}">Sert hareketler</a>
+            <a href="/krizler" class="{{ 'on' if active == 'krizler' }}">Krizler</a>
+          </div>
+          <div>
+            <p>Piyasalar</p>
+            <a href="/varliklar" class="{{ 'on' if active == 'assets' }}">Varlıklar</a>
+            <a href="/konut" class="{{ 'on' if active == 'konut' }}">Konut</a>
+            <a href="/otomobil" class="{{ 'on' if active == 'otomobil' }}">Otomobil</a>
+          </div>
+          <div>
+            <p>Bilgi</p>
+            <a href="/rehber" class="{{ 'on' if active == 'rehber' }}">Kavramlar rehberi</a>
+            <a href="/veri" class="{{ 'on' if active == 'veri' }}">Veri durumu</a>
+          </div>
+        </div>
+      </details>
     </nav>
     <div class="top-tools">
       <form class="search" action="/ara" method="get" role="search">
@@ -58,5 +74,16 @@
     &nbsp;|&nbsp; <a href="/rehber">Kavramlar rehberi</a>
   </span>
 </footer>
+<script>
+// "Diğer" menüsü: dışarı tıklayınca ya da Esc ile kapanır
+document.addEventListener("click", function (e) {
+  document.querySelectorAll("details.more[open]").forEach(function (d) {
+    if (!d.contains(e.target)) d.removeAttribute("open");
+  });
+});
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") document.querySelectorAll("details.more[open]").forEach(function (d) { d.removeAttribute("open"); });
+});
+</script>
 </body>
 </html>
