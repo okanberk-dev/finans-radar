@@ -40,6 +40,26 @@ def to_number(series: pd.Series) -> pd.Series:
     return pd.to_numeric(cleaned, errors="coerce").astype("float64")
 
 
+DOTTED_DATE = r"^\d{1,2}\.\d{1,2}\.\d{4}(?:\D|$)"
+
+
+def to_datetime(series: pd.Series, utc: bool = False) -> pd.Series:
+    """Tarih/zaman ayrıştırma. Noktalı biçim ('8.06.2020', '08.06.2020 18:30') Türkiye'de her zaman
+    gün-önce yazılır; pandas'ın tahmini bunu ay-önce okuyup 8 Haziran'ı 6 Ağustos yapıyordu.
+    """
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return pd.to_datetime(series, errors="coerce", utc=utc)
+    text = series.astype("string").str.strip()
+    dotted = text.str.match(DOTTED_DATE).fillna(False).astype(bool)
+    if not dotted.any():
+        return pd.to_datetime(series, errors="coerce", utc=utc)
+    rest = pd.to_datetime(series.where(~dotted), errors="coerce", utc=utc)
+    day_first = pd.to_datetime(
+        text.where(dotted), errors="coerce", utc=utc, dayfirst=True, format="mixed"
+    )
+    return rest.where(~dotted, day_first)
+
+
 def conform(df: pd.DataFrame, schema: Mapping[str, str]) -> pd.DataFrame:
     """Şemadaki kolonları verilen sırada ve tipte döndürür; eksik kolonlar boş eklenir."""
     out = pd.DataFrame(index=df.index)
@@ -52,9 +72,9 @@ def conform(df: pd.DataFrame, schema: Mapping[str, str]) -> pd.DataFrame:
         elif kind == "long":
             out[col] = to_number(series).round().astype("Int64")
         elif kind == "date":
-            out[col] = pd.to_datetime(series, errors="coerce").dt.date
+            out[col] = to_datetime(series).dt.date
         elif kind == "timestamp":
-            out[col] = pd.to_datetime(series, errors="coerce", utc=True)
+            out[col] = to_datetime(series, utc=True)
         else:
             raise ValueError(f"Bilinmeyen tip: {kind}")
     out = out.reset_index(drop=True)

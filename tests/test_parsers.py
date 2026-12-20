@@ -77,6 +77,35 @@ def test_equity_bulletin_old_header_format():
     assert pd.isna(df.iloc[0]["in_participation_all"])
 
 
+def test_equity_bulletin_dotted_date_is_day_first():
+    # Haziran 2020'nin ilk günlerinde bültenler tarihi '8.06.2020' biçiminde yazmış; ay-önce
+    # okununca 6 Ağustos oluyor ve o günün gerçek verisiyle çakışıyordu
+    row = (
+        "8.06.2020;BBBB.E;BBBB A.S.;;Z;MSPOT;EQT;MSPOTEQT;C;SI;0;1;0;0;;0;"
+        "12.72;12.73;12.80;12.60;12.64;12.64;12.64;-0.6;12.6;12.7;12.77;751444228;58000;35314;0;1"
+    )
+    df = bist.parse_equity_bulletin(_bulletin(TR_HEADER_2026, [row]))
+    assert df.iloc[0]["trade_date"] == date(2020, 6, 8)
+
+
+def test_to_datetime_reads_dotted_dates_day_first():
+    from finans_radar.core.frames import to_datetime
+
+    s = pd.Series(["1.06.2020", "12.06.2020", "2020-06-12", None, "13.06.2020 18:30:00"])
+    out = list(to_datetime(s))
+    assert [d.date() if pd.notna(d) else None for d in out] == [
+        date(2020, 6, 1),
+        date(2020, 6, 12),
+        date(2020, 6, 12),
+        None,
+        date(2020, 6, 13),
+    ]
+    assert out[4].hour == 18
+    # Noktasız seri eskisi gibi
+    iso = to_datetime(pd.Series(["2026-12-17", "2026-12-18"]), utc=True)
+    assert str(iso.dt.tz) == "UTC" and iso.iloc[1].day == 18
+
+
 def test_index_csv():
     raw = (
         "KAYIT SIRA;ENDEKS KODU;ENDEKSLER;ENDEKSLERIN INGILIZCE ISIMLERI;KUR TURU;TARIH;"

@@ -34,12 +34,17 @@ def to_date_safe(col: str | Column, fmt: str) -> Column:
     return F.call_function("try_to_date", c, F.lit(fmt))
 
 
-def file_date(col: Column) -> Column:
-    """Boş tarihi bronze dosya anahtarından (``date=YYYY-MM-DD``) tamamlar."""
-    from_key = to_date_safe(
-        F.regexp_extract(F.col("_partition_key"), r"date=(\d{4}-\d{2}-\d{2})", 1), "yyyy-MM-dd"
-    )
-    return F.coalesce(col, from_key)
+def file_date(col: Column, path_col: str | None = None) -> Column:
+    """Günlük dosyanın günü: bronze anahtarı (``date=YYYY-MM-DD``), yoksa dosya yolu, o da yoksa
+    kolondaki tarih. Dosya o günün bültenidir; bazı bültenlerin tarih sütunu boş ya da gün/ay
+    karışık okunmuş ('8.06.2020' -> 6 Ağustos) olduğu için sütun en son başvurulan kaynaktır.
+    """
+    pattern = r"date=(\d{4}-\d{2}-\d{2})"
+    from_key = to_date_safe(F.regexp_extract(F.col("_partition_key"), pattern, 1), "yyyy-MM-dd")
+    parts = [from_key]
+    if path_col:
+        parts.append(to_date_safe(F.regexp_extract(F.col(path_col), pattern, 1), "yyyy-MM-dd"))
+    return F.coalesce(*parts, col)
 
 
 def div(a: str | Column, b: str | Column) -> Column:
@@ -129,9 +134,10 @@ def bist_equity_daily(read: Reader) -> DataFrame:
     sonraki günlere doğru çarpımı geçmiş fiyatları düzeltir.
     """
     df = read("bronze.bist_equity_daily").where(F.col("instrument_group") == "EQT")
-    # Bazı bültenlerde tarih sütunu boş: dosya anahtarındaki günden (date=YYYY-MM-DD) doldur
+    # Bültenin günü dosya anahtarındaki gündür (date=YYYY-MM-DD); sütun boş ya da yanlış olabilir
     if "_partition_key" in df.columns:
-        df = df.withColumn("trade_date", file_date(F.col("trade_date")))
+        path = "_file_path" if "_file_path" in df.columns else None
+        df = df.withColumn("trade_date", file_date(F.col("trade_date"), path))
     df = drop_meta(latest(df, ["trade_date", "code"])).where(
         (F.col("close") > 0) & F.col("trade_date").isNotNull()
     )

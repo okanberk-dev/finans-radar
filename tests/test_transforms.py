@@ -182,6 +182,49 @@ def test_cpi_chain(spark):
     assert out[date(2026, 2, 1)] == pytest.approx(121.0)
 
 
+def test_bist_trade_date_comes_from_file_key(spark):
+    """Gün/ay karışık okunmuş bülten (8 Haziran -> 6 Ağustos) gerçek 6 Ağustos'u ezmemeli."""
+    cols = (
+        "trade_date date, code string, symbol string, name string, market string, market_group string, "
+        "instrument_group string, open double, high double, low double, close double, prev_close double, "
+        "vwap double, traded_value double, traded_volume double, num_trades double, in_bist100 long, "
+        "in_bist30 long, in_participation_all long, _ingested_at timestamp, _partition_key string, "
+        "_file_path string"
+    )
+
+    def row(col_date, key, close, prev, ingested, path_only=False):
+        k = None if path_only else f"date={key}"
+        path = f"/Volumes/finans/bronze/raw/bist/equity_daily/date={key}.parquet"
+        return (
+            col_date, "X.E", "X", "X AS", "Z", None, "EQT", close, close, close, close, prev,
+            close, 1e6, 1e4, 10.0, 1, 0, 0, ingested, k, path,
+        )  # fmt: skip
+
+    rows = [
+        row(date(2020, 6, 5), "2020-06-05", 12.5, 12.4, ts(1)),
+        # 8 Haziran bülteni, tarih sütunu 6 Ağustos okunmuş ve sonradan yüklenmiş
+        row(date(2020, 8, 6), "2020-06-08", 12.64, 12.5, ts(9)),
+        row(date(2020, 8, 5), "2020-08-05", 10.83, 12.64, ts(2)),
+        # anahtarı olmayan eski dosya: gün dosya yolundan
+        row(date(2020, 8, 6), "2020-08-06", 10.22, 10.83, ts(2), path_only=True),
+        row(date(2020, 8, 7), "2020-08-07", 10.75, 10.22, ts(2)),
+    ]
+    out = L.bist_equity_daily({"bronze.bist_equity_daily": spark.createDataFrame(rows, cols)}.get)
+    got = {r["trade_date"]: r for r in out.collect()}
+    assert sorted(got) == [
+        date(2020, 6, 5),
+        date(2020, 6, 8),
+        date(2020, 8, 5),
+        date(2020, 8, 6),
+        date(2020, 8, 7),
+    ]
+    assert got[date(2020, 8, 6)]["close"] == pytest.approx(10.22)
+    assert got[date(2020, 6, 8)]["close"] == pytest.approx(12.64)
+    # Sahte kurumsal işlem yok: geçmiş fiyatlar düzeltilmeden kalır
+    assert not any(r["corporate_action_day"] for r in got.values())
+    assert got[date(2020, 6, 5)]["adj_close"] == pytest.approx(12.5)
+
+
 def test_kap_items_and_fundamentals(spark):
     base = (
         1,

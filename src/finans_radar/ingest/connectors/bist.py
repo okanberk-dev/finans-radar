@@ -417,8 +417,9 @@ class BorsaIstanbul(Connector):
                 is_csv = any(n.lower().endswith(".csv") for n in zf.namelist())
             if is_csv:  # 2015-12'den beri tek seans, CSV
                 df = parse_equity_bulletin(_unzip_first(content, (".csv",))[1])
-                # Bazı bültenlerde tarih sütunu boş geliyor: dosyanın gününden doldur
-                df["trade_date"] = df["trade_date"].fillna(pd.Timestamp(day))
+                # Bültenin günü dosya adındaki gündür. Tarih sütunu bazı bültenlerde boş, bazılarında
+                # farklı biçimde ('8.06.2020'); sütuna güvenilmez.
+                df["trade_date"] = day
                 return df
             s2 = self.http.get(url(day, 2), allow_404=True)
             return combine_legacy_sessions(

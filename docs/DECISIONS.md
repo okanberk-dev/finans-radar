@@ -209,3 +209,12 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - Taramada bankanın F/K, PD/DD, özkaynak kârlılığı ve reel faaliyet geliri büyümesi hesaplanır; net borç, FD/FAVÖK, borç/özkaynak, serbest nakit getirisi ve faaliyet marjı sanayiyle karşılaştırılamadığı için boş kalır (skorda nötr). F-skoru bankada hesaplanmaz (ADR-025).
 - `silver.kap_fundamentals`'a `layout`, `loans`, `deposits`, `minority_equity` kolonları eklendi; site banka sayfasında kredi/mevduat tablosunu gösterir.
 **Sonuçlar:** Sigorta ve faktoring gibi başka özel düzenler hâlâ sanayi etiketleriyle eşlenir; eşleşmeyen kalemler boş kalır.
+
+## ADR-031: BIST bülteninin günü dosya adından (2026-12-20)
+
+**Bağlam:** Yıllık ortanca getiri 1999'dan beri reel olarak eksi çıkıyordu; gerçek verideki kontroller 2020'de 173 sahte düzeltme sıçraması gösterdi. Sebep: 1-11 Haziran 2020 bültenleri tarihi `8.06.2020` biçiminde yazıyor ve pandas bunu ay-önce okuyor (8 Haziran -> 6 Ağustos, 9 Haziran -> 6 Eylül, hatta bir pazar günü). Bu satırlar sonradan yüklendiği için 6 Ağustos'un gerçek fiyatlarını eziyor, ertesi günün "önceki kapanış"ı ile uyuşmayan kapanış sahte bir kurumsal işlem sayılıyor ve o günden önceki bütün düzeltilmiş fiyatlar yanlış çarpanla küçülüyordu (THYAO çarpanı 0,676; doğrusu 1,0). 29 Mayıs - 10 Haziran 2020 arası da boş görünüyordu.
+**Karar:**
+- `core.frames.to_datetime` noktalı Türkçe tarihleri (`G.AA.YYYY`) her zaman gün-önce okur; `conform` tarih ve zaman kolonlarını bununla sabitler.
+- BIST hisse bülteni bağlayıcısı satırların tarihini dosya adındaki günden yazar; tarih sütununa güvenmez.
+- `silver.bist_equity_daily` günü önce bronze anahtarından (`date=YYYY-MM-DD`), yoksa dosya yolundan, en son tarih sütunundan alır. Böylece yanlış tarihle kaydedilmiş eski bronze satırları yeniden indirmeye gerek kalmadan düzelir.
+**Sonuçlar:** Bir sonraki pipeline çalışmasında 2020 sıçramaları ve onlara bağlı geçmiş düzeltme çarpanları düzelir; uzun dönem getiri, strateji testi ve "Ya alsaydım?" sonuçları değişir. 1999-2002 arasındaki sıçramalar ayrı incelenecek. Siteye eklenen salt-okur `python -m app.query` aracı (`bosluklar`, `sicramalar`, `hisse SYM`) bu tür veri hatalarını sunucudaki kopyada bulmak için kullanılır.
