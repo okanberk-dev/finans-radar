@@ -41,6 +41,35 @@ CHECKS: dict[str, str] = {
           FROM bist_prices WHERE symbol = ? WINDOW w AS (ORDER BY date))
         WHERE corporate_action_day OR abs(adj_chg) > 0.25 ORDER BY date
     """,
+    # Son iki yılda ay sonundan ay sonuna getiri dağılımı ve kurumsal işlem sayısı
+    "aylik": """
+        WITH me AS (
+          SELECT symbol, date_trunc('month', date) AS m, max_by(close, date) AS c,
+                 max_by(adj_close, date) AS a, count(*) FILTER (WHERE corporate_action_day) AS acts
+          FROM bist_prices WHERE date >= current_date - INTERVAL 25 MONTH GROUP BY 1, 2),
+        r AS (
+          SELECT m, acts, c / lag(c) OVER (PARTITION BY symbol ORDER BY m) - 1 AS rc,
+                 a / lag(a) OVER (PARTITION BY symbol ORDER BY m) - 1 AS ra
+          FROM me)
+        SELECT m, count(rc) AS n, sum(acts) AS acts, round(median(rc), 3) AS med_raw,
+               round(median(ra), 3) AS med_adj, round(quantile_cont(ra, 0.1), 3) AS p10,
+               round(quantile_cont(ra, 0.9), 3) AS p90
+        FROM r GROUP BY 1 ORDER BY 1
+    """,
+    # Yılbaşından bu yana en kötü düzeltilmiş getiriler (ham fiyatlarla birlikte)
+    "en_kotu": """
+        WITH b AS (SELECT max(date) AS d0 FROM bist_prices
+                   WHERE date < date_trunc('year', (SELECT max(date) FROM bist_prices))),
+        a AS (
+          SELECT symbol, max_by(close, date) FILTER (WHERE date <= b.d0) AS c0,
+                 max_by(adj_close, date) FILTER (WHERE date <= b.d0) AS a0,
+                 max_by(close, date) AS c1, max_by(adj_close, date) AS a1,
+                 count(*) FILTER (WHERE corporate_action_day AND date > b.d0) AS acts
+          FROM bist_prices, b WHERE date >= b.d0 - 10 GROUP BY 1)
+        SELECT symbol, c0, c1, round(c1 / c0 - 1, 3) AS raw_ret, round(a1 / a0 - 1, 3) AS adj_ret,
+               acts
+        FROM a WHERE a0 > 0 ORDER BY adj_ret LIMIT 40
+    """,
     # Düzeltilmiş fiyatta günlük ±%25'i aşan hareketler (yıl bazında; limitler bunu engeller)
     "sicramalar": """
         SELECT year(date) AS y, count(*) AS n,
