@@ -3,3 +3,5 @@
 run kap.disclosures --backfill
 run sec.filings
 run massive.us_splits massive.us_dividends --backfill
+# TSB: 202406R4 ayrıştırma düzeltmesi ve 18 Aralık sonrası yayınlar (ADR-039)
+run tsb.kasko_values --backfill

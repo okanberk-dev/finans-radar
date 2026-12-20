@@ -3,7 +3,8 @@
 Dosyalar: https://www.tsb.org.tr/content/InsuranceExcelFiles/YYYYMMR{n}.xlsx
 (ayda 1-3 yayın). TSB toplu Excel paylaşımını 1 Ocak 2027'de durduruyor; bu tarihten
 sonra yeni dosya gelmeyecek, arşiv bu connector ile volume'a alınmış olmalı.
-TSB_LOCAL_DIR ayarlanırsa dosyalar o klasörden okunur (önceden indirilmiş arşiv).
+TSB_LOCAL_DIR ayarlanırsa o klasör ham Excel arşividir: dosya orada varsa oradan okunur,
+yoksa siteden indirilip oraya da yazılır (ADR-039).
 """
 
 from __future__ import annotations
@@ -49,6 +50,11 @@ def parse_kasko_excel(xlsx: bytes, release: str) -> pd.DataFrame:
     base = {"brand_code": header[0], "type_code": header[1], "brand": header[2], "model": header[3]}
     year_cols = [c for c in header[4:] if c.replace(".0", "").isdigit()]
     data = data.rename(columns={v: k for k, v in base.items()})
+    # Kodu olmayan satırın hangi araca ait olduğu bilinemez (202406R4'te on binlerce var)
+    orphan = data["brand_code"].isna() | data["type_code"].isna()
+    if orphan.any():
+        log.warning("%s: marka/tip kodu olmayan %d satır atlandı", release, int(orphan.sum()))
+        data = data[~orphan]
     long = data.melt(
         id_vars=list(base), value_vars=year_cols, var_name="model_year", value_name="value_try"
     )
@@ -77,11 +83,20 @@ class TSB(Connector):
     }
 
     def _load(self, name: str) -> bytes | None:
-        if self.settings.tsb_local_dir:
-            path = self.settings.tsb_local_dir / f"{name}.xlsx"
-            return path.read_bytes() if path.exists() else None
+        archive = self.settings.tsb_local_dir
+        path = archive / f"{name}.xlsx" if archive else None
+        if path is not None and path.exists():
+            return path.read_bytes()
         resp = self.http.get(URL.format(name=name), allow_404=True)
-        return resp.content if resp is not None else None
+        if resp is None:
+            return None
+        if path is not None:
+            # TSB 1 Ocak 2027'den sonra dosya vermeyebilir: indirilen her yayının kopyası kalır
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_bytes(resp.content)
+            tmp.replace(path)
+        return resp.content
 
     def fetch(self, dataset: str, ctx: FetchContext) -> Iterator[Batch]:
         for month in sorted(month_starts(ctx.start, ctx.end), reverse=True):

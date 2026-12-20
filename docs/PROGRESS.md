@@ -1,5 +1,22 @@
 # İlerleme
 
+## 2026-12-20 (beşinci tur)
+
+### TSB arşivi 1 Ocak'tan önce güvenceye (ADR-039)
+
+- 18 Aralık'taki TSB backfill'inin kayıtları incelendi: 139 yayın (2020-04 → 2026-12R1) volume'da; 202406R4 `ValueError` ile düşmüş. Dosyada düzgün satırların ardından marka/tip kodu olmayan 86.802 sahipsiz satır var; ayrıştırıcı bunları atlıyor (gerçek dosyada 68.424 satır).
+- Çalıştırıcı `DATABRICKS_TOKEN` olmadan da `tsb-arsiv` işini çalıştırır: TSB Excel'leri kalıcı diske (`/state/tsb`), parquet'ler `/state/raw`'a. Anahtar gelince `ops/ingest_request.txt`'teki tek seferlik backfill eksik yayınları bu arşivden volume'a yükler.
+- Yetiştirme iş başına: hiç çalışmamış iş son tetiklenmesini yetiştirir (yerel işin kaydı diğerlerini kaçırtmaz).
+- Uçtan uca denendi: Aralık yayını indirildi ve arşive yazıldı, ikinci çalıştırma siteye gitmeden arşivden okudu.
+- 234 test, ruff temiz.
+
+**Bekleyen**
+
+- Bu değişikliğin Coolify'da devreye girmesi için `main`'e birleştirilmesi (çalıştırıcı `main`'den yayınlanıyor); 1 Ocak'tan önce.
+- Çalıştırıcı anahtarları hâlâ girilmemiş (`DATABRICKS_TOKEN`, `EVDS_API_KEY`, `TIINGO_API_KEY`, `MASSIVE_API_KEY`, `SEC_USER_AGENT`); veri 17 Aralık'ta.
+- GitHub Actions faturalama kilidi sürüyor (CI işleri "account is locked due to a billing issue" ile başlamıyor).
+- Behance'teki "Investa" tasarımı: sayfa bu ortamdan açılamıyor (site otomatik istemcileri engelliyor). Tasarım, ekran görüntüleri paylaşılınca uyarlanacak.
+
 ## 2026-12-20 (dördüncü tur)
 
 ### Portföyün geçmişi, kriz testi, dengeleme

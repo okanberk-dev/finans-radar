@@ -229,6 +229,63 @@ def test_tsb_kasko_excel():
     assert alfa["brand_code"] == "3" and alfa["list_period"] == "Aralık 2026"
 
 
+def test_tsb_yerel_arsiv_once_okunur_indirilen_kaydedilir(tmp_path):
+    # TSB toplu paylaşımı 1 Ocak 2027'de bitiyor: indirilen her Excel arşiv klasörüne de
+    # yazılır, klasörde olan dosya için siteye gidilmez (ADR-039).
+    from datetime import date
+
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    rows = [
+        ["Aralık 2026"] + [None] * 5,
+        ["Marka Kodu", "Tip Kodu", "Marka Adı", "Tip Adı", 2026, 2025],
+        [3, 210, "ALFA ROMEO", "MITO 1.4", 0, 526071],
+    ]
+    content = _xlsx(rows, "Smarka")
+
+    class Resp:
+        def __init__(self, body):
+            self.content = body
+
+    class Http:
+        def __init__(self):
+            self.urls = []
+
+        def get(self, url, allow_404=False):
+            self.urls.append(url)
+            return Resp(content) if url.endswith("202612R1.xlsx") else None
+
+    arsiv = tmp_path / "tsb"
+    http = Http()
+    conn = tsb.TSB(http, Settings(tsb_local_dir=arsiv))
+    ctx = FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 20))
+    batches = list(conn.fetch("kasko_values", ctx))
+    assert [b.key for b in batches] == ["release=202612R1"] and batches[0].error is None
+    assert (arsiv / "202612R1.xlsx").read_bytes() == content
+    assert len(http.urls) == 2  # R1 indirildi, R2 yok
+
+    http2 = Http()
+    again = list(tsb.TSB(http2, Settings(tsb_local_dir=arsiv)).fetch("kasko_values", ctx))
+    assert len(again[0].df) == 1
+    assert [u.rsplit("/", 1)[1] for u in http2.urls] == ["202612R2.xlsx"]
+
+
+def test_tsb_kasko_excel_kodsuz_satirlar_atilir():
+    # 202406R4 dosyasında düzgün satırların ardından marka/tip kodu ve adı olmayan
+    # on binlerce sahipsiz değer satırı var; hangi araca ait oldukları bilinemez.
+    rows = [
+        ["Haziran 2024"] + [None] * 5,
+        ["Marka Kodu", "Tip Kodu", "Marka Adı", "Tip Adı", 2024, 2023],
+        [3, 143, "ALFA ROMEO", "147 1.6", 0, 273643],
+        [None, None, None, None, 699085, 646824],
+        [None, None, None, None, 760442, 0],
+    ]
+    df = tsb.parse_kasko_excel(_xlsx(rows, "Smarka"), "202406R4")
+    assert len(df) == 1
+    assert df.iloc[0]["brand_code"] == "3" and df.iloc[0]["type_code"] == "143"
+
+
 def test_sec_companyfacts_and_latest_filing():
     payload = {
         "cik": 320193,

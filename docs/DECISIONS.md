@@ -282,3 +282,14 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - Silver'da bir hisseyi Tiingo kapsıyorsa o hissede Massive fiyatları ve bölünmeleri yalnızca son Tiingo gününden sonra kullanılır. Bu, temettüdeki kuralın (ADR-026) aynısıdır; Tiingo hisseyi şirket olarak izlediği için sembol devirlerinden etkilenmez.
 - Çalıştırıcı ayda bir (`abd-bolunme-gecmisi`) Massive bölünme ve temettülerini ücretsiz planın tam 2 yıllık penceresiyle yeniden çeker. Haftalık 60 günlük iş kesintiye uğrasa da olaylar eksik kalmaz; tekrarlar silver'da ayıklanır. Anahtarlar girilince ilk açılışta da bir kez çalışır (`ops/ingest_request.txt`).
 **Sonuçlar:** Massive'in Tiingo ile çakışan günlerdeki satırları artık kullanılmaz; iki kaynak da düzeltilmemiş kapanış verdiği için fiyat bazı değişmez. Tiingo geçmişi olmayan hisselerde sembol devri riski sürer; tarama sorgusu bu yüzden sitede kalır. 2000 öncesindeki birkaç sıçrama (eski Tiingo bölünme günleri) ayrıca incelenecek.
+
+## ADR-039: TSB kasko arşivinin Databricks'ten bağımsız yerel kopyası (2026-12-20)
+
+**Bağlam:** TSB toplu Excel paylaşımını 1 Ocak 2027'de bitiriyor. Arşiv 18 Aralık'ta volume'a alındı (2020-04 → 2026-12R1, 139 yayın), ama iki boşluk kaldı: 202406R4 ayrıştırma hatasıyla düştü (dosyada 28.934 düzgün satırın ardından marka/tip kodu ve adı olmayan 86.802 sahipsiz değer satırı var) ve çalıştırıcıda `DATABRICKS_TOKEN` girilmediği için 18 Aralık'tan sonraki yayınlar hiç çekilemiyor. Anahtar 31 Aralık'tan sonra girilirse o yayınlar kaybolabilir.
+**Karar:**
+- Ayrıştırıcı kodu olmayan satırları atar ve sayısını loglar (hangi araca ait oldukları bilinemez). 202406R4'ten 68.424 satır çıkar (komşu yayınlarda ~79 bin).
+- `TSB_LOCAL_DIR` artık ham Excel arşividir: dosya orada varsa oradan okunur, siteden indirilen her dosya oraya da yazılır. Çalıştırıcıda `/state/tsb` (Coolify kalıcı diski; tüm arşiv ~300 MB).
+- Zamanlamadaki işlere `offline: true` eklenebilir: Databricks'e dokunmayan bu işler anahtar yokken de çalışır. `tsb-arsiv` (her gün 12:20 TSİ) `run tsb.kasko_values --backfill`'i yerel hedefe (`/state/raw`) yazar; Databricks güncellemesini tetiklemez.
+- Yetiştirme iş başına: kaydı olmayan (hiç çalışmamış) işin son 40 gün içindeki tetiklenmesi çalıştırılır. Böylece anahtar yokken yalnızca TSB arşivinin çalışmış olması, anahtar gelince haftalık ve aylık işlerin yetiştirilmesini engellemez. Anahtar yokken diğer işlerin tetiklenmesi kaydedilmez.
+- `ops/ingest_request.txt`'e bir kez `run tsb.kasko_values --backfill`: anahtar gelince volume'daki eksik yayınlar (202406R4 ve 18 Aralık sonrası) yerel arşivden yüklenir; TSB dosyaları kaldırmış olsa da çalışır.
+**Sonuçlar:** Değişiklik Coolify'da `main`'den yayınlanınca devreye girer; 1 Ocak'tan önce birleştirilmeli. TSB 2027'de dosyaları yayında tutarsa günlük iş eskisi gibi devam eder; kaldırırsa günlük işteki TSB istekleri 404 alır ve atlanır.
