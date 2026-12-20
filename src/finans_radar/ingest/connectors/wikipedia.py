@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from collections.abc import Iterator
 from datetime import date
 
@@ -59,7 +60,33 @@ def parse_constituents(html: str, index_code: str) -> pd.DataFrame:
     return conform(df, SCHEMA)
 
 
-def fetch_us_universe(http: HttpClient) -> pd.DataFrame:
+WATCH_CODE = "WATCH"
+_TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
+
+
+def parse_watchlist(text: str | None) -> list[str]:
+    """'abcd, WXYZ QRST' -> ['ABCD', 'WXYZ', 'QRST']; geçersiz ve tekrarlananlar atlanır."""
+    out: list[str] = []
+    for part in re.split(r"[\s,;]+", (text or "").upper()):
+        if _TICKER.match(part) and part not in out:
+            out.append(part)
+    return out
+
+
+def with_watchlist(universe: pd.DataFrame, watchlist: str | None) -> pd.DataFrame:
+    """Endekslerde olmayan izleme listesi sembollerini 'WATCH' koduyla evrene ekler.
+
+    Liste (kişisel portföy) repoda değil, çalıştırıcının ortam değişkenindedir (WATCHLIST_US).
+    """
+    have = set(universe["symbol"].dropna())
+    extra = [t for t in parse_watchlist(watchlist) if t not in have]
+    if not extra:
+        return universe
+    rows = pd.DataFrame({"index_code": WATCH_CODE, "symbol": extra})
+    return conform(pd.concat([universe, rows], ignore_index=True), SCHEMA)
+
+
+def fetch_us_universe(http: HttpClient, watchlist: str | None = None) -> pd.DataFrame:
     frames = []
     for code, url in PAGES.items():
         try:
@@ -68,7 +95,7 @@ def fetch_us_universe(http: HttpClient) -> pd.DataFrame:
             log.exception("%s bileşenleri alınamadı", code)
     if not frames:
         raise RuntimeError("Hiçbir ABD endeks listesi alınamadı")
-    return pd.concat(frames, ignore_index=True)
+    return with_watchlist(pd.concat(frames, ignore_index=True), watchlist)
 
 
 DE_PAGES = {
@@ -151,7 +178,7 @@ class Wikipedia(Connector):
     def fetch(self, dataset: str, ctx: FetchContext) -> Iterator[Batch]:
         key = f"snapshot={date.today().isoformat()}"
         if dataset == "us_universe":
-            yield Batch(fetch_us_universe(self.http), key)
+            yield Batch(fetch_us_universe(self.http, self.settings.watchlist_us), key)
         elif dataset == "de_universe":
             frames = []
             for code, url in DE_PAGES.items():

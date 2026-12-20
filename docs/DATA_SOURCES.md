@@ -10,7 +10,7 @@ connector dosyalarının başında da yazılıdır.
 | `kap` | `companies`, `financial_reports` | kap.org.tr (şirket listesi Excel'i, bildirim arama API'si, bildirim sayfaları) | Yok | KAP yoğun trafiğin sözleşmeli API'den gelmesini istiyor: istekler arası 3 sn, gecede en fazla 2000 rapor (ADR-028), geçmiş kademeli dolar (yapılandırılmış raporlar 2016 sonundan beri var; arama 2014'ten aylık pencerelerle). Bankalar BDDK düzeniyle ayrı etiket listesinden eşlenir (ADR-030). |
 | `tsb` | `kasko_values` | tsb.org.tr Excel dosyaları (`YYYYMMR{n}.xlsx`) | Yok | 2020-06'dan. **Toplu Excel paylaşımı 1 Ocak 2027'de duruyor**; arşiv bu tarihten önce volume'a alınmalı. |
 | `fred` | `series` | fred.stlouisfed.org anahtarsız CSV | Yok | 25 seri. SP500, VIX ve ICE BofA serileri yalnızca kişisel kullanım içindir. |
-| `wikipedia` | `us_universe` | S&P 500 ve Nasdaq-100 bileşen listeleri | Yok | CC BY-SA. |
+| `wikipedia` | `us_universe` | S&P 500 ve Nasdaq-100 bileşen listeleri | Yok | CC BY-SA. Çalıştırıcının `WATCHLIST_US` değişkenindeki semboller `WATCH` koduyla eklenir (kişisel izleme listesi, ADR-033). |
 | `sec` | `tickers`, `companyfacts` | data.sec.gov | `SEC_USER_AGENT` | İletişim e-postası içeren User-Agent zorunlu; saniyede en fazla 10 istek. |
 | `massive` | `us_daily`, `us_splits`, `us_dividends` | Massive (eski Polygon.io) ücretsiz plan | `MASSIVE_API_KEY` | Dakikada 5 istek, 2 yıl geçmiş, gün sonu. Yahoo'nun veri adresleri robots.txt ile kapalı olduğu için yfinance kullanılmıyor. |
 | `evds` | `catalog`, `datagroups` | TCMB EVDS 3 resmi API | `EVDS_API_KEY` | Konut fiyat endeksi, yeni kiracı kira endeksi, birim fiyatlar, faizler. Veri grupları katalogdan ada göre bulunur. |

@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # SEC, iletişim e-postası içeren bir User-Agent ister: "Ad Soyad eposta@ornek.com"
     sec_user_agent: str | None = None
 
+    # Endekslerde olmayıp fiyatı izlenecek ABD sembolleri (kişisel portföy; yalnızca ortam
+    # değişkeninde durur): "ABCD,WXYZ"
+    watchlist_us: str = ""
     # KAP: tek çalıştırmada en fazla kaç finansal rapor indirilsin (backfill kademeli ilerler)
     kap_max_reports: int = 120
     # TSB kasko Excel'lerini HTTP yerine bu klasörden oku (arşiv kopyası için)

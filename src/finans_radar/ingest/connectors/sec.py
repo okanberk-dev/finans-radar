@@ -218,7 +218,7 @@ class SEC(Connector):
             yield Batch(tickers, f"snapshot={date.today().isoformat()}")
             return
 
-        universe = fetch_us_universe(self.http)
+        universe = fetch_us_universe(self.http, self.settings.watchlist_us)
         wanted = set(universe["symbol"].str.replace(".", "-", regex=False))
         targets = tickers[tickers["ticker"].isin(wanted)].drop_duplicates("cik")
         log.info("SEC: %d şirket", len(targets))

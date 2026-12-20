@@ -17,7 +17,7 @@ import pandas as pd
 
 from finans_radar.core.frames import conform
 from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext
-from finans_radar.ingest.connectors.wikipedia import fetch_us_universe
+from finans_radar.ingest.connectors.wikipedia import WATCH_CODE, fetch_us_universe
 from finans_radar.ingest.registry import register
 
 log = logging.getLogger(__name__)
@@ -70,8 +70,8 @@ def parse_prices(payload: list[dict], symbol: str) -> pd.DataFrame:
 
 
 def pick_universe(universe: pd.DataFrame, limit: int = MAX_SYMBOLS_PER_MONTH) -> list[str]:
-    """Önce Nasdaq-100, sonra S&P 500; tekrarsız, sınır kadar."""
-    order = {"NDX100": 0, "SP500": 1}
+    """Önce izleme listesi, sonra Nasdaq-100 ve S&P 500; tekrarsız, sınır kadar."""
+    order = {WATCH_CODE: -1, "NDX100": 0, "SP500": 1}
     u = universe.assign(_o=universe["index_code"].map(order).fillna(9)).sort_values(
         ["_o", "symbol"]
     )
@@ -103,7 +103,7 @@ class Tiingo(Connector):
         headers = {"Authorization": f"Token {key}", "Content-Type": "application/json"}
         month = date.today().strftime("%Y-%m")
         done = 0
-        for symbol in pick_universe(fetch_us_universe(self.http)):
+        for symbol in pick_universe(fetch_us_universe(self.http, self.settings.watchlist_us)):
             batch_key = f"symbol={symbol}/month={month}"
             if ctx.should_skip(batch_key):
                 continue

@@ -445,6 +445,27 @@ def test_tiingo_parse_and_universe():
     assert pick_universe(universe, limit=1) == ["AAPL"]
 
 
+def test_watchlist_extends_us_universe():
+    from finans_radar.ingest.connectors.tiingo import pick_universe
+    from finans_radar.ingest.connectors.wikipedia import parse_watchlist, with_watchlist
+
+    assert parse_watchlist(" abcd, WXYZ;qrst  brk.b x$y ABCD") == ["ABCD", "WXYZ", "QRST", "BRK.B"]
+    assert parse_watchlist(None) == []
+    universe = pd.DataFrame(
+        {
+            "index_code": ["SP500", "NDX100"],
+            "symbol": ["MSFT", "AAPL"],
+            "name": ["Microsoft", "Apple"],
+        }
+    )
+    out = with_watchlist(universe, "MSFT, QRST, WXYZ")
+    # Endekste olan sembol tekrar eklenmez; yeniler WATCH koduyla gelir ve Tiingo'da önceliklidir
+    assert list(out["symbol"]) == ["MSFT", "AAPL", "QRST", "WXYZ"]
+    assert list(out["index_code"]) == ["SP500", "NDX100", "WATCH", "WATCH"]
+    assert pick_universe(out, limit=3) == ["QRST", "WXYZ", "AAPL"]
+    assert with_watchlist(universe, "") is universe
+
+
 def test_de_constituents_and_dax_annual():
     from finans_radar.ingest.connectors.wikipedia import parse_dax_annual, parse_de_constituents
 
