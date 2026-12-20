@@ -241,3 +241,23 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 **Bağlam:** Koyu üst bant, 14 öğeli menü, 15 piksellik sık tablolar sayfaları kalabalık gösteriyordu; site sahibi aracı kurum uygulamasındaki gibi sade ve ferah bir görünüm istedi.
 **Karar:** Açık üst bant ve tek satırda yedi ana bölüm (Portföyüm, Radar, Çıkarımlar, BIST, ABD, Haberler) ile "Diğer" açılır menüsü (Araçlar, Piyasalar, Bilgi). Gövde 16 piksel / 1,6 satır aralığı, bölümler arası 64 piksel, tablolarda 11-14 piksel hücre boşluğu, 14 piksel köşe yarıçaplı kartlar, serin açık zemin. Üç mercek renkleri (nominal mürekkep, reel kehribar, dolar çelik mavisi) korunur. Portföy dağılımında doğrulanmış kategorik palet kullanılır; renk hisseye giriş sırasıyla bağlanır (ağırlık sırası değişince renk değişmez). Karanlık mod aynı tonların koyu zemin adımlarıyla.
 **Sonuçlar:** Sayfa şablonları değişmedi; değişiklik stil dosyası, üst bant ve yeni portföy bileşenleriyle sınırlı.
+
+## ADR-035: Telefona bildirim, Web Push ile (2026-12-20)
+
+**Bağlam:** Site sahibi portföy uyarılarının telefona gelmesini istedi. GitHub Actions faturalama kilidinde; Telegram ya da e-posta servisi bir hesap ve anahtar gerektiriyor.
+**Karar:**
+- Site, tarayıcıların kendi bildirim altyapısıyla (Web Push, RFC 8030/8291/8292) doğrudan gönderir. Hiçbir servisten anahtar gerekmez: VAPID anahtar çifti ilk kullanımda üretilir ve kalıcı veri klasöründe (`push_vapid.json`, 0600) durur. Aboneler `push_subs.json`'da (en çok 10 cihaz), gönderilmiş uyarılar `push_sent.json`'da.
+- İçerik aboneliğin anahtarıyla aes128gcm ile şifrelenir; Apple, Google ve Mozilla'nın push servisleri yalnızca şifreli veri görür. VAPID kimliği olarak e-posta değil sitenin adresi kullanılır. Yalnızca bilinen push servislerinin adreslerine istek atılır.
+- Kütüphane: `py-vapid` (imza) ve `http-ece` (şifreleme), gönderim sitenin zaten kullandığı httpx ile. `pywebpush` aiohttp ve requests getirdiği için kullanılmadı; davranışı onun kaynak kodundan doğrulandı.
+- iPhone'da bildirim yalnızca ana ekrana eklenmiş sitelere gelir: site bir uygulama bildirimi (`/manifest.webmanifest`), hizmet çalışanı (`/sw.js`) ve simgeler sunar. Portföy sayfası cihaza göre adımları gösterir.
+- Coolify'daki zamanlanmış görev (`python -m app.notify`) günde iki kez yeni uyarıları tek bildirimde toplar. Bilgi notları bildirim olmaz. Aynı durum bir kez gönderilir (anahtar: kural, sembol, yön, olay günü); durum ortadan kalkıp yeniden oluşursa tekrar gönderilir. Hiçbir cihaza ulaşmayan gönderim "gönderildi" sayılmaz; süresi dolan abonelik (404/410) silinir.
+**Sonuçlar:** Bildirim sitenin veri güncelliğine bağlıdır; veri çekme durursa yeni uyarı da oluşmaz. Telegram gibi başka bir kanal istenirse aynı `compose` çıktısı oraya da gönderilebilir.
+
+## ADR-036: Portföy sayfası analiz düzeni (2026-12-20)
+
+**Bağlam:** Portföy sayfası değer ve tabloyu gösteriyordu; site sahibi bir yatırım analizi gibi okunabilen, ferah bir düzen istedi.
+**Karar:** Sayfa bir rapor gibi sıralanır: özet (toplam, dağılım), portföy analizi, uyarılar, hisse analizi kartları, pozisyonlar, üç bazda getiri, izleme listesi, telefon bildirimi.
+- Portföy analizi dört gösterge verir: etkin hisse sayısı (1 / ağırlık karelerinin toplamı; 4'ün altı yoğun), en büyük iki pozisyonun payı, 200 günlük ortalamanın altındaki hisse sayısı, ağırlıklı ortalama oynaklık (son 3 ay, yıllık). Altında sade cümleli bulgular: yoğunlaşma ve %30 düşüş etkisi, hisselerin birlikte hareketi (son 6 ayın günlük getirilerinde ortalama korelasyon), trend ve en derin düşüş, eksik veri.
+- Her hisse kartında son bir yılın düzeltilmiş fiyatı ve 200 günlük ortalaması (fiyat çizgisi hissenin dağılımdaki rengiyle, ortalama gri kesikli; üzerine gelince tarih ve değerler), 1/3/12 aylık getiri, zirveden uzaklık, 200 günlük ortalamaya uzaklık, oynaklık, tarama sinyali ve kullanıcının seviyeleri.
+- Tarama sinyali tanımı sayfada yazar: fiyat ortalamanın üstünde ve son 3 ay artıdaysa "güçlü trend", ikisi de tersiyse "zayıf trend", karışıksa "kararsız". Geleceği söylemediği ve yatırım tavsiyesi olmadığı belirtilir.
+**Sonuçlar:** Fiyat geçmişi olmayan hisselerde kart yalnızca değer ve seviyeleri gösterir; analiz bu hisseleri "eksik veri" olarak ayrıca yazar.

@@ -7,13 +7,14 @@ import json
 import logging
 import math
 import threading
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlparse
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import (
+    FileResponse,
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
@@ -38,6 +39,7 @@ from . import (
     glossary,
     insights,
     moves,
+    notify,
     portfolio,
     scenario,
     sync,
@@ -57,6 +59,7 @@ class _SkipHealthChecks(logging.Filter):
 
 logging.getLogger("uvicorn.access").addFilter(_SkipHealthChecks())
 
+log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
 app = FastAPI(title="Finans Radarı", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -227,7 +230,8 @@ def render(request: Request, template: str, /, status_code: int = 200, **ctx: An
 
 
 # ------------------------------------------------------------------ erişim
-PUBLIC_PATHS = ("/healthz", "/robots.txt", "/giris", "/static/")
+# Hizmet çalışanı ve uygulama bildirimi gizli bilgi içermez; telefon bunları oturumsuz da ister
+PUBLIC_PATHS = ("/healthz", "/robots.txt", "/giris", "/static/", "/sw.js", "/manifest.webmanifest")
 
 
 def client_ip(request: Request) -> str:
@@ -1273,9 +1277,108 @@ def _same_origin(request: Request) -> bool:
 
 @app.get("/portfoy", response_class=HTMLResponse)
 def portfolio_page(request: Request) -> HTMLResponse:
+    try:
+        push = {**notify.status(), "key": notify.public_key()}
+        for k in ("last_run", "last_sent"):
+            push[k] = _tr_time(push.get(k))
+    except OSError:
+        log.exception("bildirim ayarları okunamadı")
+        push = None
     return render(
-        request, "portfoy.html", v=portfolio.view(), pct=portfolio.pct, money=portfolio.money
+        request,
+        "portfoy.html",
+        v=portfolio.view(),
+        pct=portfolio.pct,
+        money=portfolio.money,
+        push=push,
     )
+
+
+TR_TZ = timezone(timedelta(hours=3))  # Türkiye 2016'dan beri yıl boyu UTC+3
+
+
+def _tr_time(iso: str | None) -> str | None:
+    if not iso:
+        return None
+    try:
+        return datetime.fromisoformat(iso).astimezone(TR_TZ).strftime("%d.%m.%Y %H:%M")
+    except ValueError:
+        return None
+
+
+# ------------------------------------------------------------------ telefona bildirim
+@app.get("/sw.js")
+def service_worker() -> FileResponse:
+    return FileResponse(
+        HERE / "static" / "sw.js",
+        media_type="text/javascript",
+        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"},
+    )
+
+
+@app.get("/manifest.webmanifest")
+def web_manifest() -> JSONResponse:
+    icons = [
+        {"src": f"/static/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"}
+        for n in (192, 512)
+    ]
+    return JSONResponse(
+        {
+            "name": "Finans Radarı",
+            "short_name": "Finans Radarı",
+            "lang": "tr",
+            "start_url": "/portfoy",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#f5f6f8",
+            "theme_color": "#101828",
+            "icons": [*icons, {**icons[-1], "purpose": "maskable"}],
+        },
+        media_type="application/manifest+json",
+    )
+
+
+def _push_error(message: str, status: int) -> JSONResponse:
+    return JSONResponse({"ok": False, "error": message}, status_code=status)
+
+
+@app.post("/bildirim/abone")
+async def push_subscribe(request: Request) -> JSONResponse:
+    if not _same_origin(request):
+        return _push_error("İstek başka bir siteden geldi.", 403)
+    try:
+        data = await request.json()
+    except ValueError:
+        return _push_error("Abonelik bilgisi okunamadı.", 400)
+    origin = str(request.base_url).rstrip("/")
+    device = notify.device_label(request.headers.get("user-agent", ""))
+    try:
+        notify.add_subscription(data, origin, device)
+    except ValueError as exc:
+        return _push_error(str(exc), 400)
+    return JSONResponse({"ok": True, "devices": len(notify.subscriptions())})
+
+
+@app.post("/bildirim/kapat")
+async def push_unsubscribe(request: Request) -> JSONResponse:
+    if not _same_origin(request):
+        return _push_error("İstek başka bir siteden geldi.", 403)
+    try:
+        data = await request.json()
+    except ValueError:
+        return _push_error("İstek okunamadı.", 400)
+    endpoint = str(data.get("endpoint", "")) if isinstance(data, dict) else ""
+    return JSONResponse({"ok": True, "removed": notify.remove_subscription(endpoint)})
+
+
+@app.post("/bildirim/deneme")
+def push_test(request: Request) -> JSONResponse:
+    if not _same_origin(request):
+        return _push_error("İstek başka bir siteden geldi.", 403)
+    result = notify.send(notify.test_payload())
+    if not result["sent"]:
+        return _push_error("Bildirim hiçbir cihaza gönderilemedi. Bildirimleri yeniden aç.", 502)
+    return JSONResponse({"ok": True, **result})
 
 
 def _edit_page(request: Request, pf: portfolio.Portfolio, errors: list[str]) -> HTMLResponse:

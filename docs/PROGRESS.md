@@ -1,5 +1,15 @@
 # İlerleme
 
+## 2026-12-20 (üçüncü tur)
+
+### Telefona bildirim, portföy analizi
+
+- **Telefon bildirimi (ADR-035):** portföy uyarıları Web Push ile telefona gelir; hiçbir servisten anahtar gerekmez. iPhone'da site ana ekrana eklenip oradan açılınca "Bildirimleri aç" çalışır. Coolify görevi günde iki kez yeni uyarıları tek bildirimde gönderir; aynı durum bir kez bildirilir.
+- **Portföy analizi (ADR-036):** etkin hisse sayısı, en büyük iki pozisyon, trend ve oynaklık göstergeleri; hisselerin birlikte hareketi dahil sade cümleli bulgular; her hisse için bir yıllık fiyat grafiği (200 günlük ortalamayla), getiri ve risk ölçüleri ve tarama sinyali.
+- **Doğrulama:** portföydeki üç hissenin haziran zirvesinden %58–67 düşüşü sunucudaki veride kontrol edildi (bir hissede kasımdaki bölünme düzeltilmiş fiyatta doğru). Sorgu aracına `abd_aylik SYM` eklendi.
+- **Bekleyen:** GitHub Actions hesap faturalama kilidinde (işler başlamıyor). Coolify çalıştırıcısının anahtarları (Databricks tam yetkili erişim anahtarı, EVDS, Tiingo, Massive, TÜİK, SEC iletişim adresi) girilene kadar veri 17 Aralık'ta kalır.
+- 222 test, ruff temiz.
+
 ## 2026-12-20 (ikinci tur)
 
 ### Portföy, uyarılar, ferah tasarım
