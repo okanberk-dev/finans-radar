@@ -941,3 +941,22 @@ def test_unknown_symbol_gets_html_page_with_suggestions(client):
     # Tarayıcı dışı istemciler JSON almaya devam eder
     r = client.get("/bist/AAA0X", headers={"accept": "application/json"})
     assert r.status_code == 404 and r.json() == {"detail": "AAA0X bulunamadı"}
+
+
+def test_query_checks_run(site, monkeypatch, capsys):
+    from app import query
+
+    sym = webdata.bist_symbols()[0]
+    args = {
+        "hisse": [sym],
+        "olaylar": [sym],
+        "fiyat": [sym, "2024-01-01", "2024-02-01"],
+        "sicrama_gunleri": ["2024"],
+    }
+    for name in query.CHECKS:
+        monkeypatch.setattr("sys.argv", ["query", name, *args.get(name, [])])
+        query.main()
+        assert capsys.readouterr().out.strip(), name
+    monkeypatch.setattr("sys.argv", ["query", "DROP", "TABLE", "x"])
+    with pytest.raises(SystemExit):
+        query.main()

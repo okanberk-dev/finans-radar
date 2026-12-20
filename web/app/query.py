@@ -92,6 +92,17 @@ CHECKS: dict[str, str] = {
               AS chg FROM bist_prices)
         WHERE abs(chg) > 0.25 GROUP BY 1 ORDER BY 1
     """,
+    # Bir yılda ±%25 sıçramaların günlere dağılımı: aynı günde çok hisse = tarih/bülten hatası
+    "sicrama_gunleri": """
+        SELECT date, prev_date, count(*) AS n, round(median(chg), 3) AS med_chg,
+               round(median(raw), 3) AS med_raw, string_agg(symbol, ',' ORDER BY symbol) AS symbols
+        FROM (SELECT symbol, date, lag(date) OVER w AS prev_date,
+                     adj_close / lag(adj_close) OVER w - 1 AS chg,
+                     close / lag(close) OVER w - 1 AS raw
+              FROM bist_prices WINDOW w AS (PARTITION BY symbol ORDER BY date))
+        WHERE abs(chg) > 0.25 AND year(date) = ?::INT
+        GROUP BY 1, 2 ORDER BY n DESC, date LIMIT 40
+    """,
 }
 
 
