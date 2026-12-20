@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section>
+  <div class="page-head">
+    <div>
+      <h1>{{ title }}</h1>
+      <p class="lede">
+        {% if code == 404 %}{{ message or 'Aradığınız sayfa yok.' }}
+        {% elif code == 503 %}{{ message or 'Veri henüz yüklenmedi.' }} İlk senkron birkaç dakika sürer; durumu Veri sayfasında görebilirsiniz.
+        {% else %}{{ message or 'İstek tamamlanamadı.' }}{% endif %}
+      </p>
+    </div>
+  </div>
+  {% if suggestions %}
+  <h2 style="margin-top:24px">Bunlardan biri mi?</h2>
+  <ul class="ins-list" style="max-width:520px; margin-top:8px">
+    {% for s in suggestions %}
+    <li><a href="{{ s.href }}">{{ s.label }}</a>{% if s.name %}<small class="muted">{{ s.name }}</small>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p style="margin-top:24px"><a href="/">Radar'a dön</a> · <a href="/bist">BIST listesi</a> · <a href="/abd">ABD listesi</a> · <a href="/veri">Veri sağlığı</a></p>
+</section>
+{% endblock %}

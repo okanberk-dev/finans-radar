@@ -774,3 +774,22 @@ def build() -> list[dict[str, Any]]:
             groups.append({"key": key_, "label": label, "items": items})
     _cache.update(key=key, groups=groups)
     return groups
+
+
+def main() -> None:
+    """Sunucuda metin olarak: python -m app.insights"""
+    logging.basicConfig(level=logging.WARNING)
+    db.reload()
+    for g in build():
+        print(f"\n== {g['label']}")
+        for i in g["items"]:
+            metric = f" [{i['metric']}]" if i["metric"] else ""
+            print(f"- {i['title']}{metric}: {i['text']}")
+            for it in i["items"][:6]:
+                print(
+                    f"    · {it['label']} {it.get('value') or ''} {it.get('note') or ''}".rstrip()
+                )
+
+
+if __name__ == "__main__":
+    main()

@@ -13,11 +13,18 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from jinja2 import Undefined
 from markupsafe import Markup
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
     analytics,
@@ -298,6 +305,54 @@ def logout() -> RedirectResponse:
 async def no_index(request: Request, call_next):  # type: ignore[no-untyped-def]
     response = await call_next(request)
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return response
+
+
+ERROR_TITLES = {404: "Bulunamadı", 503: "Veri henüz hazır değil"}
+
+
+def similar_symbols(text: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Bulunamayan sembol için benzer BIST/ABD sembolleri (önek ya da ad eşleşmesi)."""
+    s = "".join(ch for ch in text.upper() if ch.isalnum())[:12]
+    if len(s) < 2:
+        return []
+    out: list[dict[str, Any]] = []
+    for table, key, base in (("bist_screen", "symbol", "/bist/"), ("us_screen", "ticker", "/abd/")):
+        if not _need(table):
+            continue
+        has_name = "name" in db.columns(table)
+        name = "name" if has_name else "NULL"
+        where = f"{key} LIKE ?" + (" OR upper(name) LIKE ?" if has_name else "")
+        params = [s[:3] + "%"] + ([f"%{s}%"] if has_name else [])
+        for r in db.rows(
+            f"SELECT {key} AS k, {name} AS n FROM {table} WHERE {where} "
+            f"ORDER BY ({key} LIKE ?) DESC, {key} LIMIT {limit}",
+            [*params, s[:2] + "%"],
+        ):
+            out.append({"href": base + str(r["k"]), "label": r["k"], "name": r["n"]})
+    return out[:limit]
+
+
+@app.exception_handler(StarletteHTTPException)
+async def html_errors(request: Request, exc: StarletteHTTPException) -> Response:
+    """Tarayıcıya ham JSON yerine site içinde bir hata sayfası."""
+    if "text/html" not in request.headers.get("accept", "") or exc.status_code < 400:
+        return JSONResponse(
+            {"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers
+        )
+    parts = request.url.path.strip("/").split("/")
+    suggestions = []
+    if exc.status_code == 404 and len(parts) == 2 and parts[0] in ("bist", "abd"):
+        suggestions = similar_symbols(parts[1])
+    response = render(
+        request,
+        "hata.html",
+        code=exc.status_code,
+        title=ERROR_TITLES.get(exc.status_code, "Bir sorun oluştu"),
+        message=exc.detail if isinstance(exc.detail, str) else None,
+        suggestions=suggestions,
+    )
+    response.status_code = exc.status_code
     return response
 
 

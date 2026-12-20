@@ -928,3 +928,16 @@ def test_insights_without_data(scratch_site, client):
     assert insights.build() == []
     r = client.get("/cikarimlar")
     assert r.status_code == 200 and "Gözlem üretecek veri henüz yok" in r.text
+
+
+def test_unknown_symbol_gets_html_page_with_suggestions(client):
+    html = {"accept": "text/html"}
+    r = client.get("/bist/AAA0X", headers=html)
+    assert r.status_code == 404
+    assert "AAA0X bulunamadı" in r.text and 'href="/bist/AAA01"' in r.text
+    assert config.DISCLAIMER in r.text  # site düzeni içinde
+    r = client.get("/sayfa-yok", headers=html)
+    assert r.status_code == 404 and "Bulunamadı" in r.text
+    # Tarayıcı dışı istemciler JSON almaya devam eder
+    r = client.get("/bist/AAA0X", headers={"accept": "application/json"})
+    assert r.status_code == 404 and r.json() == {"detail": "AAA0X bulunamadı"}
