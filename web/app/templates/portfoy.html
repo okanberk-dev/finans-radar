@@ -20,13 +20,14 @@
 {% if not v.held and not v.watch %}
 <section class="pf-empty">
   <h2>Portföy henüz boş</h2>
-  <p>Hisselerini ve adetlerini ekle. Toplam değeri, dağılımı ve kendi kuralların tetiklendiğinde
-    uyarıları burada görürsün.</p>
+  <p>Hisselerini ve adetlerini ekle. Toplam değeri, dağılımı, risk analizini ve kendi kuralların
+    tetiklendiğinde uyarıları burada görürsün.</p>
   <a class="btn primary" href="/portfoy/duzenle">Hisse ekle</a>
 </section>
 {% else %}
 
 {% if v.held %}
+{# ------------------------------------------------------------ özet #}
 <section class="pf-total" aria-label="Toplam değer">
   {% set t = money(v.total_usd) %}
   <p class="pf-value">{{ t.rsplit(',', 1)[0] }}<span class="dec">,{{ t.rsplit(',', 1)[1] if ',' in t else '00' }}</span></p>
@@ -70,15 +71,50 @@
     </ul>
   </div>
 </section>
-{% endif %}
 
-<section>
+{# ------------------------------------------------------------ analiz #}
+{% set a = v.analysis %}
+{% if a and (a.tiles or a.findings) %}
+<section class="pf-analysis" aria-labelledby="h-analiz">
   <div class="sec-head">
     <div>
-      <h2>Uyarılar</h2>
-      <p>Kendi kuralların ve fiyat hareketleri her veri güncellemesinde yeniden okunur.
-        Bunlar tarama sinyalidir, yatırım tavsiyesi değildir.</p>
+      <h2 id="h-analiz">Portföy analizi</h2>
+      <p>Riskin nerede toplandığı ve fiyatların yönü, her veri güncellemesinde yeniden hesaplanır.</p>
     </div>
+  </div>
+  {% if a.tiles %}
+  <div class="pf-tiles">
+    {% for t in a.tiles %}
+    <div class="pf-tile">
+      <p class="pf-tile-label">{{ t.label }}</p>
+      <p class="pf-tile-value">{{ t.value }}</p>
+      <p class="pf-verdict {{ t.tone }}">{{ t.verdict }}</p>
+      <p class="pf-tile-note">{{ t.note }}</p>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if a.findings %}
+  <ul class="pf-findings">
+    {% for f in a.findings %}
+    <li class="{{ f.tone }}"><b>{{ f.title }}</b><p>{{ f.text }}</p></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+{% endif %}
+
+{# ------------------------------------------------------------ uyarılar #}
+<section aria-labelledby="h-uyari">
+  <div class="sec-head">
+    <div>
+      <h2 id="h-uyari">Uyarılar</h2>
+      <p>Kendi kuralların ve fiyat hareketleri. Bunlar tarama sinyalidir, yatırım tavsiyesi değildir.</p>
+    </div>
+    {% if push %}
+    <a class="pf-push-link" href="#bildirim">{% if push.devices %}Telefona bildirim açık ({{ push.devices|length }} cihaz){% else %}Telefona bildirim al{% endif %}</a>
+    {% endif %}
   </div>
   {% if v.alerts %}
   <ul class="pf-alerts">
@@ -98,60 +134,115 @@
 </section>
 
 {% if v.held %}
-<section>
-  <div class="sec-head"><div><h2>Hisseler</h2></div></div>
+{# ------------------------------------------------------------ hisse analizi #}
+<section aria-labelledby="h-hisse">
+  <div class="sec-head">
+    <div>
+      <h2 id="h-hisse">Hisse analizi</h2>
+      <p>Her hissenin son bir yılı, uzun dönem trendi ve oynaklığı. Grafikte fiyat temettü ve
+        bölünmeye göre düzeltilmiştir.</p>
+    </div>
+  </div>
+  <div class="pf-cards">
+    {% for p in v.held %}
+    {% set sig = p.signal %}
+    <article class="pf-card" aria-label="{{ p.symbol }}">
+      <header class="pf-card-head">
+        <a class="pf-id" href="{{ p.href }}">
+          <i class="pf-badge s{{ p.slot or 0 }}" aria-hidden="true">{{ p.symbol[:4] }}</i>
+          <span><b>{{ p.symbol }}</b>{% if p.name %}<small>{{ p.name }}</small>{% endif %}</span>
+        </a>
+        <div class="pf-card-val">
+          <b>{{ money(p.value, p.market) }}</b>
+          <small>portföyün {{ p.weight|pct(1) }}'i</small>
+        </div>
+      </header>
+
+      <p class="pf-card-price">
+        <span class="px">{{ money(p.price, p.market) }}</span>
+        {% if p.day_chg is defined %}<span class="{{ p.day_chg|sign }}">{{ pct(p.day_chg, 2, sign=True) }}</span>{% endif %}
+        <span class="muted">{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen fiyat{% endif %}</span>
+      </p>
+
+      {% if p.chart %}
+      <div class="pf-chart" data-series='{{ p.chart|tojson }}' data-slot="{{ p.slot or 0 }}" data-market="{{ p.market }}"
+           role="img" aria-label="{{ p.symbol }}: son bir yılın fiyatı ve 200 günlük ortalaması"></div>
+      <p class="pf-chart-key" aria-hidden="true"><span class="k-price s{{ p.slot or 0 }}"></span>Fiyat <span class="k-ma"></span>200 günlük ortalama</p>
+      {% else %}
+      <div class="pf-chart is-empty"><p>Fiyat geçmişi yok. Veri çekme anahtarları girildiğinde grafik,
+        trend ve risk göstergeleri burada görünür.</p></div>
+      {% endif %}
+
+      {% if p.chart %}
+      <dl class="pf-metrics">
+        <div><dt>1 ay</dt><dd class="{{ p.ret_1m|sign }}">{{ pct(p.ret_1m, 0, sign=True) }}</dd></div>
+        <div><dt>3 ay</dt><dd class="{{ p.ret_3m|sign }}">{{ pct(p.ret_3m, 0, sign=True) }}</dd></div>
+        <div><dt>12 ay</dt><dd class="{{ p.ret_12m|sign }}">{{ pct(p.ret_12m, 0, sign=True) }}</dd></div>
+        <div><dt>Zirveden</dt><dd>{{ pct(p.from_high, 0) }}</dd></div>
+        <div><dt>200 gün ort.</dt><dd class="{{ p.dist_ma200|sign }}">{{ pct(p.dist_ma200, 0, sign=True) }}</dd></div>
+        <div><dt>Oynaklık</dt><dd>{{ pct(p.vol_3m, 0) }}</dd></div>
+      </dl>
+
+      <div class="pf-signal">
+        <p class="pf-verdict {{ sig.tone }}"><span class="muted">Tarama sinyali:</span> {{ sig.label }}</p>
+        {% if sig.text %}<p class="pf-signal-text">{{ sig.text }}</p>{% endif %}
+      </div>
+      {% endif %}
+
+      <p class="pf-rules">
+        {% if p.h.stop or p.h.target or p.h.buy %}
+        {% if p.h.stop %}<span>Zarar-kes <b>{{ money(p.h.stop, p.market) }}</b></span>{% endif %}
+        {% if p.h.target %}<span>Hedef <b>{{ money(p.h.target, p.market) }}</b></span>{% endif %}
+        {% if p.h.buy %}<span>Alım <b>{{ money(p.h.buy, p.market) }}</b></span>{% endif %}
+        {% else %}
+        <span class="muted">Zarar-kes ya da hedef yok.</span> <a href="/portfoy/duzenle">Seviye ekle</a>
+        {% endif %}
+      </p>
+    </article>
+    {% endfor %}
+  </div>
+  <p class="pf-note muted">Tarama sinyali: fiyat 200 günlük ortalamanın üstünde ve son 3 ay artıdaysa
+    "güçlü trend", ikisi de tersiyse "zayıf trend", karışıksa "kararsız". Oynaklık son 3 ayın günlük
+    hareketlerinden yıllığa çevrilmiştir. Bunlar geçmiş fiyatın özeti; geleceği söylemez.</p>
+</section>
+
+{# ------------------------------------------------------------ pozisyonlar #}
+<section aria-labelledby="h-poz">
+  <div class="sec-head"><div><h2 id="h-poz">Pozisyonlar</h2></div></div>
   <div class="table-wrap">
     <table class="pf-holdings">
       <thead>
         <tr>
           <th class="l">Hisse</th>
           <th class="opt">Adet</th>
+          <th class="opt">Fiyat</th>
           <th>Değer</th>
-          <th>Son gün</th>
-          <th class="opt">12 ay</th>
-          <th class="opt">Zirveden</th>
-          <th class="opt">200 gün ort.</th>
+          <th>Pay</th>
           <th class="opt">Kâr / zarar</th>
         </tr>
       </thead>
       <tbody>
         {% for p in v.held %}
         <tr>
-          <td class="l">
-            <a class="pf-id" href="{{ p.href }}">
-              <i class="pf-badge s{{ p.slot or 0 }}" aria-hidden="true">{{ p.symbol[:4] }}</i>
-              <span>
-                <b>{{ p.symbol }}</b>
-                <small>{{ money(p.price, p.market) }}{% if p.source == 'elle' %}, elle girildi{% endif %}{% if p.name %}<span class="opt">, {{ p.name }}</span>{% endif %}</small>
-              </span>
-            </a>
-          </td>
+          <td class="l"><a class="sym" href="{{ p.href }}">{{ p.symbol }}</a></td>
           <td class="opt">{{ p.h.qty|num(4) }}</td>
-          <td>
-            <b>{{ money(p.value, p.market) }}</b>
-            <small>{{ p.weight|pct(1) }}</small>
-          </td>
-          <td class="{{ p.day_chg|sign }}">{{ pct(p.day_chg, 2, sign=True) }}</td>
-          <td class="opt {{ p.ret_12m|sign }}">{{ pct(p.ret_12m, 0, sign=True) }}</td>
-          <td class="opt">{{ pct(p.from_high, 0) }}</td>
-          <td class="opt {{ p.dist_ma200|sign }}">{% if p.dist_ma200 is defined %}{{ 'üstünde' if p.dist_ma200 > 0 else 'altında' }} <small>{{ pct(p.dist_ma200|abs, 0) }}</small>{% else %}–{% endif %}</td>
-          <td class="opt {{ p.pnl|sign }}">{% if p.pnl is defined %}{{ money(p.pnl, p.market, 0, sign=True) }} <small>{{ pct(p.pnl_pct, 0, sign=True) }}</small>{% else %}–{% endif %}</td>
+          <td class="opt">{{ money(p.price, p.market) }}</td>
+          <td><b>{{ money(p.value, p.market) }}</b></td>
+          <td>{{ p.weight|pct(1) }}</td>
+          <td class="opt {{ p.pnl|sign }}">{% if p.pnl is defined %}{{ money(p.pnl, p.market, 0, sign=True) }} <small>{{ pct(p.pnl_pct, 0, sign=True) }}</small>{% else %}<span class="muted">maliyet yok</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="pf-note muted">
-    Değer ve kâr/zarar hissenin kendi para birimiyle; "Son gün", "12 ay" ve "Zirveden" temettü ve
-    bölünmeye göre düzeltilmiş fiyattan hesaplanır.
-    {% if v.manual %}Fiyat verisi olmayan hisselerde son elle girilen fiyat kullanılır.{% endif %}
-  </p>
+  <p class="pf-note muted">Değer ve kâr/zarar hissenin kendi para birimiyle.
+    {% if v.manual %}Fiyat verisi olmayan hisselerde son elle girilen fiyat kullanılır.{% endif %}</p>
 </section>
 
-<section>
+<section aria-labelledby="h-baz">
   <div class="sec-head">
     <div>
-      <h2>Alıştan bu yana, üç bazda</h2>
+      <h2 id="h-baz">Alıştan bu yana, üç bazda</h2>
       <p>Aynı getiri nominal TL, enflasyondan arındırılmış (reel) TL ve dolar bazında.</p>
     </div>
   </div>
@@ -180,10 +271,10 @@
 {% endif %}
 
 {% if v.watch %}
-<section>
+<section aria-labelledby="h-izle">
   <div class="sec-head">
     <div>
-      <h2>İzleme listesi</h2>
+      <h2 id="h-izle">İzleme listesi</h2>
       <p>Adedi sıfır olan semboller: alım seviyesi girersen fiyat oraya indiğinde uyarı görürsün.</p>
     </div>
   </div>
@@ -197,7 +288,7 @@
           <td>{{ money(p.price, p.market) }}</td>
           <td class="opt {{ p.day_chg|sign }}">{{ pct(p.day_chg, 2, sign=True) }}</td>
           <td class="opt">{{ pct(p.from_high, 0) }}</td>
-          <td class="opt {{ p.dist_ma200|sign }}">{% if p.dist_ma200 is defined %}{{ 'üstünde' if p.dist_ma200 > 0 else 'altında' }} <small>{{ pct(p.dist_ma200|abs, 0) }}</small>{% else %}–{% endif %}</td>
+          <td class="opt {{ p.dist_ma200|sign }}">{{ pct(p.dist_ma200, 0, sign=True) }}</td>
           <td>{{ money(p.h.buy, p.market) }}</td>
         </tr>
         {% endfor %}
@@ -207,4 +298,39 @@
 </section>
 {% endif %}
 {% endif %}
+
+{# ------------------------------------------------------------ telefon bildirimi #}
+{% if push %}
+<section id="bildirim" class="pf-push" aria-labelledby="h-bildirim">
+  <div class="sec-head">
+    <div>
+      <h2 id="h-bildirim">Telefon bildirimi</h2>
+      <p>Yeni bir uyarı oluşunca telefonuna bildirim gelir. Kontrol günde iki kez yapılır ve aynı
+        durum bir kez bildirilir. Bildirimin içeriği şifreli gider; ek bir uygulama ya da hesap gerekmez.</p>
+    </div>
+  </div>
+  <div id="push" class="pf-push-box" data-key="{{ push.key }}">
+    <p class="pf-verdict" data-state>Durum okunuyor…</p>
+    <ol class="pf-push-steps" data-ios hidden>
+      <li>Safari'de alttaki Paylaş düğmesine dokun.</li>
+      <li>"Ana Ekrana Ekle"yi seç.</li>
+      <li>Ana ekrandaki Finans Radarı simgesinden siteyi aç, bu sayfaya gelip "Bildirimleri aç"a dokun.</li>
+    </ol>
+    <p class="pf-push-msg" data-msg role="status"></p>
+    <div class="pf-push-actions">
+      <button type="button" class="btn primary" data-act="on" hidden>Bu cihazda bildirimleri aç</button>
+      <button type="button" class="btn" data-act="test" hidden>Deneme bildirimi gönder</button>
+      <button type="button" class="btn" data-act="off" hidden>Bu cihazda kapat</button>
+    </div>
+    <p class="pf-push-meta muted">
+      {% if push.devices %}Kayıtlı cihaz: {% for d in push.devices %}{{ d.device }}{{ ', ' if not loop.last }}{% endfor %}.{% else %}Henüz kayıtlı cihaz yok.{% endif %}
+      {% if push.last_run %} Son kontrol: {{ push.last_run }}.{% endif %}
+      {% if push.last_sent %} Son bildirim: {{ push.last_sent }}.{% endif %}
+    </p>
+  </div>
+</section>
+{% endif %}
+
+<script src="/static/portfoy.js?v={{ STATIC_VER }}" defer></script>
+<script src="/static/push.js?v={{ STATIC_VER }}" defer></script>
 {% endblock %}

@@ -306,9 +306,9 @@ def from_form(form: Any, current: Portfolio | None = None) -> tuple[Portfolio, l
 # ------------------------------------------------------------------ fiyat geçmişi
 PRICE_SQL = {
     "abd": "SELECT date::DATE AS d, close AS c, adj_close AS a FROM us_prices "
-    "WHERE ticker = ? AND close > 0 ORDER BY date DESC LIMIT 320",
+    "WHERE ticker = ? AND close > 0 ORDER BY date DESC LIMIT 460",
     "bist": "SELECT date::DATE AS d, close AS c, adj_close AS a FROM bist_prices "
-    "WHERE symbol = ? AND close > 0 ORDER BY date DESC LIMIT 320",
+    "WHERE symbol = ? AND close > 0 ORDER BY date DESC LIMIT 460",
 }
 PRICE_TABLE = {"abd": "us_prices", "bist": "bist_prices"}
 SCREEN = {"abd": ("us_screen", "ticker"), "bist": ("bist_screen", "symbol")}
@@ -377,6 +377,228 @@ def _fx() -> tuple[Any, float | None]:
     return fx, (fx.last_value if fx else None)
 
 
+def chart_series(hist: list[dict[str, Any]], days: int = 252) -> dict[str, list[Any]] | None:
+    """Son bir yılın düzeltilmiş kapanışı ve 200 günlük ortalaması (grafik için)."""
+    n = len(hist)
+    if n < 2:
+        return None
+    pre = [0.0]
+    for r in hist:
+        pre.append(pre[-1] + r["a"])
+    out: dict[str, list[Any]] = {"d": [], "p": [], "m": []}
+    for i in range(max(0, n - days), n):
+        out["d"].append(hist[i]["d"].isoformat())
+        out["p"].append(round(hist[i]["a"], 4))
+        out["m"].append(round((pre[i + 1] - pre[i - 199]) / 200, 4) if i >= 199 else None)
+    return out
+
+
+def daily_returns(hist: list[dict[str, Any]], days: int = 126) -> dict[date, float]:
+    """Son altı ayın günlük log getirileri (tarihe göre; korelasyon için)."""
+    tail = hist[-days - 1 :]
+    return {c["d"]: math.log(c["a"] / p["a"]) for p, c in zip(tail, tail[1:], strict=False)}
+
+
+def _corr(x: list[float], y: list[float]) -> float | None:
+    n = len(x)
+    mx, my = sum(x) / n, sum(y) / n
+    sxy = sum((a - mx) * (b - my) for a, b in zip(x, y, strict=True))
+    sxx = sum((a - mx) ** 2 for a in x)
+    syy = sum((b - my) ** 2 for b in y)
+    return sxy / math.sqrt(sxx * syy) if sxx > 0 and syy > 0 else None
+
+
+def avg_correlation(held: list[dict[str, Any]], min_days: int = 40) -> tuple[float | None, int]:
+    """Hisse çiftlerinin günlük getiri korelasyonunun ortalaması ve hesaba giren hisse sayısı."""
+    series = [p["returns"] for p in held if len(p.get("returns") or {}) >= min_days]
+    pairs: list[float] = []
+    for i, a in enumerate(series):
+        for b in series[i + 1 :]:
+            common = sorted(a.keys() & b.keys())
+            if len(common) < min_days:
+                continue
+            c = _corr([a[d] for d in common], [b[d] for d in common])
+            if c is not None:
+                pairs.append(c)
+    return (sum(pairs) / len(pairs) if pairs else None), (len(series) if pairs else 0)
+
+
+def signal(p: dict[str, Any]) -> dict[str, str]:
+    """Tarama sinyali: uzun dönem trend (200 günlük ortalama) ve son 3 ayın yönü birlikte."""
+    if not p.get("chart"):
+        return {"label": "Fiyat geçmişi yok", "tone": "none", "text": ""}
+    d, r3 = p.get("dist_ma200"), p.get("ret_3m")
+    if d is None or r3 is None:
+        return {
+            "label": "Veri yetersiz",
+            "tone": "none",
+            "text": "Trend için en az 200 işlem günlük fiyat geçmişi gerekir.",
+        }
+    side = f"200 günlük ortalamanın {pct(abs(d), 0)} {'üstünde' if d >= 0 else 'altında'}"
+    text = f"Fiyat {side}; son 3 ayda {pct(r3, 0, sign=True)}."
+    if d > 0 and r3 > 0:
+        return {"label": "Güçlü trend", "tone": "pos", "text": text}
+    if d < 0 and r3 < 0:
+        return {"label": "Zayıf trend", "tone": "neg", "text": text}
+    return {"label": "Kararsız", "tone": "warn", "text": text}
+
+
+def _names(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " ve " + items[-1]
+
+
+def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, Any] | None:
+    """Portföyün risk özeti: yoğunlaşma, trend, oynaklık, birlikte hareket ve veri boşlukları."""
+    ws = [p for p in held if p.get("weight")]
+    if not ws:
+        return None
+    eff = 1 / sum(p["weight"] ** 2 for p in ws)
+    top = ws[:2]
+    top_w = sum(p["weight"] for p in top)
+    trend = [p for p in ws if p.get("dist_ma200") is not None]
+    below = [p for p in trend if p["dist_ma200"] < 0]
+    vols = [(p["weight"], p["vol_3m"]) for p in ws if p.get("vol_3m") is not None]
+    vol = sum(w * v for w, v in vols) / sum(w for w, _ in vols) if vols else None
+    corr, n_corr = avg_correlation(ws)
+    missing = [p for p in ws if not p.get("chart")]
+    over = top[0]["weight"] > rules["max_weight"]
+
+    tiles: list[dict[str, Any]] = []
+    if len(ws) > 1:
+        tone, verdict = (
+            ("warn", "Yoğunlaşma yüksek")
+            if eff < 4
+            else ("none", "Orta düzey")
+            if eff < 8
+            else ("pos", "Dağılmış")
+        )
+        tiles.append(
+            {
+                "label": "Etkin hisse sayısı",
+                "value": _num(eff, 1),
+                "verdict": verdict,
+                "tone": tone,
+                "note": f"{len(ws)} hisse var; ağırlıklar eşit olmadığı için portföy "
+                f"{_num(eff, 1)} eşit ağırlıklı hisse kadar dağınık.",
+            }
+        )
+        tiles.append(
+            {
+                "label": "En büyük iki pozisyon",
+                "value": pct(top_w, 0),
+                "verdict": f"{top[0]['symbol']} sınırın üstünde" if over else "Sınırın içinde",
+                "tone": "warn" if over else "pos",
+                "note": f"{_names([p['symbol'] for p in top])}; tek hisse sınırın "
+                f"{pct(rules['max_weight'], 0)}.",
+            }
+        )
+    if trend:
+        share = len(below) / len(trend)
+        tone, verdict = (
+            ("neg", "Trend zayıf")
+            if share > 0.5
+            else ("pos", "Trend güçlü")
+            if not below
+            else ("warn", "Karışık")
+        )
+        note = "Fiyat geçmişi olan hisselerde"
+        if missing:
+            note += f"; {_names([p['symbol'] for p in missing])} için veri yok"
+        tiles.append(
+            {
+                "label": "200 günlük ortalamanın altında",
+                "value": f"{len(below)} / {len(trend)}",
+                "verdict": verdict,
+                "tone": tone,
+                "note": note + ".",
+            }
+        )
+    if vol is not None:
+        tone, verdict = (
+            ("neg", "Çok oynak")
+            if vol > 0.6
+            else ("warn", "Oynak")
+            if vol > 0.35
+            else ("none", "Orta")
+            if vol > 0.2
+            else ("pos", "Sakin")
+        )
+        tiles.append(
+            {
+                "label": "Ortalama oynaklık (yıllık)",
+                "value": pct(vol, 0),
+                "verdict": verdict,
+                "tone": tone,
+                "note": "Son 3 ayın günlük hareketlerinden; geniş piyasa endekslerinde genelde "
+                "%15–25.",
+            }
+        )
+
+    findings: list[dict[str, str]] = []
+    if len(ws) > 1 and over:
+        w0 = top[0]["weight"]
+        findings.append(
+            {
+                "tone": "warn",
+                "title": "Risk birkaç hissede toplanmış",
+                "text": f"Portföyün {pct(top_w, 0)}'i iki hissede ({_names([p['symbol'] for p in top])}). "
+                f"{top[0]['symbol']} tek başına {pct(w0, 0)}: bu hisse %30 düşerse portföy yalnızca "
+                f"bu yüzden yaklaşık {pct(w0 * 0.3, 0)} kaybeder.",
+            }
+        )
+    if corr is not None:
+        if corr >= 0.6:
+            level, tone = (
+                "büyük ölçüde birlikte hareket ediyor; çeşitlendirmenin koruması zayıf",
+                "warn",
+            )
+        elif corr >= 0.3:
+            level, tone = "kısmen birlikte hareket ediyor", "none"
+        else:
+            level, tone = "birbirinden bağımsız hareket ediyor; çeşitlendirme işe yarıyor", "pos"
+        findings.append(
+            {
+                "tone": tone,
+                "title": "Hisseler birlikte mi hareket ediyor?",
+                "text": f"Fiyat geçmişi olan {n_corr} hissenin son altı aydaki günlük getirileri "
+                f"arasındaki ortalama korelasyon {_num(corr, 2)}: hisseler {level}.",
+            }
+        )
+    if trend:
+        deep = min(
+            (p for p in trend if p.get("from_high") is not None),
+            key=lambda p: p["from_high"],
+            default=None,
+        )
+        if below:
+            text = (
+                f"{len(trend)} hissenin {len(below)}'i uzun dönem ortalamasının altında "
+                f"({_names([p['symbol'] for p in below])})."
+            )
+            tone = "neg" if len(below) * 2 > len(trend) else "warn"
+        else:
+            text = "Fiyat geçmişi olan hisselerin hepsi uzun dönem ortalamasının üstünde."
+            tone = "pos"
+        if deep and deep["from_high"] <= -0.2:
+            text += (
+                f" En derin düşüş {deep['symbol']}: 52 haftalık zirvesinin "
+                f"{pct(-deep['from_high'], 0)} altında."
+            )
+        findings.append({"tone": tone, "title": "Trend", "text": text})
+    if missing:
+        mw = sum(p["weight"] for p in missing)
+        findings.append(
+            {
+                "tone": "none",
+                "title": "Eksik veri",
+                "text": f"{_names([p['symbol'] for p in missing])} için fiyat geçmişi yok "
+                f"(portföyün {pct(mw, 0)}'i). Bu hisselerde trend, oynaklık ve korelasyon "
+                "hesaplanamıyor; değer elle girilen fiyatla hesaplanıyor.",
+            }
+        )
+    return {"tiles": tiles, "findings": findings}
+
+
 def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, Any]:
     hist = history(h.market, h.symbol)
     tech = technicals([r["a"] for r in hist])
@@ -410,8 +632,11 @@ def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, A
         "value": value,
         "value_usd": value_usd,
         "value_try": value_try,
+        "chart": chart_series(hist),
+        "returns": daily_returns(hist) if len(hist) > 1 else {},
         **tech,
     }
+    p["signal"] = signal(p)
     if h.cost and price is not None:
         p["pnl"] = h.qty * (price - h.cost)
         p["pnl_pct"] = price / h.cost - 1
@@ -500,6 +725,7 @@ def view(pf: Portfolio | None = None, today: date | None = None) -> dict[str, An
         "has_since": any(p.get("since") for p in held),
         "mix": mix,
         "alerts": alerts(pf, held, watch, today),
+        "analysis": analysis(held, pf.rules),
         "rules": pf.rules,
     }
 
@@ -510,8 +736,18 @@ def _sum(values: Any) -> float | None:
 
 
 # ------------------------------------------------------------------ uyarılar
-def _alert(tone: str, symbol: str | None, title: str, text: str, rule: str) -> dict[str, Any]:
-    return {"tone": tone, "symbol": symbol, "title": title, "text": text, "rule": rule}
+def _alert(
+    tone: str, symbol: str | None, title: str, text: str, rule: str, event: str | None = None
+) -> dict[str, Any]:
+    # event: tek seferlik olayın günü (bildirimde aynı olay bir kez gönderilir, ertesi günkü yeniden)
+    return {
+        "tone": tone,
+        "symbol": symbol,
+        "title": title,
+        "text": text,
+        "rule": rule,
+        "event": event,
+    }
 
 
 def alerts(
@@ -646,6 +882,7 @@ def alerts(
                     f"Günlük hareket {pct(rules['move'], 0)} eşiğini aştı "
                     f"({p['price_date'].strftime('%d.%m.%Y') if p['price_date'] else ''}).",
                     "Sert günlük hareket",
+                    p["price_date"].isoformat() if p["price_date"] else None,
                 )
             )
         if (

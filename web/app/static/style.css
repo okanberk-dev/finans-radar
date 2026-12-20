@@ -477,6 +477,92 @@ table.pf-holdings { width: 100%; border-collapse: collapse; font-variant-numeric
   background: color-mix(in srgb, var(--s) 16%, var(--panel)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--s) 55%, transparent); }
 .pf-note { font-size: 13.5px; margin-top: 16px; max-width: 80ch; }
 
+/* Portföy analizi: göstergeler ve bulgular */
+.pf-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 28px 40px; }
+.pf-tile { border-top: 2px solid var(--ink); padding-top: 16px; display: flex; flex-direction: column; gap: 6px; }
+.pf-tile-label { font-size: 14px; color: var(--muted); }
+.pf-tile-value { font-size: 42px; font-weight: 750; font-stretch: 110%; letter-spacing: -0.03em; line-height: 1.05;
+  font-variant-numeric: tabular-nums; }
+.pf-tile-note { font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+.pf-verdict { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; font-size: 15px; color: var(--ink); }
+.pf-verdict::before { content: ""; width: 9px; height: 9px; border-radius: 50%; flex: none;
+  background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.pf-verdict.pos::before { background: var(--gain); box-shadow: none; }
+.pf-verdict.neg::before { background: var(--loss); box-shadow: none; }
+.pf-verdict.warn::before { background: var(--real); box-shadow: none; }
+.pf-verdict.pos, .pf-verdict.neg, .pf-verdict.warn { color: var(--ink); }
+.pf-verdict .muted { font-weight: 500; }
+.pf-findings { list-style: none; margin: 40px 0 0; padding: 0; display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 48px; }
+.pf-findings li { position: relative; padding-left: 24px; }
+.pf-findings li::before { content: ""; position: absolute; left: 0; top: 8px; width: 10px; height: 10px; border-radius: 50%;
+  background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.pf-findings li.pos::before { background: var(--gain); box-shadow: none; }
+.pf-findings li.neg::before { background: var(--loss); box-shadow: none; }
+.pf-findings li.warn::before { background: var(--real); box-shadow: none; }
+.pf-findings li.pos, .pf-findings li.neg, .pf-findings li.warn { color: var(--ink); }
+.pf-findings b { font-weight: 650; font-size: 16.5px; }
+.pf-findings p { color: var(--ink-soft); margin-top: 4px; max-width: 62ch; }
+.pf-push-link { font-size: 14.5px; font-weight: 600; color: var(--ink-soft); }
+
+/* Hisse analizi kartları */
+.pf-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.pf-card { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); padding: 24px 26px 22px;
+  display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pf-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.pf-card-head .pf-id { min-width: 0; }
+.pf-card-head .pf-id > span { min-width: 0; }
+.pf-card-head .pf-id small { display: block; color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.pf-card-val { text-align: right; font-variant-numeric: tabular-nums; flex: none; }
+.pf-card-val b { display: block; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.pf-card-val small { color: var(--muted); font-size: 13.5px; }
+.pf-card-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; }
+.pf-card-price .px { font-size: 30px; font-weight: 750; font-stretch: 108%; letter-spacing: -0.025em; line-height: 1.1; }
+.pf-card-price .pos, .pf-card-price .neg { font-weight: 650; }
+.pf-card-price .muted { font-size: 13.5px; }
+.pf-chart { height: 172px; margin: 0 -4px; }
+.pf-chart.is-empty { height: auto; min-height: 120px; margin: 0; display: grid; place-items: center; text-align: center;
+  border: 1px dashed var(--rule); border-radius: var(--radius-sm); color: var(--muted); font-size: 14px; padding: 16px 24px; }
+.pf-chart.is-empty p { max-width: 40ch; }
+.pf-chart-key { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-top: -10px; }
+.pf-chart-key span { width: 16px; border-top: 2px solid var(--s); }
+.pf-chart-key .k-ma { border-top: 2px dashed var(--muted); margin-left: 12px; }
+.pf-metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 14px 0;
+  border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft); }
+.pf-metrics dt { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.pf-metrics dd { margin: 2px 0 0; font-weight: 650; font-size: 16px; font-variant-numeric: tabular-nums; }
+.pf-signal-text { color: var(--ink-soft); font-size: 14.5px; margin-top: 4px; }
+.pf-rules { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--ink-soft); margin-top: auto; }
+.pf-rules b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+
+/* Telefon bildirimi */
+.pf-push [hidden] { display: none !important; }
+.pf-push-box { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); padding: 24px 28px;
+  display: grid; gap: 14px; justify-items: start; max-width: 760px; }
+.pf-push-steps { margin: 0; padding-left: 22px; color: var(--ink-soft); display: grid; gap: 6px; }
+.pf-push-msg { color: var(--ink-soft); }
+.pf-push-msg:empty { display: none; }
+.pf-push-msg[data-tone=pos] { color: var(--gain); }
+.pf-push-msg[data-tone=neg] { color: var(--loss); }
+.pf-push-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.pf-push-meta { font-size: 13.5px; }
+
+@media (max-width: 900px) {
+  .pf-cards, .pf-findings { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .pf-card { padding: 20px 18px 18px; gap: 14px; }
+  .pf-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 12px; }
+  .pf-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 20px; }
+  .pf-tile-value { font-size: 30px; }
+  .pf-tile-note { font-size: 12.5px; }
+  .pf-chart { height: 150px; }
+  .pf-card-price .px { font-size: 26px; }
+  .pf-push-box { padding: 20px; }
+  .pf-push-actions .btn { flex: 1 1 100%; }
+}
+
 /* Düzenleme formu */
 table.pf-edit { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 .pf-edit th { font-size: 13px; font-weight: 550; color: var(--muted); text-align: left; padding: 0 4px 10px;

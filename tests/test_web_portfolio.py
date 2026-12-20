@@ -189,3 +189,64 @@ def test_portfolio_requires_login(site):
     assert r.status_code == 303 and r.headers["location"].startswith("/giris")
     r = anon.post("/portfoy/duzenle", data={"symbol": "X"}, follow_redirects=False)
     assert r.status_code == 303
+
+
+def test_chart_series_signal_and_correlation():
+    from datetime import timedelta
+
+    d0 = date(2025, 1, 1)
+    hist = [{"d": d0 + timedelta(days=i), "a": 100.0 + i} for i in range(300)]
+    s = portfolio.chart_series(hist)
+    assert len(s["d"]) == len(s["p"]) == len(s["m"]) == 252
+    # 200 günlük ortalama: son 200 değerin ortalaması
+    assert s["m"][-1] == pytest.approx(sum(r["a"] for r in hist[-200:]) / 200)
+    assert s["d"][-1] == hist[-1]["d"].isoformat()
+    assert portfolio.chart_series(hist[:1]) is None
+    short = portfolio.chart_series(hist[:150])
+    assert len(short["p"]) == 150 and all(m is None for m in short["m"])
+
+    p = {"symbol": "ABCD", "chart": s, "dist_ma200": 0.1, "ret_3m": 0.05}
+    assert portfolio.signal(p)["label"] == "Güçlü trend"
+    assert portfolio.signal({**p, "dist_ma200": -0.1, "ret_3m": -0.2})["tone"] == "neg"
+    assert portfolio.signal({**p, "ret_3m": -0.01})["label"] == "Kararsız"
+    assert portfolio.signal({**p, "dist_ma200": None})["label"] == "Veri yetersiz"
+    assert portfolio.signal({"symbol": "ABCD", "chart": None})["label"] == "Fiyat geçmişi yok"
+
+    r = portfolio.daily_returns(hist)
+    assert len(r) == 126
+    same = {"returns": r}
+    flipped = {"returns": {k: -v for k, v in r.items()}}
+    corr, n = portfolio.avg_correlation([same, dict(same)])
+    assert corr == pytest.approx(1.0) and n == 2
+    assert portfolio.avg_correlation([same, flipped])[0] == pytest.approx(-1.0)
+    assert portfolio.avg_correlation([same]) == (None, 0)
+
+
+def test_analysis_tiles_and_findings(pf_file):
+    us = webdata.us_tickers()
+    _write(
+        pf_file,
+        [
+            {"symbol": us[0], "qty": 1000},
+            {"symbol": us[1], "qty": 1},
+            {"symbol": "YOKBU", "qty": 1, "price": 5, "price_date": "2026-12-18"},
+        ],
+    )
+    v = portfolio.view(today=date(2026, 12, 20))
+    a = v["analysis"]
+    labels = [t["label"] for t in a["tiles"]]
+    assert labels[:2] == ["Etkin hisse sayısı", "En büyük iki pozisyon"]
+    assert "200 günlük ortalamanın altında" in labels and "Ortalama oynaklık (yıllık)" in labels
+    eff = 1 / sum(p["weight"] ** 2 for p in v["held"])
+    assert a["tiles"][0]["value"] == portfolio._num(eff, 1)
+    titles = [f["title"] for f in a["findings"]]
+    assert "Risk birkaç hissede toplanmış" in titles and "Eksik veri" in titles
+    assert "Hisseler birlikte mi hareket ediyor?" in titles
+    missing = next(f for f in a["findings"] if f["title"] == "Eksik veri")
+    assert "YOKBU" in missing["text"]
+    held = {p["symbol"]: p for p in v["held"]}
+    assert held[us[0]]["chart"] and held[us[0]]["signal"]["label"]
+    assert (
+        held["YOKBU"]["chart"] is None and held["YOKBU"]["signal"]["label"] == "Fiyat geçmişi yok"
+    )
+    assert portfolio.analysis([], portfolio.DEFAULT_RULES) is None
