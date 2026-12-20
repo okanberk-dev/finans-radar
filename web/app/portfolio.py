@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import re
+import sys
 import threading
 from dataclasses import dataclass, field, fields
 from datetime import UTC, date, datetime
@@ -1124,7 +1125,7 @@ def alerts(
 
 
 def main() -> None:
-    """Uyarıları metin olarak yazar (konteynerde): python -m app.portfolio"""
+    """Uyarıları metin olarak yazar (konteynerde): python -m app.portfolio [--derin]"""
     logging.basicConfig(level=logging.WARNING)
     v = view()
     print(f"Toplam: {_num(v['total_usd'])} $  ({_num(v['total_try'], 0)} TL)")
@@ -1135,6 +1136,19 @@ def main() -> None:
         )
     for a in v["alerts"]:
         print(f"[{a['tone']}] {a['title']}: {a['text']}")
+    if "--derin" in sys.argv:
+        d = _deep(v["held"], v["market"] if len({p["market"] for p in v["held"]}) == 1 else None)
+        if d["risk"]:
+            print("Geçmiş:", d["risk"]["text"])
+            print(" ", d["risk"]["note"])
+            for t in d["risk"]["tiles"]:
+                print(f"  {t['label']}: {t['value']} ({t['verdict']})")
+        for c in d["stress"]:
+            print(
+                f"  {c['name']}: {pct(c['ret'], 0, sign=True)} / piyasa "
+                f"{pct(c['bench'], 0, sign=True)}, kapsam {pct(c['coverage'], 0)}, "
+                f"en kötü {c['worst']} {pct(c['worst_ret'], 0, sign=True)}"
+            )
 
 
 if __name__ == "__main__":
