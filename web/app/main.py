@@ -43,6 +43,7 @@ from . import (
     portfolio,
     scenario,
     sync,
+    turkce,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -204,10 +205,11 @@ templates.env.filters.update(
     tojs=to_json,
     tarih=tr_date,
     kap_baslik=kap_headline,
+    ek=turkce.ek,
 )
 # Statik dosyalar değişince tarayıcı önbelleği yenilensin: içerik özeti sürüm olarak eklenir
 STATIC_VER = hashlib.sha256(
-    b"".join((HERE / "static" / n).read_bytes() for n in ("app.js", "style.css"))
+    b"".join(p.read_bytes() for p in sorted((HERE / "static").glob("*.[jc]s*")))
 ).hexdigest()[:10]
 templates.env.globals.update(
     DISCLAIMER=config.DISCLAIMER, TERMS=glossary.TERMS, term=glossary.short, STATIC_VER=STATIC_VER

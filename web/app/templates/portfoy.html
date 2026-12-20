@@ -104,7 +104,7 @@
   {% if a.rebalance %}
   <div class="pf-sub pf-rebal">
     <h3>Tek hisse sınırına indirmek için</h3>
-    <p class="muted">Sınır portföyün {{ a.limit|pct(0) }}'i. Satış parası portföyde kalırsa sınıra inmek
+    <p class="muted">Sınır portföyün {{ a.limit|pct(0)|ek }}. Satış parası portföyde kalırsa sınıra inmek
       için gereken satış. Bir hesap, öneri değil; vergi ve komisyon dahil değil.</p>
     <div class="table-wrap">
       <table class="pf-holdings">
@@ -199,7 +199,9 @@
   <div class="pf-sub">
     <h3>Geçmiş krizlerde bu hisseler</h3>
     <p class="muted">Bugünkü ağırlıklarla, o dönemde işlem gören hisselerin kriz penceresi boyunca
-      getirisi. Hisseler o yıllarda bugünkü şirketler olmayabilir; ölçü, şoka verdikleri tepkidir.</p>
+      getirisi. Hisseler o yıllarda bugünkü şirketler olmayabilir; ölçü, şoka verdikleri tepkidir.
+      Piyasa sütunu bugünkü endeks üyelerinden türetildiği için eski yıllarda iflas eden ya da endeksten
+      çıkan şirketleri içermez ve olduğundan iyi görünür.</p>
     <div class="table-wrap">
       <table class="pf-holdings pf-stress">
         <thead>
@@ -214,13 +216,13 @@
         </thead>
         <tbody>
           {% for c in v.stress %}
-          <tr>
+          <tr{% if c.coverage < 0.15 %} class="thin"{% endif %}>
             <td class="l"><b>{{ c.name }}</b><small class="muted">{{ c.note }}</small></td>
             <td class="opt nowrap">{{ c.start|tarih }} – {{ c.end|tarih }}</td>
             <td class="{{ c.ret|sign }}"><b>{{ pct(c.ret, 0, sign=True) }}</b></td>
             <td class="{{ c.bench|sign }}">{{ pct(c.bench, 0, sign=True) }}</td>
             <td class="opt">{{ c.worst }} <small class="{{ c.worst_ret|sign }}">{{ pct(c.worst_ret, 0, sign=True) }}</small></td>
-            <td class="opt">{{ c.coverage|pct(0) }}</td>
+            <td class="opt">{{ c.coverage|pct(0) }}{% if c.symbols|length < 4 %}<small>{{ c.symbols|join(', ') }}</small>{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -250,7 +252,7 @@
         </a>
         <div class="pf-card-val">
           <b>{{ money(p.value, p.market) }}</b>
-          <small>portföyün {{ p.weight|pct(1) }}'i</small>
+          <small>portföyün {{ p.weight|pct(1)|ek }}</small>
         </div>
       </header>
 

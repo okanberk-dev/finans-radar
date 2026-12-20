@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config, curves, db, pfrisk
+from .turkce import ek
 
 log = logging.getLogger(__name__)
 
@@ -548,7 +549,7 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
             {
                 "tone": "warn",
                 "title": "Risk birkaç hissede toplanmış",
-                "text": f"Portföyün {pct(top_w, 0)}'i iki hissede ({_names([p['symbol'] for p in top])}). "
+                "text": f"Portföyün {ek(pct(top_w, 0))} iki hissede ({_names([p['symbol'] for p in top])}). "
                 f"{top[0]['symbol']} tek başına {pct(w0, 0)}: bu hisse %30 düşerse portföy yalnızca "
                 f"bu yüzden yaklaşık {pct(w0 * 0.3, 0)} kaybeder.",
             }
@@ -579,7 +580,7 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
         )
         if below:
             text = (
-                f"{len(trend)} hissenin {len(below)}'i uzun dönem ortalamasının altında "
+                f"{len(trend)} hissenin {ek(len(below))} uzun dönem ortalamasının altında "
                 f"({_names([p['symbol'] for p in below])})."
             )
             tone = "neg" if len(below) * 2 > len(trend) else "warn"
@@ -599,7 +600,7 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
                 "tone": "none",
                 "title": "Eksik veri",
                 "text": f"{_names([p['symbol'] for p in missing])} için fiyat geçmişi yok "
-                f"(portföyün {pct(mw, 0)}'i). Bu hisselerde trend, oynaklık ve korelasyon "
+                f"(portföyün {ek(pct(mw, 0))}). Bu hisselerde trend, oynaklık ve korelasyon "
                 "hesaplanamıyor; değer elle girilen fiyatla hesaplanıyor.",
             }
         )
@@ -896,7 +897,7 @@ def risk_view(
     if h.get("vol") is not None:
         parts.append(f"Yıllık oynaklık {pct(h['vol'], 0)}; geniş endekslerde genelde %15–25.")
     missing = [p["symbol"] for p in held if p["symbol"] not in h["symbols"] and p.get("weight")]
-    note = f"Hesap portföyün {pct(h['coverage'], 0)}'ini kapsıyor ({_names(h['symbols'])})."
+    note = f"Hesap portföyün {ek(pct(h['coverage'], 0), belirtme=True)} kapsıyor ({_names(h['symbols'])})."
     if missing:
         note += f" {_names(missing)} için bir yıllık fiyat geçmişi yok."
     return {"tiles": tiles, "text": " ".join(parts), "note": note}
@@ -993,7 +994,7 @@ def alerts(
                 _alert(
                     "warn",
                     s,
-                    f"{s} portföyün {pct(w, 0)}'i",
+                    f"{s} portföyün {ek(pct(w, 0))}",
                     f"Tek hisse için sınırın {pct(rules['max_weight'], 0)}. Bu hisse %30 düşerse "
                     f"portföy tek başına bu yüzden yaklaşık {pct(w * 0.3, 0)} değer kaybeder.",
                     "Tek hisse sınırı (senin kuralın)",

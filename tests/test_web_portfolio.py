@@ -364,3 +364,18 @@ def test_portfolio_history_risk_and_stress(pf_file):
     # Sayfa bölümleri
     assert portfolio.view(today=date(2026, 12, 20))["analysis"]  # deep olmadan da çalışır
     assert "history" not in portfolio.view(today=date(2026, 12, 20))
+
+
+def test_turkish_number_suffix():
+    from app.turkce import ek
+
+    cases = {
+        "%47": "%47'si", "%26": "%26'sı", "%40": "%40'ı", "%48": "%48'i", "%3": "%3'ü",
+        "%9": "%9'u", "%10": "%10'u", "%100": "%100'ü", "%0": "%0'ı", "%57,7": "%57,7'si",
+        "%12,5": "%12,5'i", "2": "2'si", "–": "–",
+    }  # fmt: skip
+    for text, want in cases.items():
+        assert ek(text) == want, text
+    assert ek("%47", belirtme=True) == "%47'sini" and ek("%26", belirtme=True) == "%26'sını"
+    assert ek("%91", belirtme=True) == "%91'ini" and ek("%3", belirtme=True) == "%3'ünü"
+    assert ek(4) == "4'ü"

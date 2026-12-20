@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from . import backtest, coverage, curves, db
+from .turkce import ek
 
 log = logging.getLogger(__name__)
 
@@ -566,7 +567,7 @@ def housing() -> list[Insight]:
                 Insight(
                     "konut",
                     "Kira getirisi",
-                    f"Türkiye ortalamasında yıllık brüt kira, konut fiyatının {pct(tr['gross_yield'])}'i; "
+                    f"Türkiye ortalamasında yıllık brüt kira, konut fiyatının {ek(pct(tr['gross_yield']))}; "
                     f"ev kendini yaklaşık {num(tr['payback_years'], 1)} yılda amorti ediyor "
                     "(vergi, bakım ve boş kalınan aylar hariç).",
                     metric=pct(tr["gross_yield"]),

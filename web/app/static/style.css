@@ -550,6 +550,7 @@ table.pf-holdings { width: 100%; border-collapse: collapse; font-variant-numeric
 .pf-sub > p { margin: 6px 0 18px; max-width: 72ch; font-size: 14.5px; }
 .pf-stress td.l { white-space: normal; min-width: 240px; }
 .pf-stress td.l small { max-width: 46ch; }
+.pf-stress tr.thin td { opacity: .62; }
 .nowrap { white-space: nowrap; }
 .pf-rebal .table-wrap { max-width: 760px; }
 
