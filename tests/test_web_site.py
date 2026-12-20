@@ -952,6 +952,7 @@ def test_query_checks_run(site, monkeypatch, capsys):
         "olaylar": [sym],
         "fiyat": [sym, "2024-01-01", "2024-02-01"],
         "sicrama_gunleri": ["2024"],
+        "abd_aylik": [webdata.us_tickers()[0]],
     }
     for name in query.CHECKS:
         monkeypatch.setattr("sys.argv", ["query", name, *args.get(name, [])])

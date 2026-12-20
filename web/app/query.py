@@ -103,6 +103,18 @@ CHECKS: dict[str, str] = {
         WHERE abs(chg) > 0.25 AND year(date) = ?::INT
         GROUP BY 1, 2 ORDER BY n DESC, date LIMIT 40
     """,
+    # ABD hissesinin son 15 ayı: ay sonu, ay içi tepe/dip ve en büyük günlük hareket
+    # (portföydeki "zirveden düşüş" uyarısının gerçek mi, hatalı bir gün mü olduğunu ayırır)
+    "abd_aylik": """
+        SELECT date_trunc('month', date)::DATE AS m, max(date)::DATE AS last_day, count(*) AS n,
+               max_by(close, date) AS close, round(max(adj_close), 2) AS hi,
+               round(min(adj_close), 2) AS lo, round(max(abs(chg)), 3) AS max_day_move
+        FROM (SELECT date, close, adj_close,
+                     adj_close / lag(adj_close) OVER (ORDER BY date) - 1 AS chg
+              FROM us_prices WHERE ticker = ?)
+        WHERE date >= (SELECT max(date) FROM us_prices) - INTERVAL 15 MONTH
+        GROUP BY 1 ORDER BY 1
+    """,
 }
 
 
