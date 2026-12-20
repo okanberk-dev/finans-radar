@@ -70,6 +70,14 @@ CHECKS: dict[str, str] = {
                acts
         FROM a WHERE a0 > 0 ORDER BY adj_ret LIMIT 40
     """,
+    # Piyasa genelinde 4 günden uzun veri boşlukları (bayram tatilleri de görünür)
+    "bosluklar": """
+        SELECT * FROM (
+          SELECT lag(d) OVER (ORDER BY d) AS before, d AS after,
+                 d - lag(d) OVER (ORDER BY d) AS days, n
+          FROM (SELECT date AS d, count(*) AS n FROM bist_prices GROUP BY 1))
+        WHERE days > 4 ORDER BY after
+    """,
     # Düzeltilmiş fiyatta günlük ±%25'i aşan hareketler (yıl bazında; limitler bunu engeller)
     "sicramalar": """
         SELECT year(date) AS y, count(*) AS n,
