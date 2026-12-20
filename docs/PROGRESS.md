@@ -1,5 +1,16 @@
 # İlerleme
 
+## 2026-12-20 (dördüncü tur)
+
+### Portföyün geçmişi, kriz testi, dengeleme
+
+- **Bu portföy son bir yılda (ADR-037):** bugünkü adetlerle bir yıllık değer eğrisi ve piyasa kıyası (başlangıç = 100), en büyük düşüş, kötü bir gün, beta, oynaklık ve tek cümlelik yorum; hangi hisselerin hesapta olduğu yazılır.
+- **Geçmiş krizlerde bu hisseler:** kriz pencerelerinde bugünkü ağırlıklarla getiri, piyasa, en çok düşen hisse ve kapsam.
+- **Dengeleme hesabı:** tek hisse sınırını aşan pozisyonda sınıra inmek için satılacak adet ve tutar.
+- **3 aylık kırılım uyarısı** ve her kartta son 3 ayın aralığı (dip, zirve, bugünkü yer) ile 200 günlük ortalama.
+- Sorgu aracına `abd_sicramalar` (düzeltilmiş ABD serisinde günlük %40'tan büyük sıçramalar) eklendi.
+- 226 test, ruff temiz.
+
 ## 2026-12-20 (üçüncü tur)
 
 ### Telefona bildirim, portföy analizi

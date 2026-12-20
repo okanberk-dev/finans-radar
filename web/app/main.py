@@ -1287,7 +1287,7 @@ def portfolio_page(request: Request) -> HTMLResponse:
     return render(
         request,
         "portfoy.html",
-        v=portfolio.view(),
+        v=portfolio.view(deep=True),
         pct=portfolio.pct,
         money=portfolio.money,
         push=push,

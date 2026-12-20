@@ -101,6 +101,29 @@
     {% endfor %}
   </ul>
   {% endif %}
+  {% if a.rebalance %}
+  <div class="pf-sub pf-rebal">
+    <h3>Tek hisse sınırına indirmek için</h3>
+    <p class="muted">Sınır portföyün {{ a.limit|pct(0) }}'i. Satış parası portföyde kalırsa sınıra inmek
+      için gereken satış. Bir hesap, öneri değil; vergi ve komisyon dahil değil.</p>
+    <div class="table-wrap">
+      <table class="pf-holdings">
+        <thead><tr><th class="l">Hisse</th><th>Şu an</th><th class="opt">Sınır</th><th>Satılacak adet</th><th>Tutar</th></tr></thead>
+        <tbody>
+          {% for r in a.rebalance %}
+          <tr>
+            <td class="l"><span class="sym">{{ r.symbol }}</span></td>
+            <td>{{ r.weight|pct(1) }}</td>
+            <td class="opt">{{ a.limit|pct(0) }}</td>
+            <td>{{ r.qty|num(2) }}</td>
+            <td>{{ money(r.amount, r.market, 0) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 {% endif %}
@@ -134,6 +157,79 @@
 </section>
 
 {% if v.held %}
+{# ------------------------------------------------------------ geçmiş ve risk #}
+{% set h = v.history %}
+{% set r = v.risk %}
+<section class="pf-history" aria-labelledby="h-gecmis">
+  <div class="sec-head">
+    <div>
+      <h2 id="h-gecmis">Bu portföy son bir yılda</h2>
+      <p>Bugünkü adetler bir yıl önce alınıp tutulsaydı değer nasıl seyrederdi, piyasayla kıyas ve
+        geçmiş krizlerde bu hisselerin tepkisi. Gerçek getirin değildir: alım satımların hesaba girmez.</p>
+    </div>
+  </div>
+  {% if h and r %}
+  <div class="pf-hist-grid">
+    <div class="pf-hist-chart">
+      <div class="pf-chart pf-chart-lg" data-history='{{ h.chart|tojson }}' role="img"
+           aria-label="Portföy ve piyasa, {{ h.start|tarih }} = 100"></div>
+      <p class="pf-chart-key" aria-hidden="true"><span class="k-port"></span>Portföy
+        {% if h.chart.b %}<span class="k-bench"></span>{{ h.bench_name }}{% endif %}</p>
+      <p class="pf-note muted">{{ h.start|tarih }} = 100.</p>
+    </div>
+    <div class="pf-tiles pf-tiles-2">
+      {% for t in r.tiles %}
+      <div class="pf-tile">
+        <p class="pf-tile-label">{{ t.label }}</p>
+        <p class="pf-tile-value">{{ t.value }}</p>
+        {% if t.verdict %}<p class="pf-verdict {{ t.tone }}">{{ t.verdict }}</p>{% endif %}
+        <p class="pf-tile-note">{{ t.note }}</p>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% if r.text %}<p class="pf-read">{{ r.text }}</p>{% endif %}
+  <p class="pf-note muted">{{ r.note }}</p>
+  {% else %}
+  <p class="empty">Hisselerin en az bir aylık fiyat geçmişi olunca portföyün değer eğrisi, en büyük
+    düşüşü ve piyasaya duyarlılığı burada görünür.</p>
+  {% endif %}
+
+  {% if v.stress %}
+  <div class="pf-sub">
+    <h3>Geçmiş krizlerde bu hisseler</h3>
+    <p class="muted">Bugünkü ağırlıklarla, o dönemde işlem gören hisselerin kriz penceresi boyunca
+      getirisi. Hisseler o yıllarda bugünkü şirketler olmayabilir; ölçü, şoka verdikleri tepkidir.</p>
+    <div class="table-wrap">
+      <table class="pf-holdings pf-stress">
+        <thead>
+          <tr>
+            <th class="l">Dönem</th>
+            <th class="opt">Tarih</th>
+            <th>Bu hisseler</th>
+            <th>Piyasa</th>
+            <th class="opt">En çok düşen</th>
+            <th class="opt">Kapsam</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in v.stress %}
+          <tr>
+            <td class="l"><b>{{ c.name }}</b><small class="muted">{{ c.note }}</small></td>
+            <td class="opt nowrap">{{ c.start|tarih }} – {{ c.end|tarih }}</td>
+            <td class="{{ c.ret|sign }}"><b>{{ pct(c.ret, 0, sign=True) }}</b></td>
+            <td class="{{ c.bench|sign }}">{{ pct(c.bench, 0, sign=True) }}</td>
+            <td class="opt">{{ c.worst }} <small class="{{ c.worst_ret|sign }}">{{ pct(c.worst_ret, 0, sign=True) }}</small></td>
+            <td class="opt">{{ c.coverage|pct(0) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+</section>
+
 {# ------------------------------------------------------------ hisse analizi #}
 <section aria-labelledby="h-hisse">
   <div class="sec-head">
@@ -182,6 +278,17 @@
         <div><dt>200 gün ort.</dt><dd class="{{ p.dist_ma200|sign }}">{{ pct(p.dist_ma200, 0, sign=True) }}</dd></div>
         <div><dt>Oynaklık</dt><dd>{{ pct(p.vol_3m, 0) }}</dd></div>
       </dl>
+
+      {% set lv = p.levels %}
+      {% if lv and lv.pos is defined %}
+      <div class="pf-range">
+        <p class="pf-range-label">Son 3 ayın aralığında{% if lv.ma200 %}<span class="muted">200 gün ort. {{ money(lv.ma200, p.market) }}</span>{% endif %}</p>
+        <div class="pf-range-bar" role="img" aria-label="Fiyat son 3 ayın aralığının %{{ (lv.pos * 100)|round|int }} noktasında">
+          <i style="--x:{{ lv.pos }}"></i>
+        </div>
+        <p class="pf-range-ends"><span>Dip {{ money(lv.low, p.market) }}</span><span>Zirve {{ money(lv.high, p.market) }}</span></p>
+      </div>
+      {% endif %}
 
       <div class="pf-signal">
         <p class="pf-verdict {{ sig.tone }}"><span class="muted">Tarama sinyali:</span> {{ sig.label }}</p>

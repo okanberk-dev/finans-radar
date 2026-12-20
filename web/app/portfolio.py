@@ -20,7 +20,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import config, curves, db
+from . import config, curves, db, pfrisk
 
 log = logging.getLogger(__name__)
 
@@ -368,6 +368,12 @@ def technicals(adj: list[float]) -> dict[str, Any]:
         mean = sum(rets) / len(rets)
         var = sum((r - mean) ** 2 for r in rets) / max(len(rets) - 1, 1)
         out["vol_3m"] = math.sqrt(var) * math.sqrt(252)
+    if n >= 64:
+        # Son 3 ayın (63 işlem günü) dibi ve zirvesi; bugün öncekilerin dışına çıktıysa kırılım
+        prev = adj[-64:-1]
+        out["low_3m"], out["high_3m"] = min(adj[-63:]), max(adj[-63:])
+        out["prev_low_3m"], out["prev_high_3m"] = min(prev), max(prev)
+        out["break_3m"] = -1 if last < min(prev) else 1 if last > max(prev) else 0
     return out
 
 
@@ -596,7 +602,23 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
                 "hesaplanamıyor; değer elle girilen fiyatla hesaplanıyor.",
             }
         )
-    return {"tiles": tiles, "findings": findings}
+    # Dengeleme: sınırı aşan pozisyonda ne kadar satılırsa sınıra iner (satış parası portföyde kalırsa)
+    limit = rules["max_weight"]
+    rebalance = []
+    if len(ws) > 1:
+        for p in ws:
+            if p["weight"] > limit and p.get("value"):
+                frac = (p["weight"] - limit) / p["weight"]
+                rebalance.append(
+                    {
+                        "symbol": p["symbol"],
+                        "market": p["market"],
+                        "weight": p["weight"],
+                        "qty": p["h"].qty * frac,
+                        "amount": p["value"] * frac,
+                    }
+                )
+    return {"tiles": tiles, "findings": findings, "rebalance": rebalance, "limit": limit}
 
 
 def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, Any]:
@@ -634,8 +656,26 @@ def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, A
         "value_try": value_try,
         "chart": chart_series(hist),
         "returns": daily_returns(hist) if len(hist) > 1 else {},
+        "hist": hist,
         **tech,
     }
+    if hist and hist[-1].get("c"):
+        # Düzeltilmiş seviyeler bugünkü fiyat ölçeğine (bölünme ve temettü sonrası karşılaştırılabilir)
+        k = hist[-1]["c"] / hist[-1]["a"]
+        lv = {
+            key: tech[src] * k
+            for key, src in (
+                ("low", "low_3m"),
+                ("high", "high_3m"),
+                ("prev_low", "prev_low_3m"),
+                ("prev_high", "prev_high_3m"),
+                ("ma200", "ma200"),
+            )
+            if tech.get(src)
+        }
+        if "low" in lv and lv["high"] > lv["low"]:
+            lv["pos"] = min(max((hist[-1]["c"] - lv["low"]) / (lv["high"] - lv["low"]), 0.0), 1.0)
+        p["levels"] = lv
     p["signal"] = signal(p)
     if h.cost and price is not None:
         p["pnl"] = h.qty * (price - h.cost)
@@ -668,8 +708,13 @@ def since_returns(
     return {"tl": tl, "real": real, "usd": usd}
 
 
-def view(pf: Portfolio | None = None, today: date | None = None) -> dict[str, Any]:
-    """Portföy sayfası için her şey: pozisyonlar, toplamlar, dağılım ve uyarılar."""
+def view(
+    pf: Portfolio | None = None, today: date | None = None, deep: bool = False
+) -> dict[str, Any]:
+    """Portföy sayfası için her şey: pozisyonlar, toplamlar, dağılım ve uyarılar.
+
+    deep: portföyün bir yıllık geçmişi ve kriz testi de hesaplanır (yalnızca portföy sayfası).
+    """
     pf = pf or load()
     today = today or date.today()
     fx, fx_now = _fx()
@@ -726,8 +771,134 @@ def view(pf: Portfolio | None = None, today: date | None = None) -> dict[str, An
         "mix": mix,
         "alerts": alerts(pf, held, watch, today),
         "analysis": analysis(held, pf.rules),
+        **(_deep(held, held[0]["market"] if held and one_market else None) if deep else {}),
         "rules": pf.rules,
     }
+
+
+AYLAR = (
+    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
+)  # fmt: skip
+
+
+def _day(d: date) -> str:
+    return f"{d.day} {AYLAR[d.month - 1]} {d.year}"
+
+
+def _dg(x: float) -> int:
+    """Küçük yüzdelerde bir ondalık (+%0 yerine +%0,4), büyüklerde tam sayı."""
+    return 1 if abs(x) < 0.095 else 0
+
+
+def _deep(held: list[dict[str, Any]], market: str | None) -> dict[str, Any]:
+    empty: dict[str, Any] = {"history": None, "stress": [], "risk": None}
+    if not market:
+        return empty
+    try:
+        hist = pfrisk.history(held, market)
+        stress = pfrisk.stress(held, market)
+    except Exception:  # risk bölümü sayfayı düşürmesin
+        log.exception("portföy geçmişi hesaplanamadı")
+        return empty
+    return {"history": hist, "stress": stress, "risk": risk_view(hist, held, market)}
+
+
+def risk_view(
+    h: dict[str, Any] | None, held: list[dict[str, Any]], market: str
+) -> dict[str, Any] | None:
+    """Geçmişin özeti: kutucuklar, tek cümlelik yorum ve kapsam notu."""
+    if not h:
+        return None
+    m = market
+    covered = [p for p in held if p["symbol"] in h["symbols"]]
+    value = sum(p["value"] for p in covered if p.get("value"))
+    bench = h["bench_name"].split(" (")[0]
+    ret, bret = h["ret"], h.get("bench_ret")
+    tiles: list[dict[str, Any]] = []
+    if bret is not None:
+        ahead = ret >= bret
+        tiles.append(
+            {
+                "label": "Son bir yıl",
+                "value": pct(ret, _dg(ret), sign=True),
+                "verdict": "Piyasanın önünde" if ahead else "Piyasanın gerisinde",
+                "tone": "pos" if ahead else "warn",
+                "note": f"Aynı dönemde {bench} {pct(bret, _dg(bret), sign=True)}.",
+            }
+        )
+    else:
+        tiles.append(
+            {
+                "label": "Son bir yıl",
+                "value": pct(ret, _dg(ret), sign=True),
+                "verdict": "Piyasa verisi yok",
+                "tone": "none",
+                "note": f"{_day(h['start'])} ile {_day(h['end'])} arası.",
+            }
+        )
+    dd = h["dd"]
+    tiles.append(
+        {
+            "label": "En büyük düşüş",
+            "value": pct(dd, 0),
+            "verdict": "Derin" if dd < -0.3 else "Orta" if dd < -0.15 else "Sınırlı",
+            "tone": "neg" if dd < -0.3 else "warn" if dd < -0.15 else "pos",
+            "note": f"{_day(h['peak'])} zirvesinden {_day(h['trough'])} dibine."
+            if dd < 0
+            else "Dönem boyunca zirveden düşüş olmadı.",
+        }
+    )
+    bad = h.get("bad_day")
+    if bad is not None:
+        tiles.append(
+            {
+                "label": "Kötü bir gün",
+                "value": pct(bad, 1),
+                "verdict": f"≈ {money(bad * value, m, 0)}" if value else "",
+                "tone": "neg" if bad < -0.04 else "warn" if bad < -0.02 else "none",
+                "note": "20 işlem gününden birinde kayıp bundan büyük oldu (en kötü %5).",
+            }
+        )
+    beta = h.get("beta")
+    if beta is not None:
+        tiles.append(
+            {
+                "label": "Piyasaya duyarlılık",
+                "value": _num(beta, 2),
+                "verdict": "Piyasadan sert"
+                if beta > 1.2
+                else "Piyasaya yakın"
+                if beta > 0.8
+                else "Piyasadan sakin",
+                "tone": "warn" if beta > 1.2 else "none" if beta > 0.8 else "pos",
+                "note": f"Beta: {bench} %1 oynadığında portföy ortalama %{_num(beta, 1)} oynadı.",
+            }
+        )
+    parts = []
+    if bret is not None:
+        diff = ret - bret
+        parts.append(
+            f"Bugünkü adetlerle tutulsaydı bu hisseler son bir yılda {pct(ret, _dg(ret), sign=True)} "
+            f"değişirdi; aynı dönemde {bench} {pct(bret, _dg(bret), sign=True)}. "
+            + (
+                f"Piyasanın {_num(abs(diff) * 100, _dg(diff))} puan "
+                f"{'önünde' if diff >= 0 else 'gerisinde'} kaldı."
+            )
+        )
+    if dd < -0.15:
+        parts.append(
+            f"Yolculuk sarsıntılıydı: zirveden dibe {pct(dd, 0)} düştü"
+            + f" ({money(h['dd_amount'], m, 0)})"
+            + "."
+        )
+    if h.get("vol") is not None:
+        parts.append(f"Yıllık oynaklık {pct(h['vol'], 0)}; geniş endekslerde genelde %15–25.")
+    missing = [p["symbol"] for p in held if p["symbol"] not in h["symbols"] and p.get("weight")]
+    note = f"Hesap portföyün {pct(h['coverage'], 0)}'ini kapsıyor ({_names(h['symbols'])})."
+    if missing:
+        note += f" {_names(missing)} için bir yıllık fiyat geçmişi yok."
+    return {"tiles": tiles, "text": " ".join(parts), "note": note}
 
 
 def _sum(values: Any) -> float | None:
@@ -870,6 +1041,31 @@ def alerts(
                     f"{s} 52 haftanın zirvesinde",
                     "Son kapanış son bir yılın en yükseği.",
                     "52 haftalık zirve",
+                )
+            )
+        br = p.get("break_3m") if "prev_low" in p.get("levels", {}) else 0
+        if br == -1:
+            out.append(
+                _alert(
+                    "neg",
+                    s,
+                    f"{s} son 3 ayın en düşüğüne indi",
+                    f"Son kapanış {money(p['hist'][-1]['c'], m)}; önceki 3 ayın en "
+                    f"düşüğü {money(p['levels']['prev_low'], m)} idi. Trend izleyen yaklaşımlar destek "
+                    "kırılımını satış tarafında okur.",
+                    "3 aylık kırılım",
+                )
+            )
+        elif br == 1:
+            out.append(
+                _alert(
+                    "pos",
+                    s,
+                    f"{s} son 3 ayın zirvesine çıktı",
+                    f"Son kapanış {money(p['hist'][-1]['c'], m)}; önceki 3 ayın en "
+                    f"yükseği {money(p['levels']['prev_high'], m)} idi. Trend izleyen yaklaşımlar direnç "
+                    "kırılımını alış tarafında okur.",
+                    "3 aylık kırılım",
                 )
             )
         d = p.get("day_chg")

@@ -261,3 +261,14 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - Her hisse kartında son bir yılın düzeltilmiş fiyatı ve 200 günlük ortalaması (fiyat çizgisi hissenin dağılımdaki rengiyle, ortalama gri kesikli; üzerine gelince tarih ve değerler), 1/3/12 aylık getiri, zirveden uzaklık, 200 günlük ortalamaya uzaklık, oynaklık, tarama sinyali ve kullanıcının seviyeleri.
 - Tarama sinyali tanımı sayfada yazar: fiyat ortalamanın üstünde ve son 3 ay artıdaysa "güçlü trend", ikisi de tersiyse "zayıf trend", karışıksa "kararsız". Geleceği söylemediği ve yatırım tavsiyesi olmadığı belirtilir.
 **Sonuçlar:** Fiyat geçmişi olmayan hisselerde kart yalnızca değer ve seviyeleri gösterir; analiz bu hisseleri "eksik veri" olarak ayrıca yazar.
+
+## ADR-037: Portföyün geçmişi, kriz testi, dengeleme ve 3 aylık kırılım (2026-12-20)
+
+**Bağlam:** Portföy analizi bugünün fotoğrafını veriyordu. Site sahibi "ben olsan ne yapardın" ve al/sat uyarıları istedi; bunun dürüst karşılığı riski geçmiş veriyle göstermek ve kendi kurallarını hesaba dökmektir.
+**Karar:**
+- **Bu portföy son bir yılda** (`web/app/pfrisk.py`): bugünkü adetler bir yıl önce alınıp tutulsaydı değerin seyri. Her hissenin düzeltilmiş serisi bugünkü kapanış ölçeğine çevrilip adetle çarpılır, ortak işlem günlerinde toplanır. Piyasa kıyası sitenin eşit ağırlıklı vekil endeksiyle (`us_ew`, `bist_ew`), ikisi de başlangıç = 100, tek eksende. Ölçüler: getiri, en büyük düşüş (tarih ve tutarla), kötü bir gün (günlük getirilerin en kötü %5'i), beta, yıllık oynaklık. Hangi hisselerin hesapta olduğu ve kapsanan ağırlık her zaman yazılır. Gerçek getiri değildir: alım satımlar hesaba girmez.
+- **Geçmiş krizlerde bu hisseler:** `crises.py` pencerelerinde (piyasaya göre ABD+küresel ya da TR+küresel) bugünkü ağırlıklarla, o dönemde işlem gören hisselerin pencere getirisi; taban, pencereden önceki son kapanış. Pencere sonunda işlem görmeyen hisse atlanır, kapsam satırda gösterilir.
+- **Dengeleme hesabı:** tek hisse sınırını aşan pozisyonda sınıra inmek için satılacak adet ve tutar, satış parası portföyde kalırsa (yeni pay = sınır). "Bir hesap, öneri değil" notuyla; vergi ve komisyon dahil değil.
+- **3 aylık kırılım uyarısı:** son kapanış önceki 63 işlem gününün en düşüğünün altına inerse olumsuz, en yükseğinin üstüne çıkarsa olumlu uyarı (trend izleyen yaklaşımların okuduğu destek/direnç kırılımı). Kartta son 3 ayın aralığı ve 200 günlük ortalama, düzeltilmiş seriden bugünkü fiyat ölçeğine çevrilerek gösterilir.
+- Ağır hesaplar yalnızca portföy sayfasında (`view(deep=True)`); ana sayfa ve bildirim görevi çalıştırmaz. Hesap hatası sayfayı düşürmez, bölüm boş kalır.
+**Sonuçlar:** Fiyat geçmişi olmayan hisseler bu bölümlerde yer almaz; veri çekme anahtarları girilip izleme listesi dolunca kapsam kendiliğinden genişler.

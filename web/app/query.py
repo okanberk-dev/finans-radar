@@ -115,6 +115,17 @@ CHECKS: dict[str, str] = {
         WHERE date >= (SELECT max(date) FROM us_prices) - INTERVAL 15 MONTH
         GROUP BY 1 ORDER BY 1
     """,
+    # Düzeltilmiş seride günlük %40'tan büyük sıçrama: çoğunlukla işlenmemiş bölünme ya da veri hatası
+    "abd_sicramalar": """
+        SELECT ticker, date::DATE AS date, round(prev, 2) AS prev_adj, round(adj_close, 2) AS adj,
+               round(close, 2) AS close, round(adj_close / prev - 1, 3) AS chg
+        FROM (SELECT ticker, date, close, adj_close,
+                     lag(adj_close) OVER (PARTITION BY ticker ORDER BY date) AS prev
+              FROM us_prices)
+        WHERE prev > 0 AND abs(adj_close / prev - 1) > 0.4
+        ORDER BY abs(adj_close / prev - 1) DESC
+        LIMIT 40
+    """,
 }
 
 

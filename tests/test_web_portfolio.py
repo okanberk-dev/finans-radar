@@ -135,6 +135,8 @@ def test_portfolio_pages(client, pf_file):
     assert r.status_code == 200
     assert "Uyarılar" in r.text and us[0] in r.text and "tarama sinyali" in r.text
     assert 'href="/portfoy" class="on"' in r.text
+    assert "Bu portföy son bir yılda" in r.text and "data-history=" in r.text
+    assert "Geçmiş krizlerde bu hisseler" in r.text and "Son 3 ayın aralığında" in r.text
     home = client.get("/")
     assert home.status_code == 200 and 'class="pf-strip"' in home.text
     r = client.get("/portfoy/duzenle")
@@ -250,3 +252,115 @@ def test_analysis_tiles_and_findings(pf_file):
         held["YOKBU"]["chart"] is None and held["YOKBU"]["signal"]["label"] == "Fiyat geçmişi yok"
     )
     assert portfolio.analysis([], portfolio.DEFAULT_RULES) is None
+
+
+def test_three_month_break_levels_and_alert(pf_file, monkeypatch):
+    from datetime import timedelta
+
+    assert "break_3m" not in portfolio.technicals([100.0] * 63)
+    assert portfolio.technicals([100.0] * 70 + [101.0])["break_3m"] == 1
+    assert portfolio.technicals([100.0] * 70 + [99.0])["break_3m"] == -1
+    assert portfolio.technicals([100.0, 90.0] * 40 + [95.0])["break_3m"] == 0
+
+    # Düzeltilmiş seri, kapanışın yarısı (ör. 2'ye 1 bölünme sonrası): seviyeler fiyat ölçeğine çevrilir
+    d0 = date(2026, 6, 1)
+    hist = [{"d": d0 + timedelta(days=i), "a": 100.0, "c": 200.0} for i in range(80)]
+    hist[-1] = {**hist[-1], "a": 80.0, "c": 160.0}
+    monkeypatch.setattr(portfolio, "history", lambda m, s: hist if s == "ABCD" else [])
+    _write(pf_file, [{"symbol": "ABCD", "qty": 1}, {"symbol": "WXYZ", "qty": 1, "price": 10}])
+    v = portfolio.view(today=date(2026, 8, 20))
+    p = next(p for p in v["held"] if p["symbol"] == "ABCD")
+    assert p["levels"]["prev_low"] == pytest.approx(200) and p["levels"]["low"] == pytest.approx(
+        160
+    )
+    assert p["levels"]["pos"] == 0
+    alert = next(a for a in v["alerts"] if a["rule"] == "3 aylık kırılım")
+    assert alert["title"] == "ABCD son 3 ayın en düşüğüne indi" and alert["tone"] == "neg"
+    assert "$160,00" in alert["text"] and "$200,00" in alert["text"]
+
+
+def test_rebalance_brings_weight_to_limit(pf_file):
+    us = webdata.us_tickers()
+    _write(pf_file, [{"symbol": us[0], "qty": 1000}, {"symbol": us[1], "qty": 1}])
+    v = portfolio.view(today=date(2026, 12, 20))
+    a = v["analysis"]
+    big = v["held"][0]
+    (r,) = a["rebalance"]
+    assert r["symbol"] == big["symbol"] and a["limit"] == 0.25
+    frac = (big["weight"] - 0.25) / big["weight"]
+    assert r["qty"] == pytest.approx(1000 * frac) and r["amount"] == pytest.approx(
+        big["value"] * frac
+    )
+    # Satış parası portföyde kalınca hissenin yeni payı tam sınır olur
+    assert (big["value"] - r["amount"]) / v["total_usd"] == pytest.approx(0.25)
+
+
+def test_max_drawdown_math():
+    from app import pfrisk
+
+    days = [date(2026, 1, i) for i in range(1, 6)]
+    dd = pfrisk._max_drawdown([100.0, 120.0, 90.0, 130.0, 65.0], days)
+    assert dd["dd"] == pytest.approx(-0.5) and dd["dd_amount"] == pytest.approx(-65)
+    assert (dd["peak"], dd["trough"]) == (days[3], days[4])
+    assert pfrisk._max_drawdown([1.0, 2.0, 3.0], days[:3])["dd"] == 0
+
+
+def test_portfolio_history_risk_and_stress(pf_file):
+    from app import crises, db, pfrisk
+
+    us = webdata.us_tickers()
+    _write(
+        pf_file,
+        [
+            {"symbol": us[0], "qty": 100},
+            {"symbol": us[1], "qty": 50},
+            {"symbol": "YOKBU", "qty": 2, "price": 50, "price_date": "2026-12-18"},
+        ],
+    )
+    v = portfolio.view(today=date(2026, 12, 20), deep=True)
+    h, r = v["history"], v["risk"]
+    held = {p["symbol"]: p for p in v["held"]}
+    assert set(h["symbols"]) == {us[0], us[1]}
+    assert h["coverage"] == pytest.approx(held[us[0]]["weight"] + held[us[1]]["weight"])
+    c = h["chart"]
+    assert len(c["d"]) == len(c["p"]) == len(c["b"]) == pfrisk.DAYS + 1
+    assert c["p"][0] == 100 and c["b"][0] == 100
+    assert c["p"][-1] / 100 - 1 == pytest.approx(h["ret"], abs=1e-4)
+    # Son gün değeri bugünkü adetlerle bugünkü değer
+    covered = held[us[0]]["value"] + held[us[1]]["value"]
+    assert h["dd"] <= 0 and h["peak"] <= h["trough"] and h["dd_amount"] <= 0
+    assert h["bench_ret"] is not None and h["beta"] is not None and h["vol"] > 0
+    assert h["bad_day"] < 0
+    labels = [t["label"] for t in r["tiles"]]
+    assert labels == ["Son bir yıl", "En büyük düşüş", "Kötü bir gün", "Piyasaya duyarlılık"]
+    assert "YOKBU" in r["note"] and "puan" in r["text"]
+    bad = next(t for t in r["tiles"] if t["label"] == "Kötü bir gün")
+    assert portfolio.money(h["bad_day"] * covered, "abd", 0) in bad["verdict"]
+
+    # Kriz testi: her pencere bugünkü ağırlıklarla, en yeniden eskiye
+    st = v["stress"]
+    names = {x["name"] for x in crises.for_market("abd")}
+    assert st and all(x["name"] in names for x in st)
+    assert [x["start"] for x in st] == sorted((x["start"] for x in st), reverse=True)
+    x = st[0]
+    w0, w1 = held[us[0]]["weight"], held[us[1]]["weight"]
+
+    def window_ret(sym):
+        a0 = db.one(
+            "SELECT adj_close FROM us_prices WHERE ticker = ? AND date < ? ORDER BY date DESC LIMIT 1",
+            [sym, x["start"]],
+        )["adj_close"]
+        a1 = db.one(
+            "SELECT adj_close FROM us_prices WHERE ticker = ? AND date <= ? ORDER BY date DESC LIMIT 1",
+            [sym, x["end"]],
+        )["adj_close"]
+        return a1 / a0 - 1
+
+    expect = (w0 * window_ret(us[0]) + w1 * window_ret(us[1])) / (w0 + w1)
+    assert x["ret"] == pytest.approx(expect)
+    assert x["coverage"] == pytest.approx(w0 + w1) and x["bench"] is not None
+    assert x["worst_ret"] == pytest.approx(min(window_ret(us[0]), window_ret(us[1])))
+
+    # Sayfa bölümleri
+    assert portfolio.view(today=date(2026, 12, 20))["analysis"]  # deep olmadan da çalışır
+    assert "history" not in portfolio.view(today=date(2026, 12, 20))

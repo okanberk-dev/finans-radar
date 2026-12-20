@@ -536,6 +536,33 @@ table.pf-holdings { width: 100%; border-collapse: collapse; font-variant-numeric
 .pf-rules { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--ink-soft); margin-top: auto; }
 .pf-rules b { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
 
+/* Geçmiş ve risk */
+.pf-hist-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+.pf-chart.pf-chart-lg { height: 300px; }
+.pf-chart-key .k-port { border-top: 2px solid var(--ink); }
+.pf-hist-chart .pf-chart-key { margin-top: 6px; flex-wrap: wrap; }
+.pf-chart-key .k-bench { border-top: 2px dashed var(--muted); margin-left: 12px; }
+.pf-tiles.pf-tiles-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 32px; }
+.pf-tiles-2 .pf-tile-value { font-size: 34px; }
+.pf-read { margin-top: 32px; font-size: 17px; line-height: 1.6; color: var(--ink); max-width: 72ch; }
+.pf-sub { margin-top: 48px; }
+.pf-sub h3 { font-size: 19px; font-weight: 700; }
+.pf-sub > p { margin: 6px 0 18px; max-width: 72ch; font-size: 14.5px; }
+.pf-stress td.l { white-space: normal; min-width: 240px; }
+.pf-stress td.l small { max-width: 46ch; }
+.nowrap { white-space: nowrap; }
+.pf-rebal .table-wrap { max-width: 760px; }
+
+/* Kartta 3 aylık aralık */
+.pf-range { display: grid; gap: 8px; }
+.pf-range-label { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--ink-soft); }
+.pf-range-bar { position: relative; height: 6px; border-radius: 3px; background: var(--rule-soft);
+  box-shadow: inset 0 0 0 1px var(--rule); }
+.pf-range-bar i { position: absolute; top: 50%; left: calc(var(--x) * 100%); width: 14px; height: 14px;
+  border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px var(--panel); transform: translate(-50%, -50%); }
+.pf-range-ends { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted);
+  font-variant-numeric: tabular-nums; }
+
 /* Telefon bildirimi */
 .pf-push [hidden] { display: none !important; }
 .pf-push-box { background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius); padding: 24px 28px;
@@ -549,7 +576,8 @@ table.pf-holdings { width: 100%; border-collapse: collapse; font-variant-numeric
 .pf-push-meta { font-size: 13.5px; }
 
 @media (max-width: 900px) {
-  .pf-cards, .pf-findings { grid-template-columns: minmax(0, 1fr); }
+  .pf-cards, .pf-findings, .pf-hist-grid { grid-template-columns: minmax(0, 1fr); }
+  .pf-chart.pf-chart-lg { height: 240px; }
 }
 @media (max-width: 760px) {
   .pf-card { padding: 20px 18px 18px; gap: 14px; }
@@ -558,6 +586,9 @@ table.pf-holdings { width: 100%; border-collapse: collapse; font-variant-numeric
   .pf-tile-value { font-size: 30px; }
   .pf-tile-note { font-size: 12.5px; }
   .pf-chart { height: 150px; }
+  .pf-stress td.l { min-width: 0; }
+  .pf-stress th, .pf-stress td { padding-left: 10px; padding-right: 10px; }
+  .pf-tiles-2 .pf-tile-value { font-size: 30px; }
   .pf-card-price .px { font-size: 26px; }
   .pf-push-box { padding: 20px; }
   .pf-push-actions .btn { flex: 1 1 100%; }
