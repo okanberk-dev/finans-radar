@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Çıkarımlar{% endblock %}
+{% block content %}
+<section>
+  <div class="page-head">
+    <div>
+      <h1>Veri ne söylüyor?</h1>
+      <p class="lede">
+        Sitedeki verilerden kurallarla üretilen gözlemler: enflasyon, faiz ve dolar; hangi varlığın
+        satın alma gücünü koruduğu; borsanın genişliği ve değerlemesi; konut ve otomobil.
+        Her kartta kaynağı ve dönemi yazar; ayrıntısı bağlantıdaki sayfadadır.
+        Bunlar tarama sinyalidir: bir durumu tarif eder, al ya da sat demez.
+      </p>
+    </div>
+  </div>
+</section>
+
+{% if not groups %}
+  <p class="empty">Gözlem üretecek veri henüz yok. Veri sayfasından senkronun durumuna bakabilirsiniz.</p>
+{% endif %}
+
+{% for g in groups %}
+<section class="ins-group" id="{{ g.key }}">
+  <div class="sec-head"><div><h2>{{ g.label }}</h2></div></div>
+  <div class="ins-grid">
+  {% for i in g['items'] %}
+    <article class="ins {{ i.tone }}">
+      <div class="ins-head">
+        <h3>{{ i.title }}</h3>
+        {% if i.metric %}<b class="ins-metric {{ i.tone }}">{{ i.metric }}</b>{% endif %}
+      </div>
+      <p>{{ i.text }}</p>
+      {% if i['items'] %}
+      <ul class="ins-list">
+        {% for it in i['items'] %}
+        <li>
+          {% if it.href %}<a href="{{ it.href }}">{{ it.label }}</a>{% else %}<span>{{ it.label }}</span>{% endif %}
+          {% if it.value %}<b class="{{ it.tone or '' }}">{{ it.value }}</b>{% endif %}
+          {% if it.note %}<small class="muted">{{ it.note }}</small>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <div class="ins-foot">
+        {% if i.basis %}<span class="muted">{{ i.basis }}</span>{% endif %}
+        {% if i.link %}<a href="{{ i.link }}">Ayrıntı →</a>{% endif %}
+      </div>
+    </article>
+  {% endfor %}
+  </div>
+</section>
+{% endfor %}
+
+<p class="small muted" style="max-width:86ch; margin-top:28px">
+  Gözlemler her senkrondan sonra yeniden hesaplanır. Reel hesaplarda TÜFE kullanılır; son açıklanan
+  aydan sonraki günler için son aylık artış hızıyla tahmin yapılır. Geçmiş getiri gelecek için
+  güvence değildir. {{ DISCLAIMER }}
+</p>
+{% endblock %}

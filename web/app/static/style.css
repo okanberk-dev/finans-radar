@@ -358,3 +358,21 @@ details.years ol.daylist > li:last-child { border-bottom: 0; }
 .depth { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
 .depth span { color: var(--muted, #667); white-space: nowrap; }
 .depth b { color: inherit; font-weight: 600; margin-right: 3px; }
+
+/* Çıkarımlar */
+.ins-group { margin-top: 30px; }
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 12px; }
+.ins { background: var(--panel); border: 1px solid var(--rule); border-left: 4px solid var(--rule); border-radius: 6px;
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ins.pos { border-left-color: var(--gain); } .ins.neg { border-left-color: var(--loss); }
+.ins.warn { border-left-color: var(--real); }
+.ins .ins-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ins h3 { font-size: 15px; }
+.ins p { color: var(--ink-soft); line-height: 1.5; }
+.ins-metric { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ins-metric.neutral, .ins-metric.warn { color: var(--ink); }
+.ins-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--rule-soft); }
+.ins-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--rule-soft); }
+.ins-list li b { font-variant-numeric: tabular-nums; }
+.ins-list li small { grid-column: 1 / -1; }
+.ins .ins-foot { margin-top: auto; display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; flex-wrap: wrap; }

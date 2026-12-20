@@ -785,3 +785,146 @@ def test_coverage_reports_first_last_and_entities(site):
     depth = coverage.yearly_depth("bist_prices", "date", "symbol")
     # Borsadan çıkan hisse çıktığı yıldan sonra sayılmaz
     assert depth[0]["entities"] == webdata.N_BIST and depth[-1]["entities"] == webdata.N_BIST - 1
+
+
+# ----------------------------------------------------------------- çıkarımlar
+def _insight(groups, title):
+    for g in groups:
+        for i in g["items"]:
+            if i["title"] == title:
+                return i
+    return None
+
+
+def test_insights_from_synthetic_data(site):
+    from app import insights
+
+    groups = insights.build()
+    keys = [g["key"] for g in groups]
+    assert keys[:2] == ["para", "varlik"] and "bist" in keys and "strateji" in keys
+    # TÜFE ayda %2: yıllık %26,8; politika faizi %50 -> reel faiz (1,5 / 1,268) - 1
+    infl = _insight(groups, "Enflasyon")
+    assert infl["metric"] == "%26,8" and "yatay" in infl["text"]
+    real = _insight(groups, "Reel faiz")
+    assert real["tone"] == "pos"
+    assert real["metric"] == insights.pct(1.5 / 1.02**12 - 1, sign=True)
+    assert _insight(groups, "Dolar, son 12 ayda")["basis"].endswith("18 Aralık 2026")
+    strat = _insight(groups, "Strateji testi özeti")
+    assert "geleceğe" not in strat["text"] and "işe yaramayabilir" in strat["text"]
+    # Türkçe biçim: ondalık virgül, eksi işareti
+    assert insights.pct(-0.0512) == "−%5,1" and insights.pct(0.5, 0, sign=True) == "+%50"
+
+
+def test_insights_page_renders(client):
+    r = client.get("/cikarimlar")
+    assert r.status_code == 200
+    assert "Veri ne söylüyor?" in r.text and "Reel faiz" in r.text
+    assert config.DISCLAIMER in r.text and "tarama sinyali" in r.text
+    assert 'href="/cikarimlar" class="on"' in r.text
+
+
+def test_insights_cover_housing_cars_screen_and_warnings(scratch_site, site):
+    from app import insights
+
+    for name in ("cpi", "usdtry", "bist_prices"):
+        shutil.copy(site / f"{name}.parquet", scratch_site / f"{name}.parquet")
+    last = webdata.END
+    screen = [
+        {
+            "symbol": f"S{i:02d}",
+            "trade_date": last,
+            "liquid": True,
+            "dist_ma200": 0.1 if i < 30 else -0.1,  # 30 / 40 ortalamanın üzerinde
+            "ret_12m": 0.6 if i < 10 else 0.1,  # 10 / 40 enflasyonu geçti
+            "pe": 8.0 + i,
+            "pb": 0.5 if i < 4 else 2.0,
+        }
+        for i in range(40)
+    ]
+    kfe = [
+        {
+            "region_code": code,
+            "region": name,
+            "month": date(2026, 10, 1),
+            "kfe": 100.0,
+            "chg_12m_nominal": 0.3,
+            "chg_12m_real": real,
+        }
+        for code, name, real in (
+            ("TR", "Türkiye", -0.02),
+            ("TR10", "İstanbul", 0.03),
+            ("TR31", "İzmir", -0.01),
+            ("TRC", "Güneydoğu Anadolu", -0.08),
+        )
+    ]
+    il = [
+        {
+            "il_key": "TR",
+            "il": "Türkiye",
+            "month": date(2026, 7, 1),
+            "gross_yield": 0.055,
+            "payback_years": 18.2,
+        }
+    ]
+    kasko = [
+        {"list_month": date(2025, 11, 1), "index_value": 100.0, "pairs": 1000},
+        {"list_month": date(2025, 12, 1), "index_value": 100.5, "pairs": 1000},
+        *[
+            {"list_month": date(2026, m, 1), "index_value": 100.0 + m, "pairs": 1000}
+            for m in range(1, 12)
+        ],
+    ]
+    brands = [
+        {"brand": f"Marka{i}", "median_real_12m": 0.05 - i * 0.02, "models": 9} for i in range(7)
+    ]
+    opps = [
+        {
+            "market": "BIST",
+            "symbol": f"S{i:02d}",
+            "rank": i + 1,
+            "composite_score": 0.9 - i / 50,
+            "reasons": "Düşük F/K",
+        }
+        for i in range(6)
+    ]
+    for name, rows_ in (
+        ("bist_screen", screen),
+        ("konut_kfe", kfe),
+        ("konut_il", il),
+        ("kasko_index", kasko),
+        ("kasko_brand_retention", brands),
+        ("opportunities", opps),
+    ):
+        pq.write_table(pa.Table.from_pylist(rows_), scratch_site / f"{name}.parquet")
+    db.reload()
+
+    groups = insights.build()
+    breadth = _insight(groups, "Piyasa genişliği")
+    assert breadth["metric"] == "%75" and breadth["tone"] == "pos"
+    beat = _insight(groups, "Enflasyonu yenen hisseler")
+    assert "40 hisseden 10 tanesi" in beat["text"] and beat["tone"] == "neg"
+    val = _insight(groups, "Değerleme")
+    assert val["metric"] == "PD/DD 2,00" and "4 hisse defter değerinin altında" in val["text"]
+    top = _insight(groups, "BIST: skoru en yüksek beş hisse")
+    assert [x["label"] for x in top["items"]] == ["S00", "S01", "S02", "S03", "S04"]
+    assert top["items"][0]["href"] == "/bist/S00"
+    house = _insight(groups, "Konut fiyatları (reel)")
+    assert house["metric"] == "−%2,0" and "İstanbul (+%3,0)" in house["text"]
+    assert "Güneydoğu Anadolu (−%8,0)" in house["text"]
+    assert _insight(groups, "Kira getirisi")["metric"] == "%5,5"
+    assert _insight(groups, "İkinci el araç değerleri")["basis"].endswith("Kasım 2026")
+    assert "Marka0 (+%5,0)" in _insight(groups, "Değerini en iyi koruyan markalar")["text"]
+    # KAP bilançosu ve haber tablosu yok: veri uyarıları en başta
+    assert groups[0]["key"] == "veri"
+    titles = {i["title"] for i in groups[0]["items"]}
+    assert {"BIST bilançoları eksik", "Haber akışı yok"} <= titles
+    stale = insights.data_warnings(today=last + timedelta(days=10))
+    assert any(i.title == "Fiyatlar güncel değil" for i in stale)
+
+
+def test_insights_without_data(scratch_site, client):
+    from app import insights
+
+    assert insights.build() == []
+    r = client.get("/cikarimlar")
+    assert r.status_code == 200 and "Gözlem üretecek veri henüz yok" in r.text

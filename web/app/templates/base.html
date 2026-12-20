@@ -26,6 +26,7 @@
     </a>
     <nav class="main" aria-label="Bölümler">
       <a href="/" class="{{ 'on' if active == 'index' }}">Radar</a>
+      <a href="/cikarimlar" class="{{ 'on' if active == 'cikarimlar' }}">Çıkarımlar</a>
       <a href="/bist" class="{{ 'on' if market == 'bist' and active in ('list', 'detail') }}">BIST</a>
       <a href="/abd" class="{{ 'on' if market == 'abd' and active in ('list', 'detail') }}">ABD</a>
       <a href="/senaryo" class="{{ 'on' if active == 'senaryo' }}">Ya alsaydım?</a>

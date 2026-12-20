@@ -190,3 +190,10 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 **Karar:** Coolify çalıştırıcısındaki gece işi (`kap-rapor-gecmisi`) ve istek dosyasından gelen KAP komutları `KAP_MAX_REPORTS=2000` ile çalışır. İstekler arası 3 saniyelik bekleme, tek bağlantı ve açıklayıcı User-Agent değişmedi; KAP'a giden anlık yük aynıdır, yalnızca gece işi daha uzun sürer (yaklaşık 2 saat, Türkiye saatiyle 00:15'ten sonra, trafiğin en düşük olduğu saatler). Var olan raporlar yeniden indirilmez.
 **Sonuçlar:** Geçmiş yaklaşık iki haftada dolar; sonra gece işi yalnızca yeni raporları çeker ve birkaç dakikada biter. KAP hız sınırı uyarısı (429/403) gelirse bağlayıcı o geceyi bitirir; o durumda sınır yeniden 800'e indirilmelidir. Actions'taki (artık elle tetiklenen) iş akışları eski değerde bırakıldı.
 
+## ADR-029: Çıkarımlar sayfası (2026-12-20)
+
+**Bağlam:** Site çok sayıda tablo ve grafik gösteriyor ama "bunlardan ne çıkıyor?" sorusunu kullanıcıya bırakıyordu.
+**Karar:** `/cikarimlar` sayfası (`web/app/insights.py`) yerel kopyadan kurallı, rakamlı gözlemler üretir: enflasyonun yönü (yıllık ile son üç ayın yıllıklandırılmışı), reel politika faizi, doların reel değişimi (1 ve 5 yıl), enflasyonu yenen varlıklar, BIST ve ABD vekil endekslerinin reel ve dolar bazlı getirisi ile reel zirveden uzaklığı, piyasa genişliği (200 günlük ortalamanın üzerindeki likit hisse payı), enflasyonu yenen hisse payı, ortanca PD/DD ve F/K, tarama skorunun ilk beşi, konutta reel değişim ve kira getirisi, kasko değerlerinde reel değişim ve markalar, strateji testinin özeti ve veri uyarıları.
+- Her gözlem kaynağını ve dönemini yazar; verisi olmayan gözlem atlanır, bir gözlemin hatası sayfayı düşürmez.
+- Cümleler durumu tarif eder, al/sat demez; sayfa "tarama sinyali" ve "yatırım tavsiyesi değildir" notlarını taşır.
+- Model ya da dış servis kullanılmaz (ücretsiz, açıklanabilir, testle sabitlenebilir). Sonuçlar senkron nesli ve gün değişene kadar önbellekte tutulur.

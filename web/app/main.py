@@ -29,6 +29,7 @@ from . import (
     curves,
     db,
     glossary,
+    insights,
     moves,
     scenario,
     sync,
@@ -1181,6 +1182,11 @@ def cars(request: Request, q: str = "") -> HTMLResponse:
             [like],
         )
     return render(request, "otomobil.html", idx=idx, brands=brands, models=models, q=q)
+
+
+@app.get("/cikarimlar", response_class=HTMLResponse)
+def inferences(request: Request) -> HTMLResponse:
+    return render(request, "cikarimlar.html", groups=insights.build())
 
 
 @app.get("/veri", response_class=HTMLResponse)
