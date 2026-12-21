@@ -18,7 +18,8 @@ from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext, bu
 from finans_radar.ingest.registry import register
 
 API = "https://api.massive.com"
-# Bir uçta en çok bu kadar sayfa (1000 satırlık): bir ayın temettüleri ~35 sayfa
+# Bir uçta en çok bu kadar sayfa (1000 satırlık); bir ayın temettüleri ya da iki yılın bölünmeleri
+# bunun çok altındadır, sınır yalnızca beklenmeyen döngüyü keser
 MAX_PAGES = 120
 
 log = logging.getLogger(__name__)
@@ -138,7 +139,7 @@ class Massive(Connector):
     def _paginate(
         self,
         path: str,
-        params: dict,
+        params: dict | None,
         date_field: str | None = None,
         max_pages: int = MAX_PAGES,
     ) -> Iterator[dict]:
@@ -146,12 +147,13 @@ class Massive(Connector):
 
         21 Aralık'ta iki yıllık bölünme geri doldurması saatlerce aynı uca istek attı (dakikada 5
         istek sınırında ~12 sn arayla, binlerce sayfa): iki yılın bölünmeleri birkaç sayfadır.
+        Kök neden imlecin kaybolmasıydı (aşağıda `params = None`, ADR-043); korumalar kalır.
         Bu yüzden (1) daha önce görülen `next_url` tekrar gelirse, (2) `date_field` verildiyse
         sayfadaki hiçbir satır istenen tarih aralığında değilse (süzgeç uygulanmıyor demektir),
         (3) `max_pages` aşılırsa sayfalama durur ve uyarı yazılır.
         """
-        lo = params.get(f"{date_field}.gte") if date_field else None
-        hi = params.get(f"{date_field}.lte") if date_field else None
+        lo = (params or {}).get(f"{date_field}.gte") if date_field else None
+        hi = (params or {}).get(f"{date_field}.lte") if date_field else None
         url: str | None = f"{API}{path}"
         seen: set[str] = set()
         pages = 0
@@ -188,7 +190,10 @@ class Massive(Connector):
                 return
             seen.add(nxt)
             url = nxt
-            params = {}  # next_url sorgu parametrelerini zaten içerir
+            # next_url imleci kendi sorgusundadır. None olmalı: httpx boş sözlükte URL'deki sorguyu
+            # siler, imleç kaybolur ve ikinci sayfa süzgeçsiz listenin başı olur (21.12.2026'ya
+            # kadar her liste bu yüzden ilk 1000 satırda kesiliyordu, ADR-043)
+            params = None
 
     def _fetch_us_splits(self, ctx: FetchContext) -> Iterator[Batch]:
         rows = list(
@@ -210,8 +215,8 @@ class Massive(Connector):
     def _fetch_us_dividends(self, ctx: FetchContext) -> Iterator[Batch]:
         """Temettüler takvim ayı ayı (yeniden eskiye).
 
-        Uç bütün ABD'yi sayfalar (ayda ~35 sayfa) ve ücretsiz plan dakikada 5 istek verir: iki
-        yıllık aylık geri doldurma her ay ~3 saat sürüp kuyruğu tıkıyordu. Artık tamamlanmış ve
+        Uç bütün ABD'yi sayfalar ve ücretsiz plan dakikada 5 istek verir: iki yıllık aylık geri
+        doldurma her ay ~3 saat sürüp kuyruğu tıkıyordu. Artık tamamlanmış ve
         daha önce indirilmiş aylar (ya da onları kapsayan eski `window=` dosyaları) atlanır; son
         iki ay her çalıştırmada yeniden çekilir (düzeltmeler için). Temettüler pipeline'da
         (ticker, ex_dividend_date, tutar, tür) ile tekilleşir.

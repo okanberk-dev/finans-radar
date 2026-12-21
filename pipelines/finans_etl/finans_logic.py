@@ -2124,5 +2124,16 @@ def kap_disclosures(df: DataFrame) -> DataFrame:
     ).where(F.col("symbol") != "")
 
 
+def kap_report_dates(df: DataFrame) -> DataFrame:
+    """Finansal rapor takvimi, her ilgili hisse için bir satır (içerik yok, ADR-043).
+
+    Aynı dönem için birden çok bildirim olabilir (tablolar ayrı ayrı, konsolide ve solo, düzeltme):
+    hepsi durur, `first_publish_ts` o hissenin o dönemi ilk yayımladığı andır.
+    """
+    d = kap_disclosures(df).where(F.col("publish_ts").isNotNull())
+    w = Window.partitionBy("symbol", "year", "period")
+    return d.withColumn("first_publish_ts", F.min("publish_ts").over(w))
+
+
 def sec_filings(df: DataFrame) -> DataFrame:
     return drop_meta(latest(df, ["accession", "ticker"]))

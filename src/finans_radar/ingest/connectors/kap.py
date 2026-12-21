@@ -4,6 +4,11 @@ Finansal raporlar: bildirim arama API'si ile tarih aralığındaki tüm "Finansa
 bildirimleri listelenir, her bildirim sayfasındaki XBRL tabloları ayrıştırılır.
 Her rapor ayrı dosyaya yazılır (`disclosure=<id>`), daha önce indirilenler atlanır.
 Tek çalıştırmada en fazla KAP_MAX_REPORTS rapor indirilir; geçmiş kademeli dolar.
+
+Rapor takvimi (`report_dates`): aynı aramanın listesi, rapor sayfası indirilmeden. Bilanço
+sonrası kayma stratejisi yalnızca yayım zamanına bakar; ay başına birkaç istekle bütün
+şirketlerin takvimi gelir (ADR-043).
+
 KAP, yoğun taleplerin site yerine sözleşmeli API'den karşılanmasını istiyor; bu yüzden
 hacim düşük tutulur (istekler arası 3 sn, günlük üst sınır).
 """
@@ -13,7 +18,7 @@ from __future__ import annotations
 import io
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -33,6 +38,7 @@ WINDOW_DAYS = 31
 COVERAGE_DAYS = 200
 MAX_CONSECUTIVE_FAILURES = 3
 SEARCH_SPLIT_AT = 1000
+SEARCH_CAP = 2000  # KAP aramasının verdiği en çok kayıt; tek günde bu kadarsa liste eksik olabilir
 
 COMPANIES_URL = "https://www.kap.org.tr/tr/api/company/generic/excel/IGS/A"
 COMPANY_SCHEMA = {"symbol": "string", "name": "string", "city": "string", "auditor": "string"}
@@ -192,6 +198,46 @@ def parse_disclosure_list(items: list[dict]) -> pd.DataFrame:
     return conform(df.drop_duplicates("disclosure_index"), DISCLOSURE_SCHEMA)
 
 
+REPORT_DATE_SCHEMA = {
+    "disclosure_index": "long",
+    "publish_ts": "timestamp",
+    "stock_codes": "string",
+    "company": "string",
+    "subject": "string",
+    "year": "long",
+    "period": "long",
+    "period_type": "string",
+}
+
+
+def parse_report_dates(items: list[dict]) -> pd.DataFrame:
+    """Şirketlerin finansal rapor bildirimleri: kim, hangi dönem, ne zaman (içerik yok).
+
+    FR sınıfında faaliyet raporu ve sorumluluk beyanı da vardır; yalnızca konusu "Finansal Rapor"
+    ile başlayanlar alınır. Fon bildirimleri dışarıda kalır."""
+    rows = [
+        {
+            "disclosure_index": d.get("disclosureIndex"),
+            "publish_ts": d.get("publishDate"),
+            "stock_codes": d.get("stockCodes"),
+            "company": d.get("kapTitle"),
+            "subject": d.get("subject"),
+            "year": d.get("year"),
+            "period": d.get("period"),
+            "period_type": d.get("ruleType"),
+        }
+        for d in items
+        if d.get("stockCodes")
+        and not d.get("fundCode")
+        and str(d.get("subject") or "").startswith("Finansal Rapor")
+    ]
+    df = pd.DataFrame(rows, columns=list(REPORT_DATE_SCHEMA))
+    df["publish_ts"] = pd.to_datetime(
+        df["publish_ts"], format="%d.%m.%Y %H:%M:%S", errors="coerce"
+    ).dt.tz_localize("Europe/Istanbul")
+    return conform(df.drop_duplicates("disclosure_index"), REPORT_DATE_SCHEMA)
+
+
 @register
 class KAP(Connector):
     name = "kap"
@@ -211,6 +257,13 @@ class KAP(Connector):
             "daily",
             lookback_days=21,
             backfill_start=date(2014, 1, 1),
+        ),
+        "report_dates": Dataset(
+            "report_dates",
+            "Finansal rapor takvimi: hangi şirket hangi dönemi ne zaman yayımladı (içerik indirilmez)",
+            "daily",
+            lookback_days=14,
+            backfill_start=date(2009, 6, 1),
         ),
     }
 
@@ -246,10 +299,40 @@ class KAP(Connector):
             return self._search(
                 mid + timedelta(days=1), end, disclosure_class, subjects
             ) + self._search(start, mid, disclosure_class, subjects)
+        if len(found) >= SEARCH_CAP:
+            log.warning(
+                "KAP: %s günü %s sınıfında %d kayıt; liste kesilmiş olabilir",
+                start,
+                disclosure_class,
+                len(found),
+            )
         return found
 
     def _fetch_disclosures(self, ctx: FetchContext) -> Iterator[Batch]:
-        """Şirket bildirimleri (haber akışı): ay ay, haftalık aramalarla."""
+        """Şirket bildirimleri (haber akışı): haftalık aramalarla, iki sınıf."""
+
+        def month(lo: date, hi: date) -> pd.DataFrame:
+            items: list[dict] = []
+            day = lo
+            while day <= hi:
+                stop = min(hi, day + timedelta(days=6))
+                for cls in DISCLOSURE_CLASSES:
+                    items.extend(self._search(day, stop, cls, ()))
+                day = stop + timedelta(days=1)
+            return parse_disclosure_list(items)
+
+        return self._monthly(ctx, month)
+
+    def _fetch_report_dates(self, ctx: FetchContext) -> Iterator[Batch]:
+        """Finansal rapor takvimi. Konu süzgeci boştur: 2010-2014'te konu kimliğiyle arama sonuç
+        vermiyor. Yoğun aylarda _search pencereyi kendisi böler."""
+        return self._monthly(ctx, lambda lo, hi: parse_report_dates(self._search(lo, hi, "FR", ())))
+
+    def _monthly(
+        self, ctx: FetchContext, load: Callable[[date, date], pd.DataFrame]
+    ) -> Iterator[Batch]:
+        """Ay ay dosyalar (`month=YYYY-MM`); indirilmiş eski aylar atlanır. Hata veren ay dosya
+        bırakmaz, sonraki geri doldurma yalnızca onu yeniden ister."""
         for month in month_starts(ctx.start, ctx.end):
             key = f"month={month:%Y-%m}"
             month_end = min(
@@ -261,14 +344,7 @@ class KAP(Connector):
             if not recent and ctx.should_skip(key):
                 continue
             try:
-                items: list[dict] = []
-                day, last = month, month_end
-                while day <= last:
-                    stop = min(last, day + timedelta(days=6))
-                    for cls in DISCLOSURE_CLASSES:
-                        items.extend(self._search(day, stop, cls, ()))
-                    day = stop + timedelta(days=1)
-                yield Batch(parse_disclosure_list(items), key)
+                yield Batch(load(month, month_end), key)
             except Exception as exc:
                 yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
 

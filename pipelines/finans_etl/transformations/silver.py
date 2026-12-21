@@ -205,6 +205,13 @@ if has(("kap", "disclosures")):
         return L.kap_disclosures(read("bronze.kap_disclosures"))
 
 
+if has(("kap", "report_dates")):
+
+    @mv("kap_report_dates", "KAP finansal rapor takvimi: hisse, dönem ve yayım zamanı")
+    def kap_report_dates():
+        return L.kap_report_dates(read("bronze.kap_report_dates"))
+
+
 if has(("sec", "filings")):
 
     @mv("sec_filings", "ABD şirketlerinin önemli SEC başvuruları (8-K, 10-K, 10-Q)")
