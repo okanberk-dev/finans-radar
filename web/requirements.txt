@@ -8,3 +8,4 @@ python-multipart==0.0.37
 py-vapid==1.9.6
 http-ece==1.2.3
 tzdata==2026.6
+anthropic==2.23.0

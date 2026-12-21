@@ -33,6 +33,7 @@ dev = [
     "python-multipart>=0.0.9",
     "py-vapid>=1.9",
     "http-ece>=1.2",
+    "anthropic>=2.23.0",
 ]
 
 [project.scripts]

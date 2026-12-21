@@ -274,12 +274,33 @@ def build(folder: Path, *, fundamentals: bool = True) -> Path:
             for i, s in enumerate(bist_symbols()[:-1])
         ],
     )
+    us_last = {r["ticker"]: r["close"] for r in us}  # son gün en son yazılır
     _write(
         folder,
         "us_screen",
         [
-            {"ticker": t, "name": f"{t} Corp", "date": last, "rank": i + 1, "indices": "S&P 500"}
+            {
+                "ticker": t,
+                "sec_ticker": t,
+                "name": f"{t} Corp",
+                "sector": "Teknoloji" if i % 2 else "Sağlık",
+                "date": last,
+                "close": us_last[t],
+                # son beş hisse likit değil: sıraya girmez (AL adayı ilk 20 likitler arasından)
+                "liquid": i < N_US - 5,
+                "rank": i + 1 if i < N_US - 5 else None,
+                "composite_score": round(1 - i / N_US, 4),
+                "momentum_score": round((i * 37 % N_US) / N_US, 4),
+                "ret_12m": 0.01 * (i % 30) - 0.1,
+                "indices": "S&P 500",
+            }
             for i, t in enumerate(us_tickers())
         ],
     )
+    # S&P 500 fiyat endeksi (FRED SP500 taklidi): ABD piyasa hareketini izler
+    level, spx = 4000.0, []
+    for d in days:
+        level *= math.exp(us_market[d])
+        spx.append({"date": d, "close": level})
+    _write(folder, "sp500_daily", spx)
     return folder

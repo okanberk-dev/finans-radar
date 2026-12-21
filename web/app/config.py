@@ -34,6 +34,15 @@ TIINGO_API_KEY = os.environ.get("TIINGO_API_KEY", "").strip()
 REALTIME_INTERVAL_MIN = float(os.environ.get("REALTIME_INTERVAL_MIN", "10"))
 REALTIME_MONTHLY_MB = float(os.environ.get("REALTIME_MONTHLY_MB", "900"))
 
+# Claude ile tarama sinyali (ADR-040). Anahtar yalnızca Coolify ortam değişkenindedir.
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+# İstanbul gününe göre harcama tavanı (USD). 0 ya da boş: Claude'a hiç istek gönderilmez.
+AI_DAILY_BUDGET_USD = float(os.environ.get("AI_DAILY_BUDGET_USD", "0") or 0)
+# Günlük işte "AL adayı ilk 20"ye yeni girenlerden en fazla bu kadarı incelenir
+AI_MAX_CANDIDATES = int(os.environ.get("AI_MAX_CANDIDATES", "5") or 0)
+# Seans içi tetik seviyesi aşılınca yapılan yeniden değerlendirmenin günlük sınırı
+AI_MAX_RELOOKS = int(os.environ.get("AI_MAX_RELOOKS", "2") or 0)
+
 
 def databricks_configured() -> bool:
     return bool(DATABRICKS_HOST and DATABRICKS_TOKEN and DATABRICKS_WAREHOUSE_ID)
