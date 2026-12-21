@@ -1,21 +1,23 @@
 <!doctype html>
+{% from "_macros.html" import icon %}
 <html lang="tr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}Finans Radarı{% endblock %} | Finans Radarı</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@500,700&display=swap">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/static/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="/static/icon-180.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Finans Radarı">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0c111b" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="color-scheme" content="dark">
   <link rel="stylesheet" href="/static/style.css?v={{ STATIC_VER }}">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
   <script src="/static/app.js?v={{ STATIC_VER }}" defer></script>
@@ -24,24 +26,24 @@
 <header class="top">
   <div class="top-inner">
     <a class="brand" href="/" aria-label="Finans Radarı ana sayfa">
-      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-        <circle cx="11" cy="11" r="9.5" fill="none" stroke="currentColor" stroke-opacity=".35"/>
-        <circle cx="11" cy="11" r="5.5" fill="none" stroke="currentColor" stroke-opacity=".35"/>
-        <path d="M11 11 L19.2 6.3" stroke="#d9962b" stroke-width="2" stroke-linecap="round"/>
-        <circle cx="15.6" cy="8.4" r="1.6" fill="#d9962b"/>
+      <svg width="24" height="24" viewBox="0 0 22 22" aria-hidden="true">
+        <circle cx="11" cy="11" r="9.5" fill="none" stroke="#ffffff" stroke-opacity=".28"/>
+        <circle cx="11" cy="11" r="5.5" fill="none" stroke="#ffffff" stroke-opacity=".28"/>
+        <path d="M11 11 L19.2 6.3" stroke="#d9fd05" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="15.6" cy="8.4" r="1.7" fill="#d9fd05"/>
       </svg>
       Finans Radarı
     </a>
     {% set more_pages = ('senaryo', 'strateji', 'hareketler', 'krizler', 'assets', 'konut', 'otomobil', 'rehber', 'veri') %}
     <nav class="main" aria-label="Bölümler">
-      <a href="/portfoy" class="{{ 'on' if active in ('portfoy', 'portfoy_duzenle') }}">Portföyüm</a>
-      <a href="/" class="{{ 'on' if active == 'index' }}">Radar</a>
-      <a href="/cikarimlar" class="{{ 'on' if active == 'cikarimlar' }}">Çıkarımlar</a>
-      <a href="/bist" class="{{ 'on' if market == 'bist' and active in ('list', 'detail') }}">BIST</a>
-      <a href="/abd" class="{{ 'on' if market == 'abd' and active in ('list', 'detail') }}">ABD</a>
-      <a href="/haberler" class="{{ 'on' if active == 'haberler' }}">Haberler</a>
+      <a href="/portfoy" class="{{ 'on' if active in ('portfoy', 'portfoy_duzenle') }}">{{ icon('wallet') }}Portföyüm</a>
+      <a href="/" class="{{ 'on' if active == 'index' }}">{{ icon('grid') }}Radar</a>
+      <a href="/cikarimlar" class="{{ 'on' if active == 'cikarimlar' }}">{{ icon('sparkle') }}Çıkarımlar</a>
+      <a href="/bist" class="{{ 'on' if market == 'bist' and active in ('list', 'detail') }}">{{ icon('columns') }}BIST</a>
+      <a href="/abd" class="{{ 'on' if market == 'abd' and active in ('list', 'detail') }}">{{ icon('trend') }}ABD</a>
+      <a href="/haberler" class="{{ 'on' if active == 'haberler' }}">{{ icon('news') }}Haberler</a>
       <details class="more">
-        <summary class="{{ 'on' if active in more_pages }}">Diğer</summary>
+        <summary class="{{ 'on' if active in more_pages }}">{{ icon('layers') }}Diğer</summary>
         <div class="more-menu">
           <div>
             <p>Araçlar</p>
@@ -65,10 +67,24 @@
       </details>
     </nav>
     <div class="top-tools">
-      <form class="search" action="/ara" method="get" role="search">
-        <input name="q" placeholder="Sembol ara: THYAO, AAPL" autocomplete="off" aria-label="Sembol ara">
-      </form>
-      {% if user %}<a class="logout" href="/cikis" title="{{ user }}">Çıkış</a>{% endif %}
+      <details class="pop" data-search>
+        <summary class="icon-btn" aria-label="Sembol ara" title="Sembol ara">{{ icon('search', 16) }}</summary>
+        <div class="pop-menu">
+          <form class="search" action="/ara" method="get" role="search">
+            <input name="q" placeholder="Sembol ara: THYAO, AAPL" autocomplete="off" aria-label="Sembol ara" enterkeyhint="search">
+          </form>
+        </div>
+      </details>
+      <a class="icon-btn" href="/portfoy#h-uyari" aria-label="Portföy uyarıları" title="Portföy uyarıları">{{ icon('bell', 16) }}</a>
+      {% if user %}
+      <details class="pop">
+        <summary class="icon-btn avatar" aria-label="Hesap: {{ user }}" title="{{ user }}">{{ user.split('@')[0][:2]|upper }}</summary>
+        <div class="pop-menu">
+          <p class="who">{{ user }}</p>
+          <a class="logout" href="/cikis">Çıkış</a>
+        </div>
+      </details>
+      {% endif %}
     </div>
   </div>
 </header>
@@ -83,14 +99,16 @@
   </span>
 </footer>
 <script>
-// "Diğer" menüsü: dışarı tıklayınca ya da Esc ile kapanır
+// Açılır menüler (Diğer, arama, hesap): dışarı tıklayınca ya da Esc ile kapanır
+const OPEN = "details.more[open], details.pop[open]";
 document.addEventListener("click", function (e) {
-  document.querySelectorAll("details.more[open]").forEach(function (d) {
-    if (!d.contains(e.target)) d.removeAttribute("open");
-  });
+  document.querySelectorAll(OPEN).forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute("open"); });
 });
 document.addEventListener("keydown", function (e) {
-  if (e.key === "Escape") document.querySelectorAll("details.more[open]").forEach(function (d) { d.removeAttribute("open"); });
+  if (e.key === "Escape") document.querySelectorAll(OPEN).forEach(function (d) { d.removeAttribute("open"); });
+});
+document.querySelectorAll("details[data-search]").forEach(function (d) {
+  d.addEventListener("toggle", function () { if (d.open) d.querySelector("input").focus(); });
 });
 </script>
 </body>
