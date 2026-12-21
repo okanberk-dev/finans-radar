@@ -9,6 +9,7 @@ ENV PYTHONUNBUFFERED=1 \
     WORKER_STATE_DIR=/state \
     INGEST_SINK=volume \
     RAW_VOLUME_PATH=/Volumes/finans/bronze/raw \
+    TSB_LOCAL_DIR=/state/tsb \
     DATABRICKS_HOST=https://dbc-4bc93b36-5be8.cloud.databricks.com \
     DATABRICKS_CLI_DISABLE_AGENT_FEATURES=1
 

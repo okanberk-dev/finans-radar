@@ -1270,3 +1270,68 @@ def test_us_screen_growth_score(spark):
     assert with_dy["T1"]["dividend_yield"] == pytest.approx(0.5 / with_dy["T1"]["close"])
     assert with_dy["T2"]["dividend_yield"] == 0.0
     assert with_dy["T1"]["composite_score"] == pytest.approx(screen["T1"]["composite_score"])
+
+
+def test_sp500_membership_intervals(spark):
+    # ADR-040: Wikipedia değişiklik tablosu + bugünkü bileşenler -> tarih aralıklı üyelik
+    changes = spark.createDataFrame(
+        [
+            (date(2026, 12, 21), "LNG", "Cheniere", "ARE", "Alexandria", "Piyasa değeri"),
+            (date(2026, 9, 21), None, None, "TTD", "Trade Desk", "Piyasa değeri"),
+            (date(2025, 7, 18), "TTD", "Trade Desk", "ANS", "Ansys", "Satın alma"),
+            # X: 2015'te çıktı (giriş kaydı yok), 2018'de girdi, 2020'de yine çıktı
+            (date(2015, 3, 1), None, None, "X", "X Co", "Piyasa değeri"),
+            (date(2018, 1, 2), "X", "X Co", None, None, None),
+            (date(2020, 1, 2), None, None, "X", "X Co", "Piyasa değeri"),
+            # Y: 2005'te girdi, 2012'de çıktı; 2016'daki çıkışın girişi kayıtlı değil
+            (date(2005, 1, 3), "Y", "Y Co", None, None, None),
+            (date(2012, 1, 3), None, None, "Y", "Y Co", "Piyasa değeri"),
+            (date(2016, 1, 4), None, None, "Y", "Y Co", "Piyasa değeri"),
+            # FB olarak girdi, sembolü META oldu; FB hiç çıkmadı, bugün üye değil
+            (date(2013, 12, 23), "FB", "Facebook", None, None, None),
+            # Z: 2014'te çıktı, 2019'da yeniden girdi, bugün üye
+            (date(2014, 6, 2), None, None, "Z", "Z Co", "Piyasa değeri"),
+            (date(2019, 6, 3), "Z", "Z Co", None, None, None),
+        ],
+        "effective_date date, added_symbol string, added_name string, removed_symbol string, "
+        "removed_name string, reason string",
+    )
+    universe = spark.createDataFrame(
+        [
+            ("SP500", "LNG", "Cheniere", date(2026, 12, 21)),
+            ("SP500", "META", "Meta Platforms", date(2013, 12, 23)),
+            ("SP500", "AAPL", "Apple", None),
+            ("SP500", "Z", "Z Co", None),
+            ("NDX100", "ZZZZ", "Yalnızca Nasdaq-100", None),
+        ],
+        "index_code string, symbol string, name string, date_added date",
+    )
+
+    def order(t):
+        return (t[0], t[1] or date.min, t[2] or date.max)
+
+    rows = L.sp500_membership(changes, universe).collect()
+    got = sorted(((r["symbol"], r["start_date"], r["end_date"]) for r in rows), key=order)
+    assert got == sorted(
+        [
+            ("AAPL", None, None),
+            ("ANS", None, date(2025, 7, 18)),
+            ("ARE", None, date(2026, 12, 21)),
+            ("LNG", date(2026, 12, 21), None),
+            ("META", date(2013, 12, 23), None),
+            ("TTD", date(2025, 7, 18), date(2026, 9, 21)),
+            ("X", None, date(2015, 3, 1)),
+            ("X", date(2018, 1, 2), date(2020, 1, 2)),
+            ("Y", date(2005, 1, 3), date(2012, 1, 3)),
+            ("Z", None, date(2014, 6, 2)),
+            ("Z", date(2019, 6, 3), None),
+        ],
+        key=order,
+    )
+    ttd = next(r for r in rows if r["symbol"] == "TTD")
+    assert ttd["name"] == "Trade Desk" and ttd["reason"] == "Piyasa değeri"
+
+    # Bileşen tablosunda date_added sütunu henüz yoksa (eski anlık görüntü) yine çalışır
+    old = universe.drop("date_added")
+    meta = [r for r in L.sp500_membership(changes, old).collect() if r["symbol"] == "META"]
+    assert meta[0]["start_date"] is None

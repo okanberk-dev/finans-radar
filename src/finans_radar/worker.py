@@ -6,6 +6,7 @@ GitHub Actions'ın yaptığı işi tek bir uzun ömürlü konteynerde yapar:
 - `ops/ingest_request.txt` içeriği değişmişse satırlarını bir kez çalıştırır (backfill istekleri),
 - pipeline kodu (bundle dosyaları) değişmişse `databricks bundle deploy -t prod` yapar,
 - veri geldikten sonra Databricks'te `finans-radar-refresh` job'unu tetikler,
+- Databricks anahtarı yokken yalnızca `offline: true` işleri (TSB ham arşivi) çalıştırır,
 - `:8080/healthz` adresinde durum özeti verir (Coolify sağlık kontrolü).
 
 Aynı kaynağa dokunan iki iş aynı anda çalışmaz (kaynak başına hız sınırı korunur).
@@ -67,6 +68,8 @@ class Job:
     env: dict[str, str] = field(default_factory=dict)
     timeout_minutes: int = 340
     refresh: bool = True
+    # Databricks'e dokunmaz (yerel diske yazar): anahtar yokken de çalışır (ADR-039)
+    offline: bool = False
     # İş finans-ingest değil de başka bir komutsa (bundle deploy)
     program: list[str] | None = None
     cwd: str | None = None
@@ -134,6 +137,7 @@ def load_schedule(path: Path) -> list[Job]:
                 env={str(k): str(v) for k, v in (item.get("env") or {}).items()},
                 timeout_minutes=int(item.get("timeout_minutes", 340)),
                 refresh=bool(item.get("refresh", True)),
+                offline=bool(item.get("offline", False)),
             )
         )
     return jobs
@@ -177,14 +181,14 @@ def due_jobs(
     last_fire: dict[str, str],
     now: datetime,
     catchup: timedelta,
-    first_start: bool,
 ) -> list[tuple[Job, datetime, bool]]:
     """Vadesi gelen zamanlanmış işler: (iş, tetiklenme anı, çalıştırılsın mı).
 
-    Bir işin en son tetiklenme anı kayıttakinden yeniyse vadesi gelmiştir. İlk açılışta
-    (hiç kayıt yok) son 40 gün içindeki tetiklenme yetiştirilir: veri o kadar süredir
-    güncellenmemiş olabilir. Sonraki açılışlarda konteyner kapalıyken kaçan bir tetiklenme
-    yalnızca `catchup` süresinden yeniyse çalıştırılır; daha eskisi yalnızca kaydedilir.
+    Bir işin en son tetiklenme anı kayıttakinden yeniyse vadesi gelmiştir. Hiç çalışmamış
+    (kaydı olmayan) bir işin son 40 gün içindeki tetiklenmesi yetiştirilir: veri o kadar
+    süredir güncellenmemiş olabilir. Kaydı olan işte konteyner kapalıyken kaçan bir
+    tetiklenme yalnızca `catchup` süresinden yeniyse çalıştırılır; daha eskisi yalnızca
+    kaydedilir.
     """
     out = []
     for job in jobs:
@@ -196,7 +200,7 @@ def due_jobs(
         previous = last_fire.get(job.name)
         if previous is not None and datetime.fromisoformat(previous) >= fire:
             continue
-        out.append((job, fire, first_start or now - fire <= catchup))
+        out.append((job, fire, previous is None or now - fire <= catchup))
     return out
 
 
@@ -292,7 +296,6 @@ class Worker:
         self.running: dict[str, Job] = {}
         self.tails: dict[str, deque[str]] = {}
         self.state: dict[str, Any] = self._load_state()
-        self.first_start = not self.state.get("last_fire")
         self.pending_requests: set[str] = set()
         self.startup_requests: list[Job] = []
         self.problems: list[str] = []
@@ -327,7 +330,10 @@ class Worker:
         if not self.env.get("DATABRICKS_HOST"):
             problems.append("DATABRICKS_HOST eksik")
         if not (self.env.get("DATABRICKS_TOKEN") or self.env.get("DATABRICKS_CLIENT_SECRET")):
-            problems.append("DATABRICKS_TOKEN eksik: veri volume'a yüklenemez, işler bekletiliyor")
+            problems.append(
+                "DATABRICKS_TOKEN eksik: veri volume'a yüklenemez, yalnızca yerel işler "
+                "(TSB arşivi) çalışıyor"
+            )
         for key in ("EVDS_API_KEY", "TIINGO_API_KEY", "MASSIVE_API_KEY", "SEC_USER_AGENT"):
             if not self.env.get(key):
                 problems.append(f"{key} eksik: bu anahtarı isteyen veri setleri atlanır")
@@ -385,14 +391,14 @@ class Worker:
 
     def tick(self, now: datetime | None = None) -> None:
         now = (now or datetime.now(UTC)).replace(second=0, microsecond=0)
-        if self.blocked:
-            return
+        blocked = self.blocked
+        # Anahtar yokken yalnızca Databricks'e dokunmayan işler; diğerlerinin tetiklenmesi
+        # kaydedilmez ki anahtar gelince hiç çalışmamış sayılıp yetiştirilsinler
+        jobs = [j for j in self.jobs if j.offline] if blocked else self.jobs
         with self.lock:
             last_fire = self.state.setdefault("last_fire", {})
             names_waiting = {j.name for j in self.queue} | set(self.running)
-            for job, fire, run in due_jobs(
-                self.jobs, last_fire, now, self.catchup, self.first_start
-            ):
+            for job, fire, run in due_jobs(jobs, last_fire, now, self.catchup):
                 last_fire[job.name] = fire.isoformat()
                 if not run:
                     log.info(
@@ -408,7 +414,6 @@ class Worker:
             if self.startup_requests:
                 self.queue.extend(self.startup_requests)
                 self.startup_requests = []
-            self.first_start = False
             self._save_state()
             while True:
                 job = pick_next(self.queue, list(self.running.values()), self.max_parallel)
@@ -480,6 +485,8 @@ class Worker:
     def _maybe_refresh(self) -> None:
         # İş bitiş zamanları gerçek saatle kaydedilir; karşılaştırma da gerçek saatle
         now = datetime.now(UTC)
+        if self.blocked:
+            return
         with self.lock:
             if not self.state.get("refresh_pending"):
                 return

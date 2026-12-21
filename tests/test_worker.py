@@ -124,19 +124,38 @@ def test_pick_next_respects_limit_conflicts_and_order():
 def test_due_jobs_first_start_catchup_and_stale():
     jobs = load_schedule(ROOT / "ops" / "schedule.yml")
     now = utc(2026, 12, 20, 13, 0)
-    first = due_jobs(jobs, {}, now, timedelta(hours=36), first_start=True)
+    first = due_jobs(jobs, {}, now, timedelta(hours=36))
     assert {j.name for j, _, run in first if run} == {j.name for j in jobs}
 
     seen = {j.name: fire.isoformat() for j, fire, _ in first}
-    assert due_jobs(jobs, seen, now, timedelta(hours=36), first_start=False) == []
+    assert due_jobs(jobs, seen, now, timedelta(hours=36)) == []
 
     # Kapalıyken kaçan dünkü günlük çalıştırma yetiştirilir, 5 gün önceki yalnızca kaydedilir
     old = dict(seen)
     old["gunluk-abd"] = utc(2026, 12, 18, 5, 30).isoformat()
     old["aylik"] = utc(2026, 11, 4, 6, 0).isoformat()
-    later = due_jobs(jobs, old, now, timedelta(hours=36), first_start=False)
+    later = due_jobs(jobs, old, now, timedelta(hours=36))
     flags = {j.name: run for j, _, run in later}
     assert flags == {"gunluk-abd": True, "aylik": False}
+
+
+def test_due_jobs_hic_calismamis_is_yetistirilir():
+    # Anahtar yokken yalnızca TSB arşivi çalıştı; anahtar gelince diğer işler (aylık dahil)
+    # hiç çalışmamış oldukları için son tetiklenmeleri yetiştirilir.
+    jobs = load_schedule(ROOT / "ops" / "schedule.yml")
+    now = utc(2026, 12, 20, 13, 0)
+    only_tsb = {"tsb-arsiv": utc(2026, 12, 20, 9, 20).isoformat()}
+    flags = {j.name: run for j, _, run in due_jobs(jobs, only_tsb, now, timedelta(hours=36))}
+    assert "tsb-arsiv" not in flags
+    assert flags["aylik"] is True and all(flags.values())
+
+
+def test_repo_schedule_tsb_arsiv_anahtarsiz_ve_yerel():
+    jobs = load_schedule(ROOT / "ops" / "schedule.yml")
+    arsiv = next(j for j in jobs if j.name == "tsb-arsiv")
+    assert arsiv.offline and not arsiv.refresh
+    assert arsiv.env["INGEST_SINK"] == "local" and arsiv.sources == frozenset({"tsb"})
+    assert [j.name for j in jobs if j.offline] == ["tsb-arsiv"]
 
 
 def test_redactor_hides_secret_values():
@@ -237,6 +256,53 @@ def test_worker_waits_without_databricks_token(tmp_path, monkeypatch):
     w.tick(utc(2026, 12, 18, 16, 0))
     assert w.blocked and not w.queue and not w.running
     assert any("DATABRICKS_TOKEN" in p for p in w.status()["problems"])
+
+
+def test_worker_anahtarsizken_yalnizca_yerel_isleri_calistirir(tmp_path, monkeypatch):
+    fake_python(monkeypatch, "print('arşiv tamam')")
+    repo = make_repo(tmp_path, "run kap.disclosures\n")
+    (repo / "ops" / "schedule.yml").write_text(
+        "jobs:\n"
+        '  - name: tr\n    cron: "45 15 * * 1-5"\n    command: schedule daily --sources bist\n'
+        '  - name: tsb-arsiv\n    cron: "20 9 * * *"\n'
+        "    command: run tsb.kasko_values --backfill\n    offline: true\n    refresh: false\n",
+        encoding="utf-8",
+    )
+    refresher = FakeRefresher([])
+    w = Worker(
+        repo,
+        tmp_path / "state",
+        bundle_deploy=False,
+        refresher=refresher,
+        env={"INGEST_SINK": "volume", "DATABRICKS_HOST": "https://x"},
+        refresh_debounce_min=0,
+        refresh_min_interval_min=0,
+    )
+    w.startup()
+    now = utc(2026, 12, 18, 16, 0)
+    w.tick(now)
+    wait_idle(w)
+    jobs = w.state["jobs"]
+    assert set(jobs) == {"tsb-arsiv"} and jobs["tsb-arsiv"]["last_status"] == "succeeded"
+    assert set(w.state["last_fire"]) == {"tsb-arsiv"}
+    w.tick(now + timedelta(minutes=1))
+    assert refresher.calls == 0 and not w.state.get("refresh_pending")
+
+    # Anahtar gelince diğer iş ve bekleyen istek çalışır (yerel iş kaydı onları kaçırtmaz)
+    w2 = Worker(
+        repo,
+        tmp_path / "state",
+        bundle_deploy=False,
+        refresher=refresher,
+        env=ENV,
+        refresh_debounce_min=0,
+        refresh_min_interval_min=0,
+    )
+    w2.startup()
+    w2.tick(now + timedelta(minutes=2))
+    wait_idle(w2)
+    assert w2.state["jobs"]["tr"]["last_status"] == "succeeded"
+    assert w2.state["jobs"]["istek-1"]["last_status"] == "succeeded"
 
 
 def test_worker_records_failure_and_still_refreshes(tmp_path, monkeypatch):

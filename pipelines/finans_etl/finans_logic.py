@@ -11,6 +11,7 @@ Bu bir tarama ve analiz aracıdır, yatırım tavsiyesi değildir.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 
 from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
@@ -1177,6 +1178,89 @@ def us_universe(read: Reader) -> DataFrame:
     return latest_snapshot(read("bronze.wikipedia_us_universe")).dropDuplicates(
         ["index_code", "symbol"]
     )
+
+
+# Wikipedia değişiklik tablosu bu tarihten sonra eksiksize yakın (yılda 15-30 değişiklik);
+# öncesinde tarih aralıklı evren güvenilir değildir (ADR-040)
+SP500_RELIABLE_FROM = date(2011, 1, 1)
+
+
+def sp500_membership(changes: DataFrame, universe: DataFrame) -> DataFrame:
+    """S&P 500 üyelik aralıkları: (symbol, name, start_date, end_date, reason).
+
+    Üyelik [start_date, end_date) aralığıdır. Boş start_date, girişin değişiklik tablosunun
+    kapsamından önce olduğunu (ya da bilinmediğini), boş end_date hâlâ üye olduğunu söyler.
+
+    - Çıkarılan hisse: girişi, aynı sembolün bir önceki çıkışından sonraki son giriş kaydıdır.
+      Bir önceki çıkıştan sonra giriş kaydı yoksa aralık bilinemez ve atılır.
+    - Bugünkü üye: başlangıç, son çıkıştan sonraki giriş kaydı, bileşen tablosunun "Date added"
+      sütunu ve son çıkış tarihinin en geç olanıdır. Sembolü üyeyken değişen şirket (FB -> META)
+      giriş kaydını eski sembolle taşıdığından "Date added" bu durumu kapatır.
+    - Çıkışı da bugünkü üyeliği de olmayan giriş kaydı (eski sembol) aralık üretmez.
+    """
+    if "date_added" not in universe.columns:
+        universe = universe.withColumn("date_added", F.lit(None).cast("date"))
+    adds = changes.where(F.col("added_symbol").isNotNull()).select(
+        F.col("added_symbol").alias("_as"), F.col("effective_date").alias("_ad")
+    )
+    w = Window.partitionBy("symbol").orderBy("end_date")
+    rems = (
+        changes.where(F.col("removed_symbol").isNotNull())
+        .select(
+            F.col("removed_symbol").alias("symbol"),
+            F.col("removed_name").alias("name"),
+            F.col("effective_date").alias("end_date"),
+            "reason",
+        )
+        .dropDuplicates(["symbol", "end_date"])
+        .withColumn("_prev", F.lag("end_date").over(w))
+    )
+    removed = (
+        rems.join(
+            adds,
+            (adds._as == rems.symbol)
+            & (adds._ad < rems.end_date)
+            & (rems._prev.isNull() | (adds._ad >= rems._prev)),
+            "left",
+        )
+        .groupBy("symbol", "name", "end_date", "reason", "_prev")
+        .agg(F.max("_ad").alias("_add"))
+        .select(
+            "symbol",
+            "name",
+            # Önceki çıkıştan sonra giriş kaydı yoksa aralık bilinmiyor: boş aralık, aşağıda atılır
+            F.when(F.col("_add").isNotNull(), F.col("_add"))
+            .when(F.col("_prev").isNotNull(), F.col("end_date"))
+            .alias("start_date"),
+            "end_date",
+            "reason",
+        )
+        .where(F.col("start_date").isNull() | (F.col("start_date") < F.col("end_date")))
+    )
+    last_end = rems.groupBy(F.col("symbol").alias("_ls")).agg(F.max("end_date").alias("_last"))
+    cur = (
+        universe.where(F.col("index_code") == "SP500")
+        .select("symbol", "name", "date_added")
+        .dropDuplicates(["symbol"])
+    )
+    cur = cur.join(last_end, cur.symbol == last_end._ls, "left").drop("_ls")
+    current = (
+        cur.join(
+            adds,
+            (adds._as == cur.symbol) & (cur._last.isNull() | (adds._ad >= cur._last)),
+            "left",
+        )
+        .groupBy("symbol", "name", "date_added", "_last")
+        .agg(F.max("_ad").alias("_add"))
+        .select(
+            "symbol",
+            "name",
+            F.greatest("_add", "date_added", "_last").alias("start_date"),
+            F.lit(None).cast("date").alias("end_date"),
+            F.lit(None).cast("string").alias("reason"),
+        )
+    )
+    return removed.unionByName(current)
 
 
 def sec_facts(read: Reader) -> DataFrame:

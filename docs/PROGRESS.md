@@ -1,5 +1,37 @@
 # İlerleme
 
+## 2026-12-21
+
+### S&P 500'ün tarih aralıklı üyeliği (ADR-040)
+
+- Wikipedia'daki değişiklik tablosu ana sayfadan "Historical components of the S&P 500" sayfasına taşınmış (sayfa geçmişinden bulundu). Yeni veri seti `wikipedia.sp500_changes` bu tabloyu okuyor (gerçek sayfada 418 değişiklik, 1976-2026).
+- `silver.sp500_membership`: üyelik aralıkları. Gerçek veriyle yerel PySpark'ta sınandı: 2011'den bu yana her ay sonunda 493-505 üye (gerçek endeks 500-505).
+- `us_universe`'e "Date added" sütunu; sembolü değişen üyeler (FB -> META) doğru başlangıç alıyor.
+- Sitede `sp500_membership` tablosu ve `python -m app.query sp500_kapsam` (her yıl o günkü üyelerin fiyat kapsamı, hayatta kalma açığının büyüklüğü).
+- 237 test, ruff temiz.
+
+**Bekleyen**
+
+- Sonradan çıkarılan hisselerin fiyatları: Tiingo'nun ücretsiz planda borsadan çıkmış sembolleri verip vermediği belgelerde yok; anahtar girilince tek sembolle denenecek (ADR-040). ABD strateji testi bundan sonra.
+- Önceki turun bekleyenleri sürüyor: PR'ın 1 Ocak'tan önce birleşmesi (TSB), çalıştırıcı anahtarları, Actions faturalama kilidi, Behance tasarımının ekran görüntüleri.
+
+## 2026-12-20 (beşinci tur)
+
+### TSB arşivi 1 Ocak'tan önce güvenceye (ADR-039)
+
+- 18 Aralık'taki TSB backfill'inin kayıtları incelendi: 139 yayın (2020-04 → 2026-12R1) volume'da; 202406R4 `ValueError` ile düşmüş. Dosyada düzgün satırların ardından marka/tip kodu olmayan 86.802 sahipsiz satır var; ayrıştırıcı bunları atlıyor (gerçek dosyada 68.424 satır).
+- Çalıştırıcı `DATABRICKS_TOKEN` olmadan da `tsb-arsiv` işini çalıştırır: TSB Excel'leri kalıcı diske (`/state/tsb`), parquet'ler `/state/raw`'a. Anahtar gelince `ops/ingest_request.txt`'teki tek seferlik backfill eksik yayınları bu arşivden volume'a yükler.
+- Yetiştirme iş başına: hiç çalışmamış iş son tetiklenmesini yetiştirir (yerel işin kaydı diğerlerini kaçırtmaz).
+- Uçtan uca denendi: Aralık yayını indirildi ve arşive yazıldı, ikinci çalıştırma siteye gitmeden arşivden okudu.
+- 234 test, ruff temiz.
+
+**Bekleyen**
+
+- Bu değişikliğin Coolify'da devreye girmesi için `main`'e birleştirilmesi (çalıştırıcı `main`'den yayınlanıyor); 1 Ocak'tan önce.
+- Çalıştırıcı anahtarları hâlâ girilmemiş (`DATABRICKS_TOKEN`, `EVDS_API_KEY`, `TIINGO_API_KEY`, `MASSIVE_API_KEY`, `SEC_USER_AGENT`); veri 17 Aralık'ta.
+- GitHub Actions faturalama kilidi sürüyor (CI işleri "account is locked due to a billing issue" ile başlamıyor).
+- Behance'teki "Investa" tasarımı: sayfa bu ortamdan açılamıyor (site otomatik istemcileri engelliyor). Tasarım, ekran görüntüleri paylaşılınca uyarlanacak.
+
 ## 2026-12-20 (dördüncü tur)
 
 ### Portföyün geçmişi, kriz testi, dengeleme

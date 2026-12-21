@@ -130,6 +130,22 @@ CHECKS: dict[str, str] = {
         ORDER BY abs(adj_close / prev - 1) DESC
         LIMIT 40
     """,
+    # S&P 500'ün her yıl 30 Haziran'daki üyelerinden kaçının o hafta fiyatı var (ADR-040):
+    # eksik kalanlar sonradan çıkarılmış hisselerdir (hayatta kalma yanlılığının büyüklüğü)
+    "sp500_kapsam": """
+        WITH d AS (SELECT make_date(range::INT, 6, 30) AS day FROM range(2011, 2100)
+                   WHERE make_date(range::INT, 6, 30) <= (SELECT max(date) FROM us_prices)),
+        m AS (SELECT d.day, s.symbol, s.end_date FROM d JOIN sp500_membership s
+              ON (s.start_date IS NULL OR s.start_date <= d.day)
+             AND (s.end_date IS NULL OR s.end_date > d.day)),
+        p AS (SELECT DISTINCT m.day, m.symbol FROM m JOIN us_prices u
+              ON u.ticker = m.symbol AND u.date BETWEEN m.day - INTERVAL 7 DAY AND m.day)
+        SELECT m.day, count(*) AS uye, count(p.symbol) AS fiyatli,
+               count(*) FILTER (WHERE m.end_date IS NOT NULL) AS sonradan_cikan,
+               count(p.symbol) FILTER (WHERE m.end_date IS NOT NULL) AS cikan_fiyatli,
+               round(count(p.symbol) / count(*), 3) AS kapsam
+        FROM m LEFT JOIN p USING (day, symbol) GROUP BY 1 ORDER BY 1
+    """,
 }
 
 

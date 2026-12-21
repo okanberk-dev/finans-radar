@@ -26,3 +26,14 @@ jobs:
   - name: tiingo-gecmis
     cron: "30 22 * * *"     # 01:30 TSİ: Tiingo ABD derin geçmişi (saatte 50 istek, kademeli)
     command: run tiingo.us_history
+  - name: tsb-arsiv
+    cron: "20 9 * * *"      # 12:20 TSİ: TSB kasko Excel'lerinin ham arşivi (ADR-039)
+    # TSB toplu paylaşımı 1 Ocak 2027'de bitiyor. Databricks anahtarı gerekmez: Excel'ler
+    # TSB_LOCAL_DIR'e (/state/tsb), parquet'ler kalıcı diske yazılır; anahtar gelince
+    # volume'daki eksik yayınlar bu arşivden yüklenir.
+    command: run tsb.kasko_values --backfill
+    offline: true
+    refresh: false
+    env:
+      INGEST_SINK: local
+      LOCAL_RAW_DIR: /state/raw

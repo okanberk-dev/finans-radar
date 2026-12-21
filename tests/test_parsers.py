@@ -229,6 +229,63 @@ def test_tsb_kasko_excel():
     assert alfa["brand_code"] == "3" and alfa["list_period"] == "Aralık 2026"
 
 
+def test_tsb_yerel_arsiv_once_okunur_indirilen_kaydedilir(tmp_path):
+    # TSB toplu paylaşımı 1 Ocak 2027'de bitiyor: indirilen her Excel arşiv klasörüne de
+    # yazılır, klasörde olan dosya için siteye gidilmez (ADR-039).
+    from datetime import date
+
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    rows = [
+        ["Aralık 2026"] + [None] * 5,
+        ["Marka Kodu", "Tip Kodu", "Marka Adı", "Tip Adı", 2026, 2025],
+        [3, 210, "ALFA ROMEO", "MITO 1.4", 0, 526071],
+    ]
+    content = _xlsx(rows, "Smarka")
+
+    class Resp:
+        def __init__(self, body):
+            self.content = body
+
+    class Http:
+        def __init__(self):
+            self.urls = []
+
+        def get(self, url, allow_404=False):
+            self.urls.append(url)
+            return Resp(content) if url.endswith("202612R1.xlsx") else None
+
+    arsiv = tmp_path / "tsb"
+    http = Http()
+    conn = tsb.TSB(http, Settings(tsb_local_dir=arsiv))
+    ctx = FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 20))
+    batches = list(conn.fetch("kasko_values", ctx))
+    assert [b.key for b in batches] == ["release=202612R1"] and batches[0].error is None
+    assert (arsiv / "202612R1.xlsx").read_bytes() == content
+    assert len(http.urls) == 2  # R1 indirildi, R2 yok
+
+    http2 = Http()
+    again = list(tsb.TSB(http2, Settings(tsb_local_dir=arsiv)).fetch("kasko_values", ctx))
+    assert len(again[0].df) == 1
+    assert [u.rsplit("/", 1)[1] for u in http2.urls] == ["202612R2.xlsx"]
+
+
+def test_tsb_kasko_excel_kodsuz_satirlar_atilir():
+    # 202406R4 dosyasında düzgün satırların ardından marka/tip kodu ve adı olmayan
+    # on binlerce sahipsiz değer satırı var; hangi araca ait oldukları bilinemez.
+    rows = [
+        ["Haziran 2024"] + [None] * 5,
+        ["Marka Kodu", "Tip Kodu", "Marka Adı", "Tip Adı", 2024, 2023],
+        [3, 143, "ALFA ROMEO", "147 1.6", 0, 273643],
+        [None, None, None, None, 699085, 646824],
+        [None, None, None, None, 760442, 0],
+    ]
+    df = tsb.parse_kasko_excel(_xlsx(rows, "Smarka"), "202406R4")
+    assert len(df) == 1
+    assert df.iloc[0]["brand_code"] == "3" and df.iloc[0]["type_code"] == "143"
+
+
 def test_sec_companyfacts_and_latest_filing():
     payload = {
         "cik": 320193,
@@ -480,6 +537,48 @@ def test_de_constituents_and_dax_annual():
     assert len(df) == 30 and df.iloc[0]["symbol"] == "X0" and df.iloc[0]["ticker"] == "X0.DE"
     annual = parse_dax_annual(html)
     assert list(annual["close"]) == [19909.14, 24490.41]
+
+
+def test_sp500_changes():
+    # Wikipedia "Historical components of the S&P 500" değişiklik tablosunun yapısı
+    # (id="changes", iki satırlı başlık; ADR-040); satırlar sahte
+    from finans_radar.ingest.connectors.wikipedia import parse_sp500_changes
+
+    html = """
+    <table class="wikitable"><tr><th>Başka</th></tr><tr><td>x</td></tr></table>
+    <table class="wikitable sortable" id="changes"><tbody>
+    <tr><th rowspan="2">Effective Date</th><th colspan="2">Added</th>
+        <th colspan="2">Removed</th><th rowspan="2">Reason</th><th rowspan="2">Refs</th></tr>
+    <tr><th>Ticker</th><th>Security</th><th>Ticker</th><th>Security</th></tr>
+    <tr><td>December 21, 2026</td><td>LNG</td><td><a href="#">Cheniere Energy</a></td>
+        <td>ARE</td><td>Alexandria Real Estate Equities</td><td>Market cap.</td><td>[2]</td></tr>
+    <tr><td>October 6, 2026</td><td></td><td></td>
+        <td>CTVA</td><td>Corteva</td><td>Market cap.</td><td>[6]</td></tr>
+    <tr><td>October 1, 2026</td><td>VYLR</td><td>Vylor</td>
+        <td></td><td></td><td>Spin-off</td><td>[6]</td></tr>
+    <tr><td>October 31, 2011</td><td>XYL</td><td>Xylem</td>
+        <td>ITT |</td><td>ITT Corp.</td><td>Spin-off</td><td>[9]</td></tr>
+    <tr><td>February 9, 2024</td><td>BRK.B</td><td>Berkshire</td>
+        <td>OLD</td><td>Old Co</td><td></td><td></td></tr>
+    </tbody></table>"""
+    df = parse_sp500_changes(html)
+    assert list(df.columns) == [
+        "effective_date",
+        "added_symbol",
+        "added_name",
+        "removed_symbol",
+        "removed_name",
+        "reason",
+    ]
+    assert len(df) == 5
+    first = df.iloc[0]
+    assert first["effective_date"] == date(2026, 12, 21)
+    assert (first["added_symbol"], first["removed_symbol"]) == ("LNG", "ARE")
+    assert first["added_name"] == "Cheniere Energy"
+    assert pd.isna(df.iloc[1]["added_symbol"]) and df.iloc[1]["removed_symbol"] == "CTVA"
+    assert pd.isna(df.iloc[2]["removed_symbol"])
+    assert df.iloc[3]["removed_symbol"] == "ITT"  # "ITT |" gibi artıklar temizlenir
+    assert df.iloc[4]["added_symbol"] == "BRK.B"
 
 
 def test_tuik_dataflows_and_csv():

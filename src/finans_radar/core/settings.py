@@ -43,7 +43,8 @@ class Settings(BaseSettings):
     watchlist_us: str = ""
     # KAP: tek çalıştırmada en fazla kaç finansal rapor indirilsin (backfill kademeli ilerler)
     kap_max_reports: int = 120
-    # TSB kasko Excel'lerini HTTP yerine bu klasörden oku (arşiv kopyası için)
+    # TSB kasko Excel arşivi: dosya burada varsa buradan okunur, siteden indirilen de buraya
+    # yazılır (TSB toplu paylaşımı 1 Ocak 2027'de bitiyor, ADR-039)
     tsb_local_dir: Path | None = None
 
     def has(self, name: str) -> bool:
