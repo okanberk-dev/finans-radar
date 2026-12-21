@@ -62,9 +62,7 @@ def _with_gpa(folder: Path) -> Path:
 def _signals(folder: Path, step: int = 15) -> dict[tuple, tuple]:
     con = engine.connect(folder, "256MB", 1)
     engine.run_all(con, step, RF)
-    rows = con.execute(
-        "SELECT s, market, d, k, score, signal, in_uni, is_eval FROM sig"
-    ).fetchall()
+    rows = con.execute("SELECT s, market, d, k, score, signal, in_uni, is_eval FROM sig").fetchall()
     con.close()
     # Puan 10 anlamlı basamağa yuvarlanır: pencere toplamlarının sırası son basamakta kayan nokta
     # gürültüsü üretebilir (ileriye bakma değil); sinyal ve evren birebir karşılaştırılır
@@ -93,7 +91,7 @@ def test_future_prices_do_not_change_past_signals(site, tmp_path, monkeypatch):
     assert any(k[0] == "karlilik" for k in base)
     b = _with_gpa(_copy(site, tmp_path / "b"))
     # Kesimden sonraki bütün fiyatlar, hacimler ve ölçüt rastgele bozulur
-    for table, key, value in (
+    for table, _key, value in (
         ("bist_prices", "symbol", "traded_value"),
         ("us_prices", "ticker", "value_traded"),
     ):
@@ -144,7 +142,9 @@ def test_profitability_uses_only_published_reports(site, tmp_path, monkeypatch):
     folder = _with_gpa(_copy(site, tmp_path / "f"))
     con = engine.connect(folder, "256MB", 1)
     engine.run_all(con, 1, RF, ["bist"])
-    assert not con.execute("SELECT count(*) FROM sig WHERE s = 'karlilik' AND k = 'BBB02'").fetchone()[0]
+    assert not con.execute(
+        "SELECT count(*) FROM sig WHERE s = 'karlilik' AND k = 'BBB02'"
+    ).fetchone()[0]
     fund = con.execute(
         "SELECT publish_ts, gross_profit_ann / total_assets FROM kap_fundamentals "
         "WHERE symbol = 'AAA01' ORDER BY publish_ts"
@@ -183,8 +183,7 @@ def _events_folder(folder: Path) -> Path:
         for i, d in enumerate(days)
     ]
     bist = [
-        {"symbol": s, "date": d, "close": 10.0, "adj_close": 10.0 + i * 0.01,
-         "traded_value": 1e6}
+        {"symbol": s, "date": d, "close": 10.0, "adj_close": 10.0 + i * 0.01, "traded_value": 1e6}
         for s in syms
         for i, d in enumerate(days)
     ]
@@ -255,8 +254,10 @@ def _event_days(folder: Path, market: str) -> dict[str, tuple[date, date]]:
     run = engine.MarketRun(con, R.MARKETS[market], 15)
     run.calendar()
     assert run.events()
-    out = {k: (d0, sd) for k, d0, sd in con.execute(
-        f"SELECT k, day0_d, sig_d FROM ev_{market}").fetchall()}
+    out = {
+        k: (d0, sd)
+        for k, d0, sd in con.execute(f"SELECT k, day0_d, sig_d FROM ev_{market}").fetchall()
+    }
     con.close()
     return out
 
@@ -414,7 +415,9 @@ def test_selection_period_is_purged(evaluated):
             [s, m, h],
         ).fetchone()[0]
         assert cnt == expect
-    assert report._in_period("secim", date(2023, 12, 1), date(2024, 1, 2), date(2026, 1, 1)) is False
+    assert (
+        report._in_period("secim", date(2023, 12, 1), date(2024, 1, 2), date(2026, 1, 1)) is False
+    )
     assert report._in_period("test", date(2024, 1, 2), None, date(2026, 1, 1)) is True
 
 
@@ -435,9 +438,7 @@ def test_signals_on_every_step(site):
         gaps = con.execute(
             "SELECT DISTINCT gi FROM grid_bist WHERE is_eval ORDER BY gi LIMIT 3"
         ).fetchall()
-        idx = con.execute(
-            "SELECT i FROM grid_bist WHERE is_eval ORDER BY i LIMIT 3"
-        ).fetchall()
+        idx = con.execute("SELECT i FROM grid_bist WHERE is_eval ORDER BY i LIMIT 3").fetchall()
         assert [g[0] for g in gaps] == [0, 1, 2]
         assert idx[1][0] - idx[0][0] == step
         con.close()
@@ -478,13 +479,29 @@ def test_paper_record_and_score(site, tmp_path):
         logged = datetime(d.year, d.month, d.day, 17, tzinfo=UTC) + (
             timedelta(days=5) if i == 0 else timedelta(0)
         )
-        recs.append({"strategy": s, "market": m, "date": d, "symbol": k, "signal": sg,
-                     "score": sc, "in_universe": True, "portfolio": False, "logged_at": logged,
-                     "step": 15})
-    assert paper.write_once(paper.path_for(folder, "bist", d0), pa.Table.from_pylist(recs, paper.SCHEMA))
+        recs.append(
+            {
+                "strategy": s,
+                "market": m,
+                "date": d,
+                "symbol": k,
+                "signal": sg,
+                "score": sc,
+                "in_universe": True,
+                "portfolio": False,
+                "logged_at": logged,
+                "step": 15,
+            }
+        )
+    assert paper.write_once(
+        paper.path_for(folder, "bist", d0), pa.Table.from_pylist(recs, paper.SCHEMA)
+    )
     sc = paper.score(con, folder)
-    daily = [r for r in sc["karne"] if r["market"] == "bist" and r["freq"] == "gunluk"
-             and r["h"] == 15 and r["side"] == "ALL"]
+    daily = [
+        r
+        for r in sc["karne"]
+        if r["market"] == "bist" and r["freq"] == "gunluk" and r["h"] == 15 and r["side"] == "ALL"
+    ]
     assert sum(r["n"] for r in daily) == len(recs) - 1  # geç yazılan kayıt sayılmaz
     late = {r["strategy"]: r["late"] for r in sc["logged"] if r["market"] == "bist"}
     assert sum(late.values()) == 1

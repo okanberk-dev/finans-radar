@@ -40,9 +40,13 @@ def _cost_case() -> str:
 
 def build_tables(con: duckdb.DuckDBPyConnection, markets: list[str]) -> bool:
     """bt (değerlendirilen sinyaller) ve bth (ufuk başına net getiri) tablolarını kurar."""
-    fwd = [m for m in markets if con.execute(
-        "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [f"fwd_{m}"]
-    ).fetchone()[0]]
+    fwd = [
+        m
+        for m in markets
+        if con.execute(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [f"fwd_{m}"]
+        ).fetchone()[0]
+    ]
     if not fwd:
         return False
     hs = R.HORIZONS
@@ -93,7 +97,9 @@ def _period_filters() -> dict[str, str]:
     """Dönem koşulları (bth / bt satırları için). Seçim döneminde getiri penceresi test
     dönemine taşan sinyal atılır (arındırma)."""
     hold = f"DATE '{R.HOLDOUT}'"
-    recent = f"(SELECT l.d - INTERVAL {R.RECENT_YEARS} YEAR FROM latest_d l WHERE l.market = x.market)"
+    recent = (
+        f"(SELECT l.d - INTERVAL {R.RECENT_YEARS} YEAR FROM latest_d l WHERE l.market = x.market)"
+    )
     return {
         "secim": f"x.d < {hold} AND x.d_exit < {hold}",
         "test": f"x.d >= {hold}",
@@ -190,9 +196,7 @@ def _in_period(p: str, d: date, d_exit: date | None, latest: date) -> bool:
     return True
 
 
-def series_stats(
-    rows: list[tuple], h: int, step: int, chain_every: int | None
-) -> dict[str, Any]:
+def series_stats(rows: list[tuple], h: int, step: int, chain_every: int | None) -> dict[str, Any]:
     xs = [r[3] for r in rows]
     t = S.newey_west_t(xs, math.ceil(h / step))
     out: dict[str, Any] = {
@@ -211,7 +215,7 @@ def series_stats(
 
 def chain_every(step: int) -> int | None:
     """Birincil ufukta örtüşmeyen zincir için kaç değerlendirme gününde bir (yoksa None)."""
-    if R.PRIMARY_H >= step and R.PRIMARY_H % step == 0:
+    if step <= R.PRIMARY_H and R.PRIMARY_H % step == 0:
         return R.PRIMARY_H // step
     return None
 
@@ -229,9 +233,7 @@ def status_of(sel: dict[str, Any] | None, test: dict[str, Any] | None) -> str:
     return "zayif"
 
 
-def evaluate(
-    con: duckdb.DuckDBPyConnection, markets: list[str], step: int
-) -> dict[str, Any]:
+def evaluate(con: duckdb.DuckDBPyConnection, markets: list[str], step: int) -> dict[str, Any]:
     """Karne satırları, durumlar, Deflated Sharpe ve PBO."""
     if not build_tables(con, markets):
         return {"karne": [], "status": {}, "trials": 0}
@@ -354,7 +356,9 @@ def stock_table(con: duckdb.DuckDBPyConnection, step: int) -> list[dict[str, Any
     h = R.PRIMARY_H
     if not every:
         return []
-    recent = f"(SELECT l.d - INTERVAL {R.RECENT_YEARS} YEAR FROM latest_d l WHERE l.market = x.market)"
+    recent = (
+        f"(SELECT l.d - INTERVAL {R.RECENT_YEARS} YEAR FROM latest_d l WHERE l.market = x.market)"
+    )
     rows = con.execute(
         f"""
         WITH w AS (
@@ -422,9 +426,25 @@ def stock_table(con: duckdb.DuckDBPyConnection, step: int) -> list[dict[str, Any
                 "market": rec["market"],
                 "symbol": rec["k"],
                 "period": rec["period"],
-                **{k: rec.get(k) for k in (
-                    "windows", "switches", "follow", "hold", "bench", "follow_cagr",
-                    "hold_cagr", "bench_cagr", "years", "n", "hit", "avg", "first", "last")},
+                **{
+                    k: rec.get(k)
+                    for k in (
+                        "windows",
+                        "switches",
+                        "follow",
+                        "hold",
+                        "bench",
+                        "follow_cagr",
+                        "hold_cagr",
+                        "bench_cagr",
+                        "years",
+                        "n",
+                        "hit",
+                        "avg",
+                        "first",
+                        "last",
+                    )
+                },
             }
         )
     return out
@@ -477,4 +497,3 @@ def curve_periods(
             if tb:
                 out.append({"strategy": s, "market": market, "period": p, **tb})
     return out
-

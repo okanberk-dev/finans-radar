@@ -268,7 +268,9 @@ def _portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any]:
     if not out["ready"] or not holdings:
         return out
     latest = _index("strat_latest", ("strategy", "market", "symbol"))
-    keys = [k for k, s in R.STRATEGIES.items() if s.backtest and (not s.fundamentals or R.FUNDAMENTALS)]
+    keys = [
+        k for k, s in R.STRATEGIES.items() if s.backtest and (not s.fundamentals or R.FUNDAMENTALS)
+    ]
     out["strategies"] = [
         {"key": k, "short": R.STRATEGIES[k].short, "name": R.STRATEGIES[k].name} for k in keys
     ]
@@ -325,8 +327,9 @@ def portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any] | None:
 
 
 # ------------------------------------------------------------------ karşılaştırma sayfası
-def compare(market: str = "bist", h: int = R.PRIMARY_H, period: str = "secim",
-            freq: str = "gunluk") -> dict[str, Any]:
+def compare(
+    market: str = "bist", h: int = R.PRIMARY_H, period: str = "secim", freq: str = "gunluk"
+) -> dict[str, Any]:
     m = meta()
     market = market if market in R.MARKETS else "bist"
     h = h if h in R.HORIZONS else R.PRIMARY_H
@@ -355,8 +358,13 @@ def compare(market: str = "bist", h: int = R.PRIMARY_H, period: str = "secim",
         "top": R.MARKETS[market].top,
         "trials": m.get("trials"),
         "pbo": (m.get("pbo") or {}).get(market),
-        "rules": {"t": R.RULE_T, "dsr": R.RULE_DSR, "weak_t": R.WEAK_T, "dates": R.MIN_DATES,
-                  "signals": R.MIN_SIGNALS},
+        "rules": {
+            "t": R.RULE_T,
+            "dsr": R.RULE_DSR,
+            "weak_t": R.WEAK_T,
+            "dates": R.MIN_DATES,
+            "signals": R.MIN_SIGNALS,
+        },
         "fundamentals": R.FUNDAMENTALS,
     }
     karne = _index("strat_karne", ("strategy", "market", "h", "side", "period"))
@@ -364,7 +372,11 @@ def compare(market: str = "bist", h: int = R.PRIMARY_H, period: str = "secim",
     latest = _table("strat_latest")
     periods = _index("strat_curve_periods", ("strategy", "market", "period"))
     logged = {
-        (r["strategy"], r["market"]): {**r, "first": _day(r.get("first")), "last": _day(r.get("last"))}
+        (r["strategy"], r["market"]): {
+            **r,
+            "first": _day(r.get("first")),
+            "last": _day(r.get("last")),
+        }
         for r in ((m.get("paper") or {}).get("logged") or [])
     }
     today: dict[str, dict[str, int]] = defaultdict(lambda: {"AL": 0, "SAT": 0, "BEKLE": 0})
@@ -388,7 +400,7 @@ def compare(market: str = "bist", h: int = R.PRIMARY_H, period: str = "secim",
         hi = key in ("momentum", "karlilik", "bilanco_kaymasi", "tsmom", "trend")
         best = sorted(
             picks.get(key, []),
-            key=lambda r: (-(r.get("score") or 0) if hi else (r.get("score") or 0)),
+            key=lambda r: -(r.get("score") or 0) if hi else (r.get("score") or 0),
         )[:8]
         rows.append(
             {
@@ -409,17 +421,13 @@ def compare(market: str = "bist", h: int = R.PRIMARY_H, period: str = "secim",
                 "today": dict(today.get(key, {})),
                 "picks": [{"symbol": r["symbol"], "why": explain(key, r)} for r in best],
                 "bases": periods.get((key, market, period)),
-                "live": {
-                    s: live.get((key, market, freq, h, s)) for s in ("ALL", "AL", "SAT")
-                },
+                "live": {s: live.get((key, market, freq, h, s)) for s in ("ALL", "AL", "SAT")},
                 "logged": logged.get((key, market)),
             }
         )
     ctx["rows"] = rows
     ctx["chart"] = _chart(market)
-    ctx["bench_bases"] = next(
-        (r["bases"] for r in rows if r["bases"]), None
-    )
+    ctx["bench_bases"] = next((r["bases"] for r in rows if r["bases"]), None)
     return ctx
 
 
@@ -452,12 +460,22 @@ def _chart(market: str) -> dict[str, Any] | None:
             vals[pos[r["d_out"]]] = lvl
         return vals
 
-    paths = [{"key": "olcut", "label": "Ölçüt: " + BENCH_LABELS[market], "main": True,
-              "v": level(longest, "bench")}]
+    paths = [
+        {
+            "key": "olcut",
+            "label": "Ölçüt: " + BENCH_LABELS[market],
+            "main": True,
+            "v": level(longest, "bench"),
+        }
+    ]
     for key, seq in by.items():
         paths.append(
-            {"key": key, "label": R.STRATEGIES[key].name + " (AL sepeti)", "main": False,
-             "v": level(seq, "al")}
+            {
+                "key": key,
+                "label": R.STRATEGIES[key].name + " (AL sepeti)",
+                "main": False,
+                "v": level(seq, "al"),
+            }
         )
     # Ara günleri doldur: çizgi kesilmesin (pencereler zincirli; boşluk yalnızca başlangıç öncesi)
     for p in paths:
@@ -467,8 +485,12 @@ def _chart(market: str) -> dict[str, Any] | None:
                 p["v"][i] = last
             elif v is not None:
                 last = v
-    chart: dict[str, Any] = {"d": [d.isoformat() for d in grid], "paths": paths,
-                             "shown": [p["key"] for p in paths], "rebase": True}
+    chart: dict[str, Any] = {
+        "d": [d.isoformat() for d in grid],
+        "paths": paths,
+        "shown": [p["key"] for p in paths],
+        "rebase": True,
+    }
     if market == "bist":
         from .. import curves
 

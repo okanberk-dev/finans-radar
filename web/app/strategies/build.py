@@ -51,8 +51,16 @@ THREADS = int(os.environ.get("STRATEGY_DUCKDB_THREADS", "1") or 1)
 # Alt süreçte sitenin kendi bağlantısı (eğriler, Claude isabeti) küçük tutulur
 CHILD_SITE_MEMORY = os.environ.get("STRATEGY_SITE_MEMORY", "160MB")
 # Claude isabetinin dayandığı dosyalar: değişince önbellek yeniden kurulur
-AI_INPUTS = ("ai_signals.jsonl", "us_prices.parquet", "bist_prices.parquet", "sp500_daily.parquet",
-             "bist_ew.parquet", "us_ew.parquet", "cpi.parquet", "usdtry.parquet")
+AI_INPUTS = (
+    "ai_signals.jsonl",
+    "us_prices.parquet",
+    "bist_prices.parquet",
+    "sp500_daily.parquet",
+    "bist_ew.parquet",
+    "us_ew.parquet",
+    "cpi.parquet",
+    "usdtry.parquet",
+)
 
 
 # ------------------------------------------------------------------ dosya yardımcıları
@@ -104,11 +112,9 @@ def _stat_key(data_dir: Path, names: list[str]) -> str:
 
 def fingerprint(data_dir: Path, step: int) -> str:
     """Girdi parquet dosyaları, portföy, adım ve sürüm: aynıysa motor yeniden çalışmaz."""
-    names = [
-        p.name
-        for p in data_dir.glob("*.parquet")
-        if not p.name.startswith("strat_")
-    ] + ["portfolio.json"]
+    names = [p.name for p in data_dir.glob("*.parquet") if not p.name.startswith("strat_")] + [
+        "portfolio.json"
+    ]
     return f"v{VERSION}-s{step}-f{int(R.FUNDAMENTALS)}-{_stat_key(data_dir, names)}"
 
 
@@ -134,8 +140,14 @@ def _lock(data_dir: Path) -> Iterator[bool]:
 # ------------------------------------------------------------------ girdiler (site modülleriyle)
 def _site_inputs() -> dict[str, Any]:
     """Risksiz TL faizi, TÜFE ve kur eğrileri (sitenin eğri kodu), portföydeki hisseler."""
-    from .. import curves, portfolio
+    from .. import curves, db, portfolio
 
+    if os.environ.get("STRATEGY_CHILD"):
+        # Alt süreçte sitenin bağlantısı ayrı geçici dizine taşar (site süreciyle çakışmasın)
+        tmp = config.DATA_DIR / ".duckdb_tmp_strateji_site"
+        tmp.mkdir(parents=True, exist_ok=True)
+        db.reload()
+        db._conn.execute(f"SET temp_directory = '{tmp.as_posix()}'")  # noqa: SLF001
     rf_curve = curves.class_curve("faiz")
     rf = list(zip(rf_curve.dates, rf_curve.values, strict=True)) if rf_curve else None
     held: dict[str, set[str]] = {}
@@ -165,9 +177,28 @@ def latest_rows(con) -> list[dict[str, Any]]:  # type: ignore[no-untyped-def]
 
 def _karne_rows(ev: dict[str, Any]) -> list[dict[str, Any]]:
     keep = (
-        "strategy", "market", "h", "side", "period", "n", "hit", "avg", "avg_gross", "first",
-        "last", "dates", "mean_x", "t", "p", "sharpe", "mdd", "dsr", "sr0", "turnover",
-        "trades_py", "stock_rows",
+        "strategy",
+        "market",
+        "h",
+        "side",
+        "period",
+        "n",
+        "hit",
+        "avg",
+        "avg_gross",
+        "first",
+        "last",
+        "dates",
+        "mean_x",
+        "t",
+        "p",
+        "sharpe",
+        "mdd",
+        "dsr",
+        "sr0",
+        "turnover",
+        "trades_py",
+        "stock_rows",
     )
     return [{k: r.get(k) for k in keep} for r in ev["karne"]]
 
@@ -318,7 +349,7 @@ def spawn(force: bool = False) -> subprocess.Popen | None:
     data_dir = config.DATA_DIR
     try:
         data_dir.mkdir(parents=True, exist_ok=True)
-        env = {**os.environ, "DUCKDB_MEMORY": CHILD_SITE_MEMORY}
+        env = {**os.environ, "DUCKDB_MEMORY": CHILD_SITE_MEMORY, "STRATEGY_CHILD": "1"}
         args = [sys.executable, "-m", "app.strategies", "calistir"]
         if force:
             args.append("--zorla")

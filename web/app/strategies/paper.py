@@ -144,9 +144,12 @@ def score(con: duckdb.DuckDBPyConnection, data_dir: Path) -> dict[str, list[dict
     parts = []
     for m in markets:
         mk = R.MARKETS.get(m)
-        if mk is None or not con.execute(
-            "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [f"cal_{m}"]
-        ).fetchone()[0]:
+        if (
+            mk is None
+            or not con.execute(
+                "SELECT count(*) FROM information_schema.tables WHERE table_name = ?", [f"cal_{m}"]
+            ).fetchone()[0]
+        ):
             continue
         # Giriş günü ve kapanış saati (UTC): kayıt bundan önce yazılmış olmalı
         entries = con.execute(

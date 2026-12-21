@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from collections.abc import Iterable
 from datetime import date, timedelta
 from pathlib import Path
@@ -41,7 +42,8 @@ def connect(data_dir: Path, memory: str = "320MB", threads: int = 1) -> duckdb.D
     con = duckdb.connect(":memory:")
     con.execute(f"SET threads TO {int(threads)}")
     con.execute(f"SET memory_limit = '{memory}'")
-    tmp = data_dir / ".duckdb_tmp_strateji"
+    # Sitenin kendi bağlantısından ayrı geçici dizin (iki süreç aynı dosyalara taşmasın)
+    tmp = Path(os.environ.get("STRATEGY_TMP_DIR") or data_dir / ".duckdb_tmp_strateji")
     tmp.mkdir(parents=True, exist_ok=True)
     con.execute(f"SET temp_directory = '{tmp.as_posix()}'")
     con.execute("SET preserve_insertion_order = false")
@@ -51,9 +53,33 @@ def connect(data_dir: Path, memory: str = "320MB", threads: int = 1) -> duckdb.D
         if name.startswith("strat_") or not name.replace("_", "").isalnum():
             continue
         con.execute(
-            f'CREATE OR REPLACE VIEW "{name}" AS SELECT * FROM read_parquet(\'{path.as_posix()}\')'
+            f"CREATE OR REPLACE VIEW \"{name}\" AS SELECT * FROM read_parquet('{path.as_posix()}')"
         )
+    _portfolio_prices(con, data_dir)
     return con
+
+
+def _portfolio_prices(con: duckdb.DuckDBPyConnection, data_dir: Path) -> None:
+    """Pipeline'ın kapsamadığı portföy hisselerinin yedek fiyatları (pf_prices, ADR-041) ABD
+    fiyatlarına eklenir; sitenin ``db`` katmanıyla aynı kural: yalnızca pipeline'ın son gününe
+    kadar ve yalnızca pipeline'da hiç olmayan semboller."""
+    base, pf = data_dir / "us_prices.parquet", data_dir / "pf_prices.parquet"
+    if not (base.exists() and pf.exists()):
+        return
+    b, p = base.as_posix(), pf.as_posix()
+    try:
+        con.execute(
+            f"""
+            CREATE OR REPLACE VIEW us_prices AS
+            SELECT ticker, date, close, adj_close, value_traded FROM read_parquet('{b}')
+            UNION ALL
+            SELECT ticker, date, close, adj_close, value_traded FROM read_parquet('{p}')
+            WHERE ticker NOT IN (SELECT DISTINCT ticker FROM read_parquet('{b}'))
+              AND date <= (SELECT max(date) FROM read_parquet('{b}'))
+            """
+        )
+    except duckdb.Error:
+        log.exception("portföy yedek fiyatları eklenemedi")
 
 
 def has(con: duckdb.DuckDBPyConnection, name: str) -> bool:
@@ -162,7 +188,9 @@ class MarketRun:
             if "publish_ts" not in cols:
                 return False
             ts = local_ts(con, "kap_fundamentals", "publish_ts", m.tz, m.tz)
-            raw = f"SELECT symbol AS k, {ts} AS ts FROM kap_fundamentals WHERE publish_ts IS NOT NULL"
+            raw = (
+                f"SELECT symbol AS k, {ts} AS ts FROM kap_fundamentals WHERE publish_ts IS NOT NULL"
+            )
         else:
             cols = columns(con, "sec_filings")
             if not {"ticker", "form", "items", "filing_date"} <= set(cols):
@@ -216,9 +244,7 @@ class MarketRun:
               sd252 DOUBLE, n252 BIGINT, tvl DOUBLE, rsi DOUBLE)
             """
         )
-        fwd_cols = ", ".join(
-            f"d_{n} DATE, p_{n} DOUBLE, b_{n} DOUBLE" for n, _ in exits
-        )
+        fwd_cols = ", ".join(f"d_{n} DATE, p_{n} DOUBLE, b_{n} DOUBLE" for n, _ in exits)
         self.q(f"CREATE OR REPLACE TABLE fwd_{{m}} (k VARCHAR, d DATE, {fwd_cols})")
         self.q(
             """

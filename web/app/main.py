@@ -1273,7 +1273,10 @@ def strategy_page(request: Request, maliyet: str = "0.2", yil: str = "") -> HTML
 
 @app.get("/sinyaller", response_class=HTMLResponse)
 def signals_page(
-    request: Request, pazar: str = "bist", ufuk: str = "15", donem: str = "secim",
+    request: Request,
+    pazar: str = "bist",
+    ufuk: str = "15",
+    donem: str = "secim",
     siklik: str = "gunluk",
 ) -> HTMLResponse:
     """Strateji sinyalleri: stratejilerin karnesi yan yana (ADR-042; hazır tablolardan)."""
