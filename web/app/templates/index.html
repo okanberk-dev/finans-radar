@@ -94,7 +94,7 @@
   ('Radarda öne çıkan BIST hisseleri', bist, '/bist/', 'Değer, kalite, reel büyüme, momentum ve risk skorlarının bileşimine göre ilk 30 likit hisse.'),
   ('Radarda öne çıkan ABD hisseleri', us, '/abd/', 'S&P 500 ve Nasdaq-100 üyeleri arasında aynı yöntemle ilk 30.')] %}
 <section>
-  <div class="sec-head"><div><h2>{{ title }}</h2><p>{{ desc }} Bu bir tarama sinyalidir, al-sat önerisi değildir.</p></div>
+  <div class="sec-head"><div><h2>{{ title }}</h2><p>{{ desc }} Bu bir tarama sinyalidir, al-sat önerisi değildir.{% if prefix == '/abd/' and us_live %} Kapanışın altındaki küçük fiyat seans içidir (Tiingo IEX, New York saati).{% endif %}</p></div>
     <a href="{{ prefix }}">Tüm listeyi aç</a></div>
   {% if rows %}
   <div class="panel flush table-wrap">
@@ -110,7 +110,8 @@
         <td class="l" data-v="{{ r.rank }}">{{ r.rank }}</td>
         <td class="l"><a class="sym" href="{{ prefix }}{{ r.symbol }}">{{ r.symbol }}</a></td>
         <td class="name">{{ r.name or '' }}</td>
-        <td data-v="{{ r.close }}">{{ r.close|num }}</td>
+        {% set lq = us_live.get(r.symbol) if prefix == '/abd/' and us_live else none %}
+        <td data-v="{{ r.close }}">{{ r.close|num }}{% if lq %}<small class="live" title="Seans içi fiyat (Tiingo IEX)">{{ lq.last|num }} · {{ lq.time_ny }} NY{% if lq.chg is not none %} <span class="{{ lq.chg|sign }}">{{ lq.chg|pct }}</span>{% endif %}</small>{% endif %}</td>
         <td data-v="{{ r.composite_score }}"><span class="score" style="--s:{{ r.composite_score or 0 }}">{{ r.composite_score|num(2) }}</span></td>
         <td data-v="{{ r.pe }}">{{ r.pe|num(1) }}</td>
         <td data-v="{{ r.pb }}">{{ r.pb|num(2) }}</td>

@@ -6,7 +6,7 @@
   <div>
     <h1>Portföyüm</h1>
     <p class="muted">
-      {% if v.held %}{{ v.held|length }} hisse{% if v.live_time %}, fiyatlar seans içi ({{ v.asof|tarih }} {{ v.live_time }} New York){% elif v.asof %}, fiyatlar {{ v.asof|tarih }} kapanışına göre{% endif %}{% else %}Pozisyonlarının özeti, riski ve uyarıları{% endif %}
+      {% if v.held %}{{ v.held|length }} hisse{% if v.price_note %} · fiyatlar: {{ v.price_note }}{% endif %}{% else %}Pozisyonlarının özeti, riski ve uyarıları{% endif %}
     </p>
   </div>
   <a class="btn primary sm" href="/portfoy/duzenle">{{ icon('plus') }}Pozisyonları düzenle</a>
@@ -37,9 +37,9 @@
     <div class="kpi-head"><span class="kpi-label">Son işlem günü</span><span class="kpi-ico">{{ icon('pulse') }}</span></div>
     {% if v.day_usd is not none %}
     <p class="kpi-value">{{ money(v.day_usd, sign=True) }}</p>
-    <p class="kpi-sub {{ v.day_usd|sign }}">{{ pct(v.day_pct, 2, sign=True) }} bir önceki kapanışa göre</p>
+    <p class="kpi-sub {{ v.day_usd|sign }}">{{ pct(v.day_pct, 2, sign=True) }} bir önceki kapanışa göre{% if v.day_n < v.held|length %} ({{ v.day_n }} hissede; elle girilen fiyatın önceki günü yok){% endif %}</p>
     {% else %}
-    <p class="kpi-value muted">–</p><p class="kpi-sub">Günlük değişim için fiyat geçmişi gerekli</p>
+    <p class="kpi-value muted">–</p><p class="kpi-sub">Günlük değişim için fiyat geçmişi gerekli{% if v.manual %} (elle girilen fiyatın önceki günü yok){% endif %}</p>
     {% endif %}
   </div>
   <div class="kpi">
@@ -99,7 +99,9 @@
           <div><dt>Ortalama maliyet</dt><dd>{% if p.h.cost %}{{ money(p.h.cost, p.market) }}{% else %}<span class="muted">girilmedi</span>{% endif %}</dd></div>
           <div><dt>Toplam getiri</dt><dd class="{{ p.pnl|sign if p.pnl is defined }}">{% if p.pnl is defined %}{{ money(p.pnl, p.market, 0, sign=True) }}<small>{{ pct(p.pnl_pct, 1, sign=True) }}</small>{% else %}<span class="muted">–</span>{% endif %}</dd></div>
           <div><dt>Portföy payı</dt><dd>{{ p.weight|pct(1) }}</dd></div>
-          <div><dt>Fiyat</dt><dd>{{ money(p.price, p.market) }}<small>{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen{% elif p.source == 'anlık' %} {{ p.price_time }} New York, seans içi{% endif %}</small></dd></div>
+          <div><dt>Fiyat</dt><dd>{{ money(p.price, p.market) }}<small>{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen{% elif p.source == 'anlık' %} {{ p.price_time }} New York, seans içi{% elif p.source == 'veri' %} kapanışı{% endif %}</small></dd></div>
+          {% if p.check.status == 'invalid' %}<p class="warn" role="alert">{{ p.check.message }}</p>
+          {% elif not p.hist %}<p class="muted small">Fiyat geçmişi henüz yok: {% if p.check.status == 'unknown' %}{{ p.check.message }} {% endif %}seans içi görev Tiingo'dan tamamlar, günlük değişim ve grafik ondan sonra dolar.</p>{% endif %}
           <p class="hold-link"><a href="{{ p.href }}">{{ p.symbol }} sayfasını aç →</a></p>
         </dl>
       </details>
@@ -351,7 +353,7 @@
       <p class="pf-card-price">
         <span class="px">{{ money(p.price, p.market) }}</span>
         {% if p.day_chg is defined %}<span class="{{ p.day_chg|sign }}">{{ pct(p.day_chg, 2, sign=True) }}</span>{% endif %}
-        <span class="muted">{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen fiyat{% elif p.source == 'anlık' %} {{ p.price_time }} New York, seans içi{% endif %}</span>
+        <span class="muted">{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen fiyat{% elif p.source == 'anlık' %} {{ p.price_time }} New York, seans içi{% elif p.source == 'veri' %} kapanışı{% endif %}</span>{% if p.check.status == 'invalid' %} <span class="warn">{{ p.check.message }}</span>{% endif %}
       </p>
 
       {% if p.chart %}
@@ -458,8 +460,8 @@
       <tbody>
         {% for p in v.watch %}
         <tr>
-          <td class="l"><a class="pf-id" href="{{ p.href }}"><i class="pf-badge s{{ p.slot or 0 }}" aria-hidden="true">{{ p.symbol[:4] }}</i><span><b>{{ p.symbol }}</b>{% if p.name %}<small>{{ p.name }}</small>{% endif %}</span></a></td>
-          <td>{{ money(p.price, p.market) }}</td>
+          <td class="l"><a class="pf-id" href="{{ p.href }}"><i class="pf-badge s{{ p.slot or 0 }}" aria-hidden="true">{{ p.symbol[:4] }}</i><span><b>{{ p.symbol }}</b>{% if p.name %}<small>{{ p.name }}</small>{% endif %}</span></a>{% if p.check.status == 'invalid' %}<small class="warn">{{ p.check.message }}</small>{% endif %}</td>
+          <td>{{ money(p.price, p.market) }}{% if p.source == 'anlık' %}<small class="muted"> {{ p.price_time }} NY</small>{% elif p.source == 'elle' %}<small class="muted"> elle</small>{% endif %}</td>
           <td class="opt {{ p.day_chg|sign }}">{{ pct(p.day_chg, 2, sign=True) }}</td>
           <td class="opt">{{ pct(p.from_high, 0) }}</td>
           <td class="opt {{ p.dist_ma200|sign }}">{{ pct(p.dist_ma200, 0, sign=True) }}</td>

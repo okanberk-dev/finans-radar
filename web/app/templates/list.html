@@ -9,6 +9,7 @@
     {% else %}
     <p class="muted">{{ rows|length }} hisse. Başlığa tıklayarak sıralayın; filtre kutusu sembol ve ad içinde arar. Skorlar yalnızca likit hisseler arasında hesaplanır.</p>
     {% endif %}
+    {% if live %}<p class="muted small">Kapanışın altındaki küçük fiyat seans içidir (Tiingo IEX, New York saati); izlenen hisseler: portföy, Radar ve listenin başı.</p>{% endif %}
   </div>
 </section>
 <section class="card">
@@ -37,6 +38,7 @@
         {% elif kind == 'pct' %}<td data-v="{{ v if v is not none else '' }}" class="{{ v|sign }}">{{ v|pct }}</td>
         {% elif kind == 'big' %}<td data-v="{{ v if v is not none else '' }}">{{ v|big }}</td>
         {% elif kind == 'num1' %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(1) }}</td>
+        {% elif key == 'close' and live and live.get(sym) %}{% set lq = live.get(sym) %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(2) }}<small class="live" title="Seans içi fiyat (Tiingo IEX)">{{ lq.last|num(2) }} · {{ lq.time_ny }} NY{% if lq.chg is not none %} <span class="{{ lq.chg|sign }}">{{ lq.chg|pct }}</span>{% endif %}</small></td>
         {% else %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(2) }}</td>{% endif %}
       {% endfor %}
       </tr>

@@ -48,6 +48,8 @@ small, .small { font-size: 12px; }
 .muted { color: var(--text-3); }
 .pos { color: var(--gain); } .neg { color: var(--loss); }
 .warn { color: var(--behind); }
+/* Seans içi fiyat (Tiingo IEX): kapanış hücresinin altında küçük satır */
+td small.live { display: block; font-size: 0.78em; color: var(--muted, #8a93a6); white-space: nowrap; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------ üst bant */

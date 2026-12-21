@@ -76,7 +76,8 @@ TABLES: dict[str, str] = {
     # TL faizi vekili için (TLREF öncesi dönem): TCMB gecelik ve politika faizi
     "policy_rates": f"SELECT date, rate_type, borrowing, lending FROM {C}.silver.policy_rates",
     "evds_latest": f"SELECT * FROM {C}.gold.evds_latest",
-    "us_exchange": f"SELECT symbol, exchange FROM {C}.silver.us_listings",
+    # Ad: taramada olmayan portföy hisselerinin şirket adı ve sembol doğrulaması (ADR-041)
+    "us_exchange": f"SELECT symbol, exchange, name FROM {C}.silver.us_listings",
     # Claude sinyallerinin ileriye dönük isabeti için ölçüt (ADR-040): S&P 500 fiyat endeksi
     "sp500_daily": (
         f"SELECT date, value AS close FROM {C}.silver.fred_series "
