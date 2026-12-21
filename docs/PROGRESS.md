@@ -1,5 +1,14 @@
 # İlerleme
 
+## 2026-12-21 (ikinci tur)
+
+### Claude ile ABD analizi: plan (ADR-040)
+
+- Maliyet pilotu yapıldı (~1,70 USD): Opus 5.5 xhigh hisse başına 32.000 çıktı token'ında metin üretmeden kesildi; Sonnet 5.5 medium tam analizi 0,137 USD'ye yazdı.
+- Karma düzen kabul edildi (yalnızca ABD, günlük AL/TUT/SAT, tüm ABD evreni, Tiingo anlık fiyat); tahmini 55-80 USD/ay. Plan ve devam talimatı `docs/AI_ANALIZ_PLANI.md`.
+- `ANTHROPIC_API_KEY` Coolify'da `finans-radar-web`'e eklendi; kullanan kod yok, yeniden dağıtım yapılmadı.
+- **Bekleyen:** `finans-radar-ingest` veri anahtarları hâlâ girilmemiş; kod yazılmadı.
+
 ## 2026-12-21
 
 ### Investa tasarım dili (ADR-039)

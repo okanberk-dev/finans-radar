@@ -298,3 +298,9 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
   - Üç mercek: nominal limon, reel turuncu, dolar mavi; piyasa kıyası gri ya da mavi.
   - Arama kutusu üst bantta ikon düğmesinin açtığı pencerede; tema düğmesi yok.
 **Sonuçlar:** Sayfa şablonlarının çoğu değişmedi: bölümler kendiliğinden kart olur. Ana sayfa, portföy ve giriş sayfası yeni bileşenlerle yeniden düzenlendi. Grafikler aynı değişkenleri okur: kesikli ızgara, degrade alanlar, koyu araç ipucu. Yazıtipi dış kaynaktan yüklenir; yüklenmezse Inter ve sistem yazıtipine düşer.
+
+## ADR-040: Claude ile ABD hisse analizi, karma düzen (2026-12-21, kabul edildi, uygulanmadı)
+
+**Bağlam:** Repo sahibi portföyündeki ABD hisseleri için her gün AL/TUT/SAT, bütün ABD hisselerinden aday ve anlık fiyat istedi. 2026-12-21 pilotunda (kurgusal veri, ~1,70 USD) Opus 5.5 xhigh hisse başına 32.000 çıktı token'ını düşünmeye harcayıp metin üretmedi (0,67 USD); Sonnet 5.5 medium tam analizi 0,137 USD'ye yazdı.
+**Karar:** Yalnızca ABD. Her gün portföy hisseleri ve tarama ilk 20'sine yeni girenler Sonnet 5.5 ile Batch API'den; ~5.700 hissenin taraması pipeline'da, Claude'suz; seans içi anlık fiyat Tiingo IEX (`tngoLast`, ücretsiz anahtar); haftada bir Opus 5.5 high (Batch) derin analiz ve Opus 5.5 xhigh portföy özeti. Anahtar Coolify'da `finans-radar-web` ortam değişkeni `ANTHROPIC_API_KEY`. Ayrıntılar `docs/AI_ANALIZ_PLANI.md`.
+**Sonuçlar:** Tahmini 55-80 USD/ay (10 portföy hissesiyle). Sinyaller geçmişte test edilemez (model geçmişi bilir); her sinyal kaydedilip ileriye dönük ölçülür. Etiket AL/TUT/SAT, "tarama sinyalidir, yatırım tavsiyesi değildir" notuyla. Veri çekme anahtarları girilmeden sinyal üretilmez.
