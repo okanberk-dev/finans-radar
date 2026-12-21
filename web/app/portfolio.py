@@ -494,6 +494,7 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
             {
                 "label": "En büyük iki pozisyon",
                 "value": pct(top_w, 0),
+                "share": top_w,
                 "verdict": f"{top[0]['symbol']} sınırın üstünde" if over else "Sınırın içinde",
                 "tone": "warn" if over else "pos",
                 "note": f"{_names([p['symbol'] for p in top])}; tek hisse sınırın "
@@ -516,6 +517,7 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
             {
                 "label": "200 günlük ortalamanın altında",
                 "value": f"{len(below)} / {len(trend)}",
+                "share": share,
                 "verdict": verdict,
                 "tone": tone,
                 "note": note + ".",
@@ -710,6 +712,22 @@ def since_returns(
     return {"tl": tl, "real": real, "usd": usd}
 
 
+def leaders(held: list[dict[str, Any]]) -> dict[str, Any]:
+    """Son 12 ayda en iyi ve en zayıf pozisyon (fiyat geçmişi olanlar arasında).
+
+    Getiri düzeltilmiş kapanıştan, hissenin kendi para biriminde; tek hisse varsa yalnızca "best".
+    """
+    rs = [p for p in held if p.get("ret_12m") is not None]
+    if not rs:
+        return {"best": None, "worst": None}
+    rs.sort(key=lambda p: p["ret_12m"])
+
+    def pick(p: dict[str, Any]) -> dict[str, Any]:
+        return {"symbol": p["symbol"], "ret": p["ret_12m"], "href": p["href"]}
+
+    return {"best": pick(rs[-1]), "worst": pick(rs[0]) if len(rs) > 1 else None}
+
+
 def view(
     pf: Portfolio | None = None, today: date | None = None, deep: bool = False
 ) -> dict[str, Any]:
@@ -771,6 +789,7 @@ def view(
         "manual": [p for p in rows if p["source"] == "elle"],
         "has_since": any(p.get("since") for p in held),
         "mix": mix,
+        "leaders": leaders(held),
         "alerts": alerts(pf, held, watch, today),
         "analysis": analysis(held, pf.rules),
         **(_deep(held, held[0]["market"] if held and one_market else None) if deep else {}),

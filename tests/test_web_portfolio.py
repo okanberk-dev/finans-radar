@@ -252,6 +252,34 @@ def test_analysis_tiles_and_findings(pf_file):
         held["YOKBU"]["chart"] is None and held["YOKBU"]["signal"]["label"] == "Fiyat geçmişi yok"
     )
     assert portfolio.analysis([], portfolio.DEFAULT_RULES) is None
+    # Payı olan göstergeler risk çubuğu için 0-1 arası bir oran taşır
+    tiles = {t["label"]: t for t in a["tiles"]}
+    top2 = sum(p["weight"] for p in v["held"][:2])
+    assert tiles["En büyük iki pozisyon"]["share"] == pytest.approx(top2)
+    trend = [p for p in v["held"] if p.get("dist_ma200") is not None]
+    below = [p for p in trend if p["dist_ma200"] < 0]
+    assert tiles["200 günlük ortalamanın altında"]["share"] == pytest.approx(
+        len(below) / len(trend)
+    )
+    assert "share" not in tiles["Etkin hisse sayısı"]
+
+
+def test_leaders_best_and_worst_12m():
+    held = [
+        {"symbol": "A", "ret_12m": 0.10, "href": "/abd/A"},
+        {"symbol": "B", "ret_12m": None, "href": "/abd/B"},
+        {"symbol": "C", "ret_12m": -0.25, "href": "/bist/C"},
+        {"symbol": "D", "ret_12m": 0.40, "href": "/abd/D"},
+    ]
+    lead = portfolio.leaders(held)
+    assert lead["best"] == {"symbol": "D", "ret": 0.40, "href": "/abd/D"}
+    assert lead["worst"]["symbol"] == "C"
+    # Tek hissede yalnızca en iyi; geçmişi olmayanlar sayılmaz
+    assert portfolio.leaders(held[:2]) == {
+        "best": {"symbol": "A", "ret": 0.10, "href": "/abd/A"},
+        "worst": None,
+    }
+    assert portfolio.leaders([held[1]]) == {"best": None, "worst": None}
 
 
 def test_three_month_break_levels_and_alert(pf_file, monkeypatch):

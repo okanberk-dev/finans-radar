@@ -1,16 +1,15 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon %}
 {% block title %}Portföyüm{% endblock %}
 {% block content %}
 <section class="pf-head">
   <div>
     <h1>Portföyüm</h1>
-    {% if v.held %}
     <p class="muted">
-      {{ v.held|length }} hisse{% if v.asof %}, fiyatlar {{ v.asof|tarih }} kapanışına göre{% endif %}
+      {% if v.held %}{{ v.held|length }} hisse{% if v.asof %}, fiyatlar {{ v.asof|tarih }} kapanışına göre{% endif %}{% else %}Pozisyonlarının özeti, riski ve uyarıları{% endif %}
     </p>
-    {% endif %}
   </div>
-  <a class="btn" href="/portfoy/duzenle">Pozisyonları düzenle</a>
+  <a class="btn primary sm" href="/portfoy/duzenle">{{ icon('plus') }}Pozisyonları düzenle</a>
 </section>
 
 {% if request.query_params.get('kaydedildi') %}
@@ -22,55 +21,125 @@
   <h2>Portföy henüz boş</h2>
   <p>Hisselerini ve adetlerini ekle. Toplam değeri, dağılımı, risk analizini ve kendi kuralların
     tetiklendiğinde uyarıları burada görürsün.</p>
-  <a class="btn primary" href="/portfoy/duzenle">Hisse ekle</a>
+  <a class="btn primary" href="/portfoy/duzenle">{{ icon('plus') }}Hisse ekle</a>
 </section>
 {% else %}
 
 {% if v.held %}
-{# ------------------------------------------------------------ özet #}
-<section class="pf-total" aria-label="Toplam değer">
-  {% set t = money(v.total_usd) %}
-  <p class="pf-value">{{ t.rsplit(',', 1)[0] }}<span class="dec">,{{ t.rsplit(',', 1)[1] if ',' in t else '00' }}</span></p>
-  <dl class="pf-facts">
-    {% if v.total_try %}
-    <div>
-      <dt>TL karşılığı</dt>
-      <dd>{{ money(v.total_try, 'bist', 0) }}</dd>
-      <dd class="muted">1 $ = {{ v.fx_now|num(2) }} TL</dd>
-    </div>
+{# ------------------------------------------------------------ özet kartları #}
+<section class="kpis" aria-label="Portföy özeti">
+  <div class="kpi">
+    <div class="kpi-head"><span class="kpi-label">Toplam değer</span><span class="kpi-ico">{{ icon('wallet') }}</span></div>
+    <p class="kpi-value">{{ money(v.total_usd) }}</p>
+    {% if v.total_try %}<p class="kpi-sub">{{ money(v.total_try, 'bist', 0) }} · 1 $ = {{ v.fx_now|num(2) }} TL</p>{% endif %}
+  </div>
+  <div class="kpi">
+    <div class="kpi-head"><span class="kpi-label">Son işlem günü</span><span class="kpi-ico">{{ icon('pulse') }}</span></div>
+    {% if v.day_usd is not none %}
+    <p class="kpi-value">{{ money(v.day_usd, sign=True) }}</p>
+    <p class="kpi-sub {{ v.day_usd|sign }}">{{ pct(v.day_pct, 2, sign=True) }} bir önceki kapanışa göre</p>
+    {% else %}
+    <p class="kpi-value muted">–</p><p class="kpi-sub">Günlük değişim için fiyat geçmişi gerekli</p>
     {% endif %}
-    <div>
-      <dt>Son işlem günü</dt>
-      {% if v.day_usd is not none %}
-      <dd class="{{ v.day_usd|sign }}">{{ money(v.day_usd, sign=True) }}</dd>
-      <dd class="{{ v.day_usd|sign }}">{{ pct(v.day_pct, 2, sign=True) }}</dd>
-      {% else %}
-      <dd class="muted">–</dd>
-      {% endif %}
-    </div>
-    <div>
-      <dt>Kâr / zarar</dt>
-      {% if v.cost_known %}
-      <dd class="{{ v.pnl_usd|sign }}">{{ money(v.pnl_usd, sign=True) }}</dd>
-      <dd class="{{ v.pnl_usd|sign }}">{{ pct(v.pnl_pct, 1, sign=True) }}{% if v.cost_known < v.held|length %} <span class="muted">({{ v.cost_known }} hissede)</span>{% endif %}</dd>
-      {% else %}
-      <dd class="muted">Maliyet girilmedi</dd>
-      <dd><a href="/portfoy/duzenle">Ortalama maliyeti ekle</a></dd>
-      {% endif %}
-    </div>
-  </dl>
-
-  <div class="pf-mix">
-    <div class="pf-bar" aria-hidden="true">
-      {% for m in v.mix %}<i class="s{{ m.slot }}" style="--w:{{ m.weight }}" title="{{ m.label }} {{ m.weight|pct }}"></i>{% endfor %}
-    </div>
-    <ul class="pf-legend" aria-label="Hisselerin portföydeki payı">
-      {% for m in v.mix %}
-      <li class="s{{ m.slot }}"><i></i>{{ m.label }} <b>{{ m.weight|pct(0) }}</b></li>
-      {% endfor %}
-    </ul>
+  </div>
+  <div class="kpi">
+    <div class="kpi-head"><span class="kpi-label">Kâr / zarar</span><span class="kpi-ico">{{ icon('percent') }}</span></div>
+    {% if v.cost_known %}
+    <p class="kpi-value">{{ money(v.pnl_usd, sign=True) }}</p>
+    <p class="kpi-sub {{ v.pnl_usd|sign }}">{{ pct(v.pnl_pct, 1, sign=True) }} maliyete göre{% if v.cost_known < v.held|length %} ({{ v.cost_known }} hissede){% endif %}</p>
+    {% else %}
+    <p class="kpi-value muted">–</p><p class="kpi-sub"><a href="/portfoy/duzenle">Ortalama maliyeti ekle</a></p>
+    {% endif %}
+  </div>
+  {% set lead = v.leaders %}
+  <div class="kpi">
+    <div class="kpi-head"><span class="kpi-label">12 ayda en iyi</span><span class="kpi-ico">{{ icon('trophy') }}</span></div>
+    {% if lead.best %}
+    <p class="kpi-value"><a class="sym" href="{{ lead.best.href }}">{{ lead.best.symbol }}</a></p>
+    <p class="kpi-sub {{ lead.best.ret|sign }}">{{ pct(lead.best.ret, 1, sign=True) }} son 12 ay</p>
+    {% if lead.worst %}<p class="kpi-sub">En zayıf <a class="sym" href="{{ lead.worst.href }}">{{ lead.worst.symbol }}</a> <span class="{{ lead.worst.ret|sign }}">{{ pct(lead.worst.ret, 1, sign=True) }}</span></p>{% endif %}
+    {% else %}
+    <p class="kpi-value muted">–</p><p class="kpi-sub">Bir yıllık fiyat geçmişi gerekli</p>
+    {% endif %}
   </div>
 </section>
+
+{# ------------------------------------------------------------ varlıklar ve dağılım #}
+<div class="pf-grid">
+  <section aria-labelledby="h-poz">
+    {% set mkts = v.held|map(attribute='market')|unique|list %}
+    <div class="hold-head">
+      <div><h2 id="h-poz">Pozisyonlar</h2></div>
+      {% if mkts|length > 1 %}
+      <div class="seg" role="group" aria-label="Piyasaya göre süz" data-hold-tabs>
+        <button type="button" class="on" data-m="">Tümü</button>
+        <button type="button" data-m="bist">BIST</button>
+        <button type="button" data-m="abd">ABD</button>
+      </div>
+      {% endif %}
+      <span class="hold-count">{{ v.held|length }} hisse</span>
+    </div>
+    <div class="hold-list">
+      {% for p in v.held %}
+      <details class="hold" data-market="{{ p.market }}">
+        <summary>
+          <span class="hold-id">
+            <i class="pf-badge s{{ p.slot or 0 }}" aria-hidden="true">{{ p.symbol[:4] }}</i>
+            <span><b>{{ p.symbol }}{% if p.name %} <span class="muted">{{ p.name }}</span>{% endif %}</b>
+              <small><span class="mk {{ p.market }}">{{ 'BIST' if p.market == 'bist' else 'ABD' }}</span>{{ p.h.qty|num(0 if p.h.qty == p.h.qty|round else 4) }} adet</small></span>
+          </span>
+          <span class="hold-val">
+            <b>{{ money(p.value, p.market) }}</b>
+            {% if p.pnl is defined %}<small class="{{ p.pnl|sign }}">{{ '↗' if p.pnl > 0 else '↘' if p.pnl < 0 }} {{ pct(p.pnl_pct, 1, sign=True) }} <span class="ctx">maliyete göre</span></small>
+            {% elif p.day_chg is defined and p.day_chg is not none %}<small class="{{ p.day_chg|sign }}">{{ '↗' if p.day_chg > 0 else '↘' if p.day_chg < 0 }} {{ pct(p.day_chg, 2, sign=True) }} <span class="ctx">son gün</span></small>
+            {% else %}<small>{{ p.weight|pct(1) }} pay</small>{% endif %}
+          </span>
+        </summary>
+        <dl class="hold-body">
+          <div><dt>Ortalama maliyet</dt><dd>{% if p.h.cost %}{{ money(p.h.cost, p.market) }}{% else %}<span class="muted">girilmedi</span>{% endif %}</dd></div>
+          <div><dt>Toplam getiri</dt><dd class="{{ p.pnl|sign if p.pnl is defined }}">{% if p.pnl is defined %}{{ money(p.pnl, p.market, 0, sign=True) }}<small>{{ pct(p.pnl_pct, 1, sign=True) }}</small>{% else %}<span class="muted">–</span>{% endif %}</dd></div>
+          <div><dt>Portföy payı</dt><dd>{{ p.weight|pct(1) }}</dd></div>
+          <div><dt>Fiyat</dt><dd>{{ money(p.price, p.market) }}<small>{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen{% endif %}</small></dd></div>
+          <p class="hold-link"><a href="{{ p.href }}">{{ p.symbol }} sayfasını aç →</a></p>
+        </dl>
+      </details>
+      {% endfor %}
+    </div>
+    <p class="pf-note">Değer ve kâr/zarar hissenin kendi para biriminde. Satıra tıklayınca maliyet, getiri ve pay açılır.
+      {% if v.manual %}Fiyat verisi olmayan hisselerde son elle girilen fiyat kullanılır.{% endif %}</p>
+  </section>
+
+  <section aria-labelledby="h-dagilim">
+    <div class="hold-head"><h2 id="h-dagilim">Dağılım</h2></div>
+    {% set C = 389.557 %}
+    {% set ns = namespace(cum=0) %}
+    <div class="alloc">
+      <svg class="donut" viewBox="0 0 160 160" role="img" aria-label="Hisselerin portföydeki payı">
+        <circle class="track" cx="80" cy="80" r="62"/>
+        {% if v.mix|length == 1 %}
+        <circle class="seg-arc s{{ v.mix[0].slot }}" cx="80" cy="80" r="62"/>
+        {% else %}
+        {# Yuvarlak uç her iki yana 9 birim taşar: büyük dilimde uçlar için, küçükte düz uçla 4 birim boşluk #}
+        {% for m in v.mix %}
+        {% set arc = m.weight * C %}
+        {% if arc > 34 %}
+        <circle class="seg-arc s{{ m.slot }}" cx="80" cy="80" r="62" stroke-dasharray="{{ '%.2f'|format(arc - 22) }} {{ C }}" stroke-dashoffset="{{ '%.2f'|format(-(ns.cum * C + 11)) }}"/>
+        {% else %}
+        <circle class="seg-arc butt s{{ m.slot }}" cx="80" cy="80" r="62" stroke-dasharray="{{ '%.2f'|format([arc - 4, 0.5]|max) }} {{ C }}" stroke-dashoffset="{{ '%.2f'|format(-(ns.cum * C + 2)) }}"/>
+        {% endif %}
+        {% set ns.cum = ns.cum + m.weight %}
+        {% endfor %}
+        {% endif %}
+      </svg>
+      <ul class="alloc-legend">
+        {% for m in v.mix %}
+        <li class="s{{ m.slot }}"><i></i><span>{{ m.label }}</span><b>{{ m.weight|pct(0) }}</b></li>
+        {% endfor %}
+        <li class="total"><i></i><span>Toplam</span><b>{{ money(v.total_usd, digits=0) }}</b></li>
+      </ul>
+    </div>
+  </section>
+</div>
 
 {# ------------------------------------------------------------ analiz #}
 {% set a = v.analysis %}
@@ -88,6 +157,7 @@
     <div class="pf-tile">
       <p class="pf-tile-label">{{ t.label }}</p>
       <p class="pf-tile-value">{{ t.value }}</p>
+      {% if t.share is defined %}<div class="riskbar {{ t.tone }}" aria-hidden="true"><i style="--x:{{ '%.3f'|format([t.share, 1]|min) }}"></i></div>{% endif %}
       <p class="pf-verdict {{ t.tone }}">{{ t.verdict }}</p>
       <p class="pf-tile-note">{{ t.note }}</p>
     </div>
@@ -132,7 +202,7 @@
 <section aria-labelledby="h-uyari">
   <div class="sec-head">
     <div>
-      <h2 id="h-uyari">Uyarılar</h2>
+      <h2 id="h-uyari" class="ico-title"><span class="kpi-ico">{{ icon('sparkle') }}</span>Uyarılar</h2>
       <p>Kendi kuralların ve fiyat hareketleri. Bunlar tarama sinyalidir, yatırım tavsiyesi değildir.</p>
     </div>
     {% if push %}
@@ -313,39 +383,6 @@
   <p class="pf-note muted">Tarama sinyali: fiyat 200 günlük ortalamanın üstünde ve son 3 ay artıdaysa
     "güçlü trend", ikisi de tersiyse "zayıf trend", karışıksa "kararsız". Oynaklık son 3 ayın günlük
     hareketlerinden yıllığa çevrilmiştir. Bunlar geçmiş fiyatın özeti; geleceği söylemez.</p>
-</section>
-
-{# ------------------------------------------------------------ pozisyonlar #}
-<section aria-labelledby="h-poz">
-  <div class="sec-head"><div><h2 id="h-poz">Pozisyonlar</h2></div></div>
-  <div class="table-wrap">
-    <table class="pf-holdings">
-      <thead>
-        <tr>
-          <th class="l">Hisse</th>
-          <th class="opt">Adet</th>
-          <th class="opt">Fiyat</th>
-          <th>Değer</th>
-          <th>Pay</th>
-          <th class="opt">Kâr / zarar</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for p in v.held %}
-        <tr>
-          <td class="l"><a class="sym" href="{{ p.href }}">{{ p.symbol }}</a></td>
-          <td class="opt">{{ p.h.qty|num(4) }}</td>
-          <td class="opt">{{ money(p.price, p.market) }}</td>
-          <td><b>{{ money(p.value, p.market) }}</b></td>
-          <td>{{ p.weight|pct(1) }}</td>
-          <td class="opt {{ p.pnl|sign }}">{% if p.pnl is defined %}{{ money(p.pnl, p.market, 0, sign=True) }} <small>{{ pct(p.pnl_pct, 0, sign=True) }}</small>{% else %}<span class="muted">maliyet yok</span>{% endif %}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  <p class="pf-note muted">Değer ve kâr/zarar hissenin kendi para birimiyle.
-    {% if v.manual %}Fiyat verisi olmayan hisselerde son elle girilen fiyat kullanılır.{% endif %}</p>
 </section>
 
 <section aria-labelledby="h-baz">

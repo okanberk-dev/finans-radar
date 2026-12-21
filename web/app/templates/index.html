@@ -1,46 +1,64 @@
 {% extends "base.html" %}
-{% from "_macros.html" import t, explain, stock_chart %}
+{% from "_macros.html" import t, explain, stock_chart, icon %}
 {% block title %}Radar{% endblock %}
 {% block content %}
 
-{% if pf %}
-{% set urgent = pf.alerts|rejectattr('tone', 'equalto', 'info')|list %}
-<a class="pf-strip" href="/portfoy">
-  <span class="pf-strip-main">
-    <span class="muted">Portföyüm</span>
-    <b>{{ money(pf.total_usd) }}</b>
-    {% if pf.day_usd is not none %}<span class="{{ pf.day_usd|sign }}">{{ spct(pf.day_pct, 2, sign=True) }} son gün</span>{% endif %}
-  </span>
-  <span class="pf-strip-alerts">
-    {% if urgent %}
-      {% for a in urgent[:2] %}<span class="pf-strip-alert {{ a.tone }}">{{ a.title }}</span>{% endfor %}
-      {% if urgent|length > 2 %}<span class="muted">ve {{ urgent|length - 2 }} uyarı daha</span>{% endif %}
-    {% else %}
-      <span class="muted">Tetiklenen uyarı yok</span>
-    {% endif %}
-  </span>
-</a>
+<section class="page-head">
+  <div>
+    <h1>Radar</h1>
+    <p class="lede">Portföyün, enflasyon ve piyasaların özeti. Rakamlar son senkronlanan veriden.</p>
+  </div>
+</section>
+
+{% if pf or cpi12 or stats %}
+<section class="kpis fit" aria-label="Özet">
+  {% if pf %}
+  {% set urgent = pf.alerts|rejectattr('tone', 'equalto', 'info')|list %}
+  <div class="pf-strip">
+    <a class="kpi" href="/portfoy">
+      <span class="kpi-head"><span class="kpi-label">Portföyüm</span><span class="kpi-ico">{{ icon('wallet') }}</span></span>
+      <span class="kpi-value">{{ money(pf.total_usd) }}</span>
+      {% if pf.day_usd is not none %}<span class="kpi-sub {{ pf.day_usd|sign }}">{{ spct(pf.day_pct, 2, sign=True) }} son işlem gününde</span>{% endif %}
+    </a>
+    <a class="kpi" href="/portfoy#h-uyari">
+      <span class="kpi-head"><span class="kpi-label">Uyarılar</span><span class="kpi-ico">{{ icon('bell') }}</span></span>
+      <span class="kpi-value">{{ urgent|length }}{% if urgent %} <span class="tone warn">tetiklendi</span>{% endif %}</span>
+      {% if urgent %}
+        {% for al in urgent[:2] %}<span class="alert-line {{ al.tone }}">{{ al.title }}</span>{% endfor %}
+        {% if urgent|length > 2 %}<span class="kpi-sub">ve {{ urgent|length - 2 }} uyarı daha</span>{% endif %}
+      {% else %}
+        <span class="kpi-sub">Tetiklenen uyarı yok</span>
+      {% endif %}
+    </a>
+  </div>
+  {% endif %}
+  {% if cpi12 and cpi12.yoy is not none %}
+  <div class="kpi">
+    <div class="kpi-head"><span class="kpi-label">Yıllık enflasyon (TÜFE)</span><span class="kpi-ico">{{ icon('percent') }}</span></div>
+    <p class="kpi-value">{{ cpi12.yoy|pct }}</p>
+    <p class="kpi-sub">{{ cpi12.date.strftime('%m.%Y') }} itibarıyla, son 12 ay</p>
+  </div>
+  {% endif %}
+  {% if stats %}
+  <div class="kpi">
+    <div class="kpi-head"><span class="kpi-label">Son BIST işlem günü</span><span class="kpi-ico">{{ icon('calendar') }}</span></div>
+    <p class="kpi-value">{{ stats.last_day.strftime('%d.%m.%Y') if stats.last_day else '–' }}</p>
+    <p class="kpi-sub">{{ stats.liquid }} likit hisse tarandı</p>
+  </div>
+  {% endif %}
+</section>
 {% endif %}
 
 <section>
-  <div class="page-head">
+  <div class="sec-head">
     <div>
-      <h1>Son 12 ayda enflasyonu kim yendi?</h1>
-      <p class="lede">
-        {% if cpi12 and cpi12.yoy is not none %}Yıllık enflasyon {{ cpi12.yoy|pct }} ({{ cpi12.date.strftime('%m.%Y') }}, TÜFE). {% endif %}
-        Gri çubuk TL olarak artışı, renkli çubuk enflasyondan arındırılmış (reel) getiriyi gösterir.
-        Renkli çubuk sıfırın sağındaysa, o varlığı tutan birinin satın alma gücü artmıştır.
-      </p>
+      <h2>Son 12 ayda enflasyonu kim yendi?</h2>
+      <p>Gri çubuk TL olarak artışı, renkli çubuk enflasyondan arındırılmış (reel) getiriyi gösterir.
+        Renkli çubuk sıfırın sağındaysa, o varlığı tutan birinin satın alma gücü artmıştır.</p>
     </div>
-    {% if stats %}
-    <div class="figures" style="min-width:320px; border-top:0">
-      <div><span>Taranan likit BIST hissesi</span><b>{{ stats.liquid }}</b></div>
-      <div><span>Son BIST işlem günü</span><b>{{ stats.last_day.strftime('%d.%m.%Y') if stats.last_day else '–' }}</b></div>
-    </div>
-    {% endif %}
   </div>
   {% if assets %}
-    <div class="chart" id="race" style="height:{{ 70 + assets|length * 34 }}px; margin-top:18px"></div>
+    <div class="chart" id="race" style="height:{{ 70 + assets|length * 34 }}px"></div>
     <script>window.addEventListener('load', () => FR.race('race', {{ assets|tojs }}));</script>
     {{ explain(['nominal', 'reel', 'usd'], 'Nominal ve reel getiri arasındaki fark nedir?') }}
   {% else %}
