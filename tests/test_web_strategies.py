@@ -1,0 +1,533 @@
+"""Strateji sinyalleri ve ileriye kayan test (ADR-041): sentetik veriyle, ağa çıkmadan.
+
+En önemlisi ileriye bakma testi: gelecekteki fiyatları değiştirmek ya da silmek geçmiş
+sinyalleri değiştirmemeli. Ayrıca haber zamanlaması (kapanıştan sonra gelen haber ertesi güne),
+istatistikler (Newey-West, Deflated Sharpe, PBO), maliyet, test dönemi arındırması, ileriye dönük
+kayıt ve sayfaların hesap yapmadan hazır tablolardan açılması sınanır.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import random
+import shutil
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+import pytest
+from app.strategies import build as B
+from app.strategies import engine, paper, report, view
+from app.strategies import registry as R
+from app.strategies import stats as S
+
+RF = [(date(2003, 1, 1), 1.0), (date(2027, 1, 1), 2.5)]  # sabit, yalnızca geçmişe göre okunan eğri
+
+
+# ----------------------------------------------------------------- ortak hazırlık
+@pytest.fixture(scope="module")
+def built(site):  # type: ignore[no-untyped-def]
+    """Sentetik sitede derleyici bir kez çalışır: strat_* tabloları hazır."""
+    meta = B.build(site, force=True)
+    assert not meta.get("error"), meta.get("error")
+    return site
+
+
+def _copy(src: Path, dst: Path) -> Path:
+    dst.mkdir(parents=True, exist_ok=True)
+    for p in src.glob("*.parquet"):
+        if not p.name.startswith("strat_"):
+            shutil.copy(p, dst / p.name)
+    return dst
+
+
+def _signals(folder: Path, step: int = 15) -> dict[tuple, tuple]:
+    con = engine.connect(folder, "256MB", 1)
+    engine.run_all(con, step, RF)
+    rows = con.execute(
+        "SELECT s, market, d, k, score, signal, in_uni, is_eval FROM sig"
+    ).fetchall()
+    con.close()
+    # Puan 10 anlamlı basamağa yuvarlanır: pencere toplamlarının sırası son basamakta kayan nokta
+    # gürültüsü üretebilir (ileriye bakma değil); sinyal ve evren birebir karşılaştırılır
+    return {
+        (s, m, d, k): (None if sc is None else float(f"{sc:.10g}"), sg, u, e)
+        for s, m, d, k, sc, sg, u, e in rows
+    }
+
+
+def _rewrite(folder: Path, table: str, sql: str) -> None:
+    """Tabloyu verilen SELECT ile yeniden yazar (``t`` eski tablo)."""
+    path = folder / f"{table}.parquet"
+    con = duckdb.connect()
+    con.execute(f"CREATE TABLE t AS SELECT * FROM read_parquet('{path.as_posix()}')")
+    con.execute(f"COPY ({sql}) TO '{path.as_posix()}' (FORMAT parquet)")
+    con.close()
+
+
+# ----------------------------------------------------------------- ileriye bakma
+CUT = date(2025, 6, 30)
+
+
+def test_future_prices_do_not_change_past_signals(site, tmp_path):
+    base = _signals(_copy(site, tmp_path / "a"))
+    b = _copy(site, tmp_path / "b")
+    # Kesimden sonraki bütün fiyatlar, hacimler ve ölçüt rastgele bozulur
+    for table, key, value in (
+        ("bist_prices", "symbol", "traded_value"),
+        ("us_prices", "ticker", "value_traded"),
+    ):
+        _rewrite(
+            b,
+            table,
+            f"""
+            SELECT * REPLACE (
+              CASE WHEN date > DATE '{CUT}' THEN adj_close * (0.3 + 2 * random()) ELSE adj_close END
+                AS adj_close,
+              CASE WHEN date > DATE '{CUT}' THEN close * (0.3 + 2 * random()) ELSE close END AS close,
+              CASE WHEN date > DATE '{CUT}' THEN {value} * 50 * random() ELSE {value} END AS {value})
+            FROM t
+            """,
+        )
+    for bench in ("bist_ew", "us_ew"):
+        _rewrite(
+            b,
+            bench,
+            f"SELECT * REPLACE (CASE WHEN date > DATE '{CUT}' THEN idx * (0.5 + random()) "
+            f"ELSE idx END AS idx) FROM t",
+        )
+    changed = _signals(b)
+    past = {k: v for k, v in base.items() if k[2] <= CUT}
+    assert len(past) > 1000
+    assert {k: v for k, v in changed.items() if k[2] <= CUT} == past
+    # Bozma gerçekten etkili: kesimden sonraki sinyaller değişti
+    after = [k for k, v in base.items() if k[2] > CUT and changed.get(k) != v]
+    assert after
+
+
+def test_truncating_future_keeps_past_signals(site, tmp_path):
+    base = _signals(_copy(site, tmp_path / "a"))
+    b = _copy(site, tmp_path / "b")
+    for table in ("bist_prices", "us_prices", "bist_ew", "us_ew"):
+        _rewrite(b, table, f"SELECT * FROM t WHERE date <= DATE '{CUT}'")
+    # Kesimden sonra yayımlanan bilanço ve 8-K'ler de yok
+    _rewrite(b, "kap_fundamentals", f"SELECT * FROM t WHERE publish_ts <= TIMESTAMP '{CUT}'")
+    cut = _signals(b)
+    # Değerlendirme günleri (ızgara sabit başlangıca bağlı) birebir aynı
+    past = {k: v for k, v in base.items() if k[2] <= CUT and v[3]}
+    assert past and {k: v for k, v in cut.items() if k[2] <= CUT and v[3]} == past
+
+
+# ----------------------------------------------------------------- haber zamanlaması
+def _events_folder(folder: Path) -> Path:
+    """Küçük ABD ve BIST verisi: 2024 başından iş günleri, beş hisse."""
+    folder.mkdir(parents=True, exist_ok=True)
+    days = [date(2024, 1, 2) + timedelta(days=i) for i in range(120)]
+    days = [d for d in days if d.weekday() < 5]
+    syms = ["A", "B", "C", "D", "E", "F"]
+    us = [
+        {"ticker": s, "date": d, "close": 10.0, "adj_close": 10.0 + i * 0.01, "value_traded": 1e6}
+        for s in syms
+        for i, d in enumerate(days)
+    ]
+    bist = [
+        {"symbol": s, "date": d, "close": 10.0, "adj_close": 10.0 + i * 0.01,
+         "traded_value": 1e6}
+        for s in syms
+        for i, d in enumerate(days)
+    ]
+    ew = [{"date": d, "idx": 100.0 + i, "n": 6} for i, d in enumerate(days)]
+    ny = "America/New_York"
+    from zoneinfo import ZoneInfo
+
+    def at(y: int, m: int, d: int, h: int, mi: int) -> datetime:
+        return datetime(y, m, d, h, mi, tzinfo=ZoneInfo(ny)).astimezone(UTC)
+
+    sec = [
+        # Pazartesi kapanıştan önce / sonra; Cumartesi; saati yok; iki saat dilimsiz (UTC sayılır)
+        {"ticker": "A", "accepted_ts": at(2024, 2, 5, 15, 59), "filing_date": date(2024, 2, 5)},
+        {"ticker": "B", "accepted_ts": at(2024, 2, 5, 16, 1), "filing_date": date(2024, 2, 5)},
+        {"ticker": "C", "accepted_ts": at(2024, 2, 10, 10, 0), "filing_date": date(2024, 2, 12)},
+        {"ticker": "D", "accepted_ts": None, "filing_date": date(2024, 2, 14)},
+    ]
+    for r in sec:
+        r.update(form="8-K", items="2.02,9.01")
+    con = duckdb.connect()
+    for name, rows in (("us_prices", us), ("bist_prices", bist), ("us_ew", ew), ("bist_ew", ew)):
+        con.execute(f"COPY (SELECT * FROM ({_values(rows)})) TO '{folder / name}.parquet'")
+    con.execute(f"COPY (SELECT * FROM ({_values(sec)})) TO '{folder}/sec_filings.parquet'")
+    # Saat dilimsiz SEC: UTC 20:30 = New York 15:30 (önce), UTC 21:30 = 16:30 (sonra)
+    con.execute(
+        f"""
+        COPY (SELECT * REPLACE (CAST(accepted_ts AS TIMESTAMP) AS accepted_ts) FROM (
+          SELECT 'E' AS ticker, TIMESTAMP '2024-02-20 20:30:00' AS accepted_ts,
+                 DATE '2024-02-20' AS filing_date, '8-K' AS form, '2.02' AS items
+          UNION ALL SELECT 'F', TIMESTAMP '2024-02-20 21:30:00', DATE '2024-02-20', '8-K', '2.02'))
+        TO '{folder}/sec_filings_naive.parquet'
+        """
+    )
+    # KAP: saat dilimsiz İstanbul saati; 18:00 kapanış
+    con.execute(
+        f"""
+        COPY (SELECT * FROM (VALUES
+          ('A', TIMESTAMP '2024-02-05 17:59:00'), ('B', TIMESTAMP '2024-02-05 18:00:00'),
+          ('C', TIMESTAMP '2024-02-10 09:00:00')) v(symbol, publish_ts))
+        TO '{folder}/kap_fundamentals.parquet'
+        """
+    )
+    con.close()
+    return folder
+
+
+def _values(rows: list[dict]) -> str:
+    """Python satırlarından DuckDB VALUES ifadesi (testte küçük tablolar için)."""
+    cols = list(rows[0])
+
+    def lit(v: object) -> str:
+        if v is None:
+            return "NULL"
+        if isinstance(v, datetime):
+            return f"TIMESTAMPTZ '{v.isoformat()}'"
+        if isinstance(v, date):
+            return f"DATE '{v}'"
+        if isinstance(v, str):
+            return "'" + v.replace("'", "''") + "'"
+        return repr(float(v)) if isinstance(v, float) else str(v)
+
+    body = ", ".join("(" + ", ".join(lit(r[c]) for c in cols) + ")" for r in rows)
+    return f"SELECT * FROM (VALUES {body}) v({', '.join(cols)})"
+
+
+def _event_days(folder: Path, market: str) -> dict[str, tuple[date, date]]:
+    con = engine.connect(folder, "128MB", 1)
+    run = engine.MarketRun(con, R.MARKETS[market], 15)
+    run.calendar()
+    assert run.events()
+    out = {k: (d0, sd) for k, d0, sd in con.execute(
+        f"SELECT k, day0_d, sig_d FROM ev_{market}").fetchall()}
+    con.close()
+    return out
+
+
+def test_news_after_close_moves_to_next_day(tmp_path):
+    folder = _events_folder(tmp_path / "ev")
+    us = _event_days(folder, "abd")
+    assert us["A"] == (date(2024, 2, 5), date(2024, 2, 6))  # 15:59 New York: aynı gün tepki
+    assert us["B"] == (date(2024, 2, 6), date(2024, 2, 7))  # 16:01: ertesi gün
+    assert us["C"] == (date(2024, 2, 12), date(2024, 2, 13))  # Cumartesi: Pazartesi
+    assert us["D"] == (date(2024, 2, 15), date(2024, 2, 16))  # saat yok: kapanıştan sonra sayılır
+    # Saat dilimsiz SEC zamanı UTC kabul edilir
+    (folder / "sec_filings.parquet").unlink()
+    (folder / "sec_filings_naive.parquet").rename(folder / "sec_filings.parquet")
+    us = _event_days(folder, "abd")
+    assert us["E"][0] == date(2024, 2, 20) and us["F"][0] == date(2024, 2, 21)
+    bist = _event_days(folder, "bist")
+    assert bist["A"] == (date(2024, 2, 5), date(2024, 2, 6))  # 17:59 İstanbul
+    assert bist["B"] == (date(2024, 2, 6), date(2024, 2, 7))  # 18:00 ve sonrası ertesi gün
+    assert bist["C"] == (date(2024, 2, 12), date(2024, 2, 13))
+    # Her durumda sinyal günü haberin yayımlandığı günden sonra
+    for k, (d0, sd) in {**us, **bist}.items():
+        assert sd > d0, k
+
+
+def test_pead_signal_starts_after_event(built):
+    con = engine.connect(built, "256MB", 1)
+    engine.run_all(con, 1, RF, ["abd"])
+    ev = con.execute("SELECT sig_d, day0_d FROM ev_abd WHERE k = 'U000'").fetchall()
+    assert ev and ev[0][0] > ev[0][1] > date(2025, 5, 5)
+    first = con.execute(
+        "SELECT min(d) FROM sig WHERE s = 'bilanco_kaymasi' AND k = 'U000' AND d >= DATE '2025-05-01'"
+    ).fetchone()[0]
+    assert first is None or first >= ev[0][0]
+    con.close()
+
+
+# ----------------------------------------------------------------- istatistikler
+def test_newey_west_matches_classic_t_without_lag():
+    rng = random.Random(1)
+    xs = [rng.gauss(0.01, 0.05) for _ in range(400)]
+    m, s = sum(xs) / len(xs), S.stdev(xs)
+    classic = m / (s / math.sqrt(len(xs)))
+    # Bartlett, gecikme 0: varyans n-1 yerine n ile; fark küçük
+    assert S.newey_west_t(xs, 0) == pytest.approx(classic, rel=0.01)
+    # Örtüşen getiriler (aynı şokun tekrarı) t'yi şişirir; gecikme bunu düzeltir
+    ys = [x for x in xs for _ in range(3)]
+    assert abs(S.newey_west_t(ys, 3)) < abs(S.newey_west_t(ys, 0))
+    assert S.p_value(1.96) == pytest.approx(0.05, abs=0.001)
+
+
+def test_deflated_sharpe_reproduces_paper_example():
+    # Bailey & López de Prado (2014): N = 100, V = 0,5 (yıllık), T = 1250 gün, çarpıklık -3,
+    # basıklık 10, gözlenen yıllık Sharpe 2,5 -> DSR ≈ 0,90
+    sr0 = S.expected_max_sharpe(0.5 / 250, 100)
+    dsr = S.probabilistic_sharpe(2.5 / math.sqrt(250), sr0, 1250, -3, 10)
+    assert dsr == pytest.approx(0.9004, abs=0.002)
+    assert S.expected_max_sharpe(0.5, 1) == 0.0
+
+
+def test_pbo_separates_noise_from_skill():
+    rng = random.Random(7)
+    noise = [[rng.gauss(0, 1) for _ in range(8)] for _ in range(320)]
+    p_noise = S.pbo(noise, 16)
+    skill = [[rng.gauss(0.6 if j == 0 else 0, 1) for j in range(8)] for _ in range(320)]
+    p_skill = S.pbo(skill, 16)
+    # Saf gürültüde beklenen PBO 0,5; örnek küçük olduğundan geniş aralık
+    assert p_noise is not None and 0.2 < p_noise < 0.9
+    assert p_skill is not None and p_skill < 0.1
+    assert S.pbo(noise[:10], 16) is None
+
+
+def test_max_drawdown_and_sharpe():
+    assert S.max_drawdown([0.1, -0.5, 0.2]) == pytest.approx(-0.5)
+    assert S.sharpe([0.01, 0.01], 252) is None  # oynaklık yok
+    assert S.max_drawdown([]) is None
+
+
+def test_status_rule():
+    good = {"dates": 100, "n": 500, "avg": 0.01, "t": 2.5, "dsr": 0.97}
+    assert report.status_of(good, {"avg": 0.002}) == "kanit"
+    assert report.status_of(good, {"avg": -0.001}) == "zayif"  # test döneminde tutmadı
+    assert report.status_of({**good, "dsr": 0.5}, {"avg": 0.01}) == "zayif"
+    assert report.status_of({**good, "t": 1.5}, {"avg": 0.01}) == "zayif"
+    assert report.status_of({**good, "t": 0.5}, None) == "yaramadi"
+    assert report.status_of({**good, "avg": -0.001}, None) == "yaramadi"
+    assert report.status_of({**good, "n": 100}, None) == "yetersiz"
+    assert report.status_of({**good, "dates": 20}, None) == "yetersiz"
+
+
+# ----------------------------------------------------------------- değerlendirme
+@pytest.fixture(scope="module")
+def evaluated(built):  # type: ignore[no-untyped-def]
+    con = engine.connect(built, "256MB", 1)
+    runs = engine.run_all(con, 15, RF)
+    ev = report.evaluate(con, [r.k for r in runs], 15)
+    yield con, ev
+    con.close()
+
+
+def test_costs_charged_only_on_changes(evaluated):
+    con, _ = evaluated
+    rows = con.execute(
+        """
+        SELECT market, is_new, gross, g FROM bth WHERE h = 15
+        """
+    ).fetchall()
+    assert rows
+    for market, is_new, gross, g in rows:
+        cost = 2 * R.MARKETS[market].cost if is_new else 0.0
+        assert g == pytest.approx(gross - cost)
+    # Aynı yönde süren sinyal yeni sayılmaz
+    kept = con.execute(
+        """
+        WITH x AS (SELECT *, lag(signal) OVER w AS ps, lag(gi) OVER w AS pg FROM bt
+                   WINDOW w AS (PARTITION BY s, market, k ORDER BY d))
+        SELECT count(*) FILTER (WHERE ps = signal AND pg = gi - 1 AND is_new),
+               count(*) FILTER (WHERE ps = signal AND pg = gi - 1)
+        FROM x
+        """
+    ).fetchone()
+    assert kept[0] == 0 and kept[1] > 0
+
+
+def test_excess_return_against_benchmark(evaluated):
+    con, _ = evaluated
+    s, market, k, d, r, b, gross, sig = con.execute(
+        "SELECT s, market, k, d, r, b, gross, signal FROM bth WHERE h = 15 AND market = 'bist' "
+        "AND signal = 'SAT' LIMIT 1"
+    ).fetchone()
+    assert gross == pytest.approx(-((1 + r) / (1 + b) - 1))
+    # Giriş bir işlem günü sonra: sinyal gününün kapanışında işlem yok
+    d_in = con.execute(
+        "SELECT d_in FROM bt WHERE s = ? AND market = ? AND k = ? AND d = ?", [s, market, k, d]
+    ).fetchone()[0]
+    assert d_in > d
+
+
+def test_selection_period_is_purged(evaluated):
+    con, ev = evaluated
+    n = con.execute(
+        f"SELECT count(*) FROM bth WHERE d < DATE '{R.HOLDOUT}' AND d_exit >= DATE '{R.HOLDOUT}'"
+    ).fetchone()[0]
+    assert n > 0  # sınıra taşan sinyaller var
+    sel = {
+        (r["strategy"], r["market"], r["h"], r["side"]): r["n"]
+        for r in ev["karne"]
+        if r["period"] == "secim"
+    }
+    for (s, m, h, side), cnt in sel.items():
+        cond = "" if side == "ALL" else f"AND signal = '{side}'"
+        expect = con.execute(
+            f"SELECT count(*) FROM bth WHERE s = ? AND market = ? AND h = ? {cond} "
+            f"AND d < DATE '{R.HOLDOUT}' AND d_exit < DATE '{R.HOLDOUT}'",
+            [s, m, h],
+        ).fetchone()[0]
+        assert cnt == expect
+    assert report._in_period("secim", date(2023, 12, 1), date(2024, 1, 2), date(2026, 1, 1)) is False
+    assert report._in_period("test", date(2024, 1, 2), None, date(2026, 1, 1)) is True
+
+
+def test_evaluation_reports_every_backtested_strategy(evaluated):
+    _, ev = evaluated
+    keys = {s for s, _ in ev["status"]}
+    expected = {k for k in R.BACKTESTED if not R.STRATEGIES[k].fundamentals}
+    assert expected <= keys
+    assert ev["trials"] == len({(r["strategy"], r["market"], r["h"]) for r in ev["karne"]})
+    assert all(v in R.STATUS for v in ev["status"].values())
+
+
+def test_signals_on_every_step(site):
+    """Günlük, haftalık ve aylık adım: değerlendirme günleri adıma göre."""
+    for step in (1, 5, 21):
+        con = engine.connect(site, "256MB", 1)
+        engine.run_all(con, step, RF, ["bist"])
+        gaps = con.execute(
+            "SELECT DISTINCT gi FROM grid_bist WHERE is_eval ORDER BY gi LIMIT 3"
+        ).fetchall()
+        idx = con.execute(
+            "SELECT i FROM grid_bist WHERE is_eval ORDER BY i LIMIT 3"
+        ).fetchall()
+        assert [g[0] for g in gaps] == [0, 1, 2]
+        assert idx[1][0] - idx[0][0] == step
+        con.close()
+
+
+# ----------------------------------------------------------------- ileriye dönük kayıt
+def test_write_once_never_overwrites(tmp_path):
+    path = tmp_path / "x.parquet"
+    t1 = pa.table({"a": [1]})
+    assert paper.write_once(path, t1)
+    assert not paper.write_once(path, pa.table({"a": [2]}))
+    import pyarrow.parquet as pq
+
+    assert pq.read_table(path).column("a").to_pylist() == [1]
+    assert not os.access(path, os.W_OK) or os.geteuid() == 0
+
+
+def test_paper_record_and_score(site, tmp_path):
+    folder = _copy(site, tmp_path / "p")
+    con = engine.connect(folder, "256MB", 1)
+    engine.run_all(con, 15, RF)
+    # Son gün kaydı: portföydeki evren dışı hisse de yazılır
+    out = paper.record(con, folder, {"bist": {"ZZZ30"}}, now=datetime(2026, 12, 18, 20, tzinfo=UTC))
+    assert set(out) == {"bist", "abd"}
+    again = paper.record(con, folder, now=datetime(2026, 12, 19, tzinfo=UTC))
+    assert all("zaten" in v for v in again.values())
+    # Geçmiş bir gün için elle kayıt: biri zamanında, biri işlem günü kapanışından sonra
+    day = date(2026, 9, 1)
+    rows = con.execute(
+        "SELECT s, market, d, k, signal, score FROM sig WHERE market = 'bist' AND in_uni "
+        "AND signal IN ('AL', 'SAT') AND d = (SELECT max(d) FROM sig WHERE d <= ? AND market = 'bist' AND is_eval)",
+        [day],
+    ).fetchall()
+    assert rows
+    d0 = rows[0][2]
+    recs = []
+    for i, (s, m, d, k, sg, sc) in enumerate(rows):
+        logged = datetime(d.year, d.month, d.day, 17, tzinfo=UTC) + (
+            timedelta(days=5) if i == 0 else timedelta(0)
+        )
+        recs.append({"strategy": s, "market": m, "date": d, "symbol": k, "signal": sg,
+                     "score": sc, "in_universe": True, "portfolio": False, "logged_at": logged,
+                     "step": 15})
+    assert paper.write_once(paper.path_for(folder, "bist", d0), pa.Table.from_pylist(recs, paper.SCHEMA))
+    sc = paper.score(con, folder)
+    daily = [r for r in sc["karne"] if r["market"] == "bist" and r["freq"] == "gunluk"
+             and r["h"] == 15 and r["side"] == "ALL"]
+    assert sum(r["n"] for r in daily) == len(recs) - 1  # geç yazılan kayıt sayılmaz
+    late = {r["strategy"]: r["late"] for r in sc["logged"] if r["market"] == "bist"}
+    assert sum(late.values()) == 1
+    # Puan: geçmiş testteki net getiriyle aynı yöntem
+    s, m, d, k, sg, _ = rows[1]
+    g = con.execute(
+        "SELECT g FROM pg WHERE strategy = ? AND symbol = ? AND date = ? AND h = 15 AND freq = 'gunluk'",
+        [s, k, d],
+    ).fetchone()[0]
+    fw = con.execute(
+        "SELECT p_in, p_15, b_in, b_15 FROM fwd_bist WHERE k = ? AND d = ?", [k, d]
+    ).fetchone()
+    gross = (1 if sg == "AL" else -1) * ((fw[1] / fw[0]) / (fw[3] / fw[2]) - 1)
+    assert g == pytest.approx(gross - 2 * R.MARKETS["bist"].cost)
+    con.close()
+
+
+# ----------------------------------------------------------------- derleyici ve sayfalar
+def test_build_writes_tables_and_skips_unchanged(built):
+    for t in B.TABLES:
+        assert (built / f"{t}.parquet").exists()
+    meta = B.read_meta(built)
+    assert set(meta["markets"]) == {"bist", "abd"} and meta["signals"] > 0
+    again = B.build(built)
+    assert again.get("skipped") == "girdi değişmedi"
+    with B._lock(built) as ok:
+        assert ok
+        assert B.build(built).get("skipped") == "başka bir derleme sürüyor"
+
+
+def test_pages_read_prebuilt_tables_only(built, client, monkeypatch):
+    def boom(*a, **k):  # type: ignore[no-untyped-def]
+        raise AssertionError("sayfa isteğinde strateji hesabı yapılmamalı")
+
+    monkeypatch.setattr(engine, "run_all", boom)
+    monkeypatch.setattr(report, "evaluate", boom)
+    page = client.get("/sinyaller").text
+    assert "Strateji sinyalleri" in page and "Trend (200 gün + 3 ay)" in page
+    assert "yatırım tavsiyesi değildir" in page and "Geçmiş performans geleceği göstermez" in page
+    assert "Test dönemi" in page and "Deflated Sharpe" in page
+    for q in ("?pazar=abd&ufuk=5&donem=test&siklik=haftalik", "?pazar=x&ufuk=x&donem=x"):
+        assert client.get("/sinyaller" + q).status_code == 200
+    assert "hayatta kalma yanlılığı" in client.get("/sinyaller?pazar=abd").text
+    detail = client.get("/bist/AAA01").text
+    assert 'id="strateji"' in detail and "Strateji sinyalleri" in detail
+    assert "pencerelerin %" in detail and "Geçmiş performans geleceği göstermez" in detail
+    assert 'id="strateji"' in client.get("/abd/U000").text
+
+
+def test_card_matches_tables(built):
+    c = view.card("bist", "AAA01")
+    assert c and c["ready"] and c["rows"]
+    keys = [r["key"] for r in c["rows"]]
+    assert keys[0] == "trend" and "karlilik" in keys
+    kar = next(r for r in c["rows"] if r["key"] == "karlilik")
+    assert kar["status"] == "beklemede"  # temel veri düzeltmesi bekleniyor
+    trend = next(r for r in c["rows"] if r["key"] == "trend")
+    assert trend["signal"] in R.SIGNALS and trend["record"].startswith("Son 5 yılda")
+    assert view.card("bist", "YOK99")["rows"]  # bilinmeyen hisse: satırlar sinyalsiz
+    pf = view.portfolio_card([("bist", "AAA01"), ("abd", "U000")])
+    assert [r["symbol"] for r in pf["rows"]] == ["AAA01", "U000"]
+    cell = {c["key"]: c for c in pf["rows"][1]["cells"]}
+    assert "karlilik" not in cell  # kapalı strateji sütunu yok
+
+
+def test_card_hidden_when_not_built(tmp_path, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    c = view.card("bist", "AAA01")
+    assert c and not c["ready"]
+    assert view.compare("bist")["ready"] is False
+
+
+def test_record_text_and_locative():
+    assert view.locative(40) == "%40'ında" and view.locative(50) == "%50'sinde"
+    assert view.locative(100) == "%100'ünde" and view.locative(53) == "%53'ünde"
+    text = view.record_text({"n": 1234, "hit": 0.55, "avg": 0.0042}, "AL")
+    assert text == (
+        "Son 5 yılda AL sinyalleri 15 işlem günlük pencerelerin %55'inde haklı; "
+        "ortalama fazla getiri +%0,42; 1.234 sinyal."
+    )
+    assert view.record_text(None, "AL").startswith("Karnesi için")
+
+
+def test_ai_accuracy_served_from_cache(built, monkeypatch):
+    from app import ai_signals
+
+    B.refresh_ai_accuracy(built, force=True)
+
+    def boom():  # type: ignore[no-untyped-def]
+        raise AssertionError("önbellek güncelken yeniden hesaplanmamalı")
+
+    monkeypatch.setattr(ai_signals, "accuracy", boom)
+    acc = view.ai_accuracy()
+    assert "groups" in acc
