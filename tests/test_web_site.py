@@ -974,3 +974,54 @@ def test_query_checks_run(site, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["query", "DROP", "TABLE", "x"])
     with pytest.raises(SystemExit):
         query.main()
+
+
+def test_missing_tables_are_rechecked_hourly():
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 21, 15, 0, tzinfo=UTC)
+    meta = {
+        "finished_at": (now - timedelta(minutes=30)).isoformat(),
+        "tables": {"kap_news": {"missing": True}, "us_prices": {"rows": 5}},
+    }
+    assert sync.missing_due(meta, now) == []  # son denemeden bir saat geçmedi
+    assert sync.missing_due(meta, now + timedelta(hours=1)) == ["kap_news"]
+    meta["missing_checked_at"] = (now + timedelta(minutes=50)).isoformat()
+    assert sync.missing_due(meta, now + timedelta(hours=1)) == []
+    assert sync.missing_due({"tables": {"us_prices": {"rows": 1}}}, now) == []
+    assert "SEC_USER_AGENT" in sync.MISSING_NOTES["sec_filings"]
+
+
+def test_detail_page_survives_missing_fundamental_fields(client, scratch_site, site):
+    """/abd/NBIS 500 veriyordu: SEC kaydında net_income yoktu ve şablon f.net_income ile işlem
+    yapıyordu. Eksik alan '–' olur; IFRS kavramları us-gaap gibi okunur."""
+    for name in ("bist_prices", "us_prices", "cpi", "usdtry", "bist_screen", "us_screen"):
+        shutil.copy(site / f"{name}.parquet", scratch_site / f"{name}.parquet")
+    us = webdata.us_tickers()
+    sec = [
+        # yalnızca satış: net kâr, nakit akışı vb. hiç yok
+        {"ticker": us[0], "concept": "Revenues", "frame": "CY2025", "value": 1e9},
+        # 20-F veren IFRS şirketi
+        {"ticker": us[1], "concept": "Revenue", "frame": "CY2025", "value": 5e8},
+        {"ticker": us[1], "concept": "ProfitLossAttributableToOwnersOfParent", "frame": "CY2025",
+         "value": -4e7},
+        {"ticker": us[1], "concept": "EquityAttributableToOwnersOfParent", "frame": "CY2025Q4I",
+         "value": 3e9},
+    ]  # fmt: skip
+    pq.write_table(pa.Table.from_pylist(sec), scratch_site / "sec_annual.parquet")
+    # eski şemalı KAP satırı: birçok sütun yok
+    bist = webdata.bist_symbols()[0]
+    fund = [{"symbol": bist, "report_end": date(2026, 9, 30), "period_type": "Q3",
+             "consolidation": "Konsolide", "publish_ts": datetime(2026, 11, 5, 18),
+             "revenue_ann": 1e9}]  # fmt: skip
+    pq.write_table(pa.Table.from_pylist(fund), scratch_site / "kap_fundamentals.parquet")
+    db.reload()
+
+    assert main.sec_history(us[0])[0]["net_income"] is None
+    nbis = main.sec_history(us[1])[0]
+    assert nbis["revenue"] == 5e8 and nbis["net_income"] == -4e7 and nbis["equity"] == 3e9
+    page = client.get(f"/abd/{us[0]}")
+    assert page.status_code == 200 and "Yıllık finansallar" in page.text
+    page = client.get(f"/abd/{us[1]}")
+    assert page.status_code == 200 and "−%8,0" in page.text  # net marj -40 / 500
+    assert client.get(f"/bist/{bist}").status_code == 200

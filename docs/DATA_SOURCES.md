@@ -1,24 +1,30 @@
 # Veri kaynakları
 
-Durum: 18 Aralık 2026. Her kaynak `finans-ingest list` ile görülebilir. Erişim ve koşul notları
+Durum: 21 Aralık 2026. Her kaynak `finans-ingest list` ile görülebilir. Erişim ve koşul notları
 connector dosyalarının başında da yazılıdır.
 
 | Connector | Veri setleri | Kaynak | Anahtar | Not |
 |---|---|---|---|---|
 | `bist` | `equity_daily`, `indices_daily`, `index_members`, `gold_daily`, `tlref_index` | Borsa İstanbul açık veri dosyaları (`/data/thb`, `/datum/PayEndeksleri.zip`, `/data/kmpbltn`, ...) | Yok | Hisseler 1998-12'den (2015-11'e kadar iki seanslı .xls bültenler birleştirilir, 2005 öncesi fiyatlar YTL'ye çevrilir: fiyat/1.000, tutar/1.000.000, adet/1.000); bültenin günü dosya adından alınır, bazı bültenlerin tarih sütunu `8.06.2020` biçiminde (ADR-031); altın 2018-07'den; TLREF 2019'dan. Telif notu saklamayı kısıtlıyor: repo sahibinin kararıyla yalnızca kişisel kullanım, veri yalnızca özel Databricks volume'unda (ADR-006). |
 | `tcmb` | `fx_daily`, `inflation_monthly`, `policy_rates` | tcmb.gov.tr (günlük kur XML'i, enflasyon ve faiz HTML tabloları) | Yok | Kur 1997'den (2005 öncesi eski TL /1.000.000); TÜFE 2005'ten, öncesi FRED'deki OECD serisiyle (TURCPIALLMINMEI) zincirlenir. robots.txt yalnızca arama sonuçlarını kapatıyor. |
-| `kap` | `companies`, `financial_reports` | kap.org.tr (şirket listesi Excel'i, bildirim arama API'si, bildirim sayfaları) | Yok | KAP yoğun trafiğin sözleşmeli API'den gelmesini istiyor: istekler arası 3 sn, gecede en fazla 2000 rapor (ADR-028), geçmiş kademeli dolar (yapılandırılmış raporlar 2016 sonundan beri var; arama 2014'ten aylık pencerelerle). Bankalar BDDK düzeniyle ayrı etiket listesinden eşlenir (ADR-030). |
+| `kap` | `companies`, `disclosures`, `financial_reports` | kap.org.tr (şirket listesi Excel'i, bildirim arama API'si, bildirim sayfaları) | Yok | KAP yoğun trafiğin sözleşmeli API'den gelmesini istiyor: istekler arası 3 sn, gecede en fazla 2000 rapor (ADR-028); önce son 200 günde her şirketin en yeni raporu, 403/429 ya da art arda 3 bağlantı kopmasında çalıştırma durur (ADR-041); geçmiş kademeli dolar (yapılandırılmış raporlar 2016 sonundan beri var; arama 2014'ten aylık pencerelerle). Bankalar BDDK düzeniyle ayrı etiket listesinden eşlenir (ADR-030). |
 | `tsb` | `kasko_values` | tsb.org.tr Excel dosyaları (`YYYYMMR{n}.xlsx`) | Yok | 2020-06'dan. **Toplu Excel paylaşımı 1 Ocak 2027'de duruyor**; arşiv bu tarihten önce volume'a alınmalı. |
-| `fred` | `series` | fred.stlouisfed.org anahtarsız CSV | Yok | 25 seri. SP500, VIX ve ICE BofA serileri yalnızca kişisel kullanım içindir. |
-| `wikipedia` | `us_universe` | S&P 500 ve Nasdaq-100 bileşen listeleri | Yok | CC BY-SA. Çalıştırıcının `WATCHLIST_US` değişkenindeki semboller `WATCH` koduyla eklenir (kişisel izleme listesi, ADR-033). |
-| `sec` | `tickers`, `companyfacts` | data.sec.gov | `SEC_USER_AGENT` | İletişim e-postası içeren User-Agent zorunlu; saniyede en fazla 10 istek. |
-| `massive` | `us_daily`, `us_splits`, `us_dividends` | Massive (eski Polygon.io) ücretsiz plan | `MASSIVE_API_KEY` | Dakikada 5 istek, 2 yıl geçmiş, gün sonu. Yahoo'nun veri adresleri robots.txt ile kapalı olduğu için yfinance kullanılmıyor. |
+| `fred` | `series` | FRED resmi API (api.stlouisfed.org); anahtar yoksa fred.stlouisfed.org CSV | `FRED_API_KEY` (ücretsiz, önerilir) | 25 seri. Anahtarsız CSV Akamai bot korumasıyla aralıklı 403 veriyor (SP500, DJIA, VIXCLS); koruma aşılmaz, resmi API kullanılır (ADR-041). SP500, VIX ve ICE BofA serileri yalnızca kişisel kullanım içindir. |
+| `wikipedia` | `us_universe` | S&P 500 ve Nasdaq-100 bileşen listeleri | Yok | CC BY-SA. Çalıştırıcının `WATCHLIST_US` değişkenindeki semboller `WATCH` koduyla eklenir (kişisel izleme listesi, ADR-033). Her gün çekilir; endeks listesi beklenen sayıda değilse yazılmaz (ADR-041). |
+| `sec` | `tickers`, `companyfacts`, `filings` | data.sec.gov | `SEC_USER_AGENT` | İletişim e-postası içeren User-Agent zorunlu (başlık ASCII'ye çevrilir); saniyede en fazla 10 istek. `us-gaap` ve 20-F şirketleri için `ifrs-full` kavramları (ADR-041). |
+| `massive` | `us_daily`, `us_splits`, `us_dividends` | Massive (eski Polygon.io) ücretsiz plan | `MASSIVE_API_KEY` | Dakikada 5 istek, 2 yıl geçmiş, gün sonu. Bölünmeler günlük, temettüler ay ay (ADR-041). Yahoo'nun veri adresleri robots.txt ile kapalı olduğu için yfinance kullanılmıyor. |
 | `evds` | `catalog`, `datagroups` | TCMB EVDS 3 resmi API | `EVDS_API_KEY` | Konut fiyat endeksi, yeni kiracı kira endeksi, birim fiyatlar, faizler. Veri grupları katalogdan ada göre bulunur. |
-| `eodhd` | `bist_symbols`, `bist_daily`, `bist_splits`, `bist_dividends` | EODHD kişisel plan (ücretli) | `EODHD_API_KEY` | İsteğe bağlı ikinci BIST fiyat kaynağı. |
-| `nasdaqtrader` | `us_listings` | nasdaqtrader.com sembol dizini (`nasdaqtraded.txt`) | Yok | ABD'de işlem gören tüm hisse ve ETF'ler, borsa ve Nasdaq katmanı. robots.txt yok, dosya herkese açık yayımlanıyor. |
-| `tiingo` | `us_history` | api.tiingo.com günlük fiyat | `TIINGO_API_KEY` (ücretsiz hesap) | Nasdaq-100 + S&P 500, 1962'ye kadar. Ücretsiz plan: saatte 50, günde 1000 istek, ayda 500 sembol; kişisel kullanım, paylaşım yok. Gece kademeli dolar (çalıştırma başına 240 sembol). |
+| `eodhd` | `bist_symbols`, `bist_daily`, `bist_splits`, `bist_dividends` | EODHD kişisel plan (ücretli) | `EODHD_API_KEY` | İsteğe bağlı; pipeline kullanmıyor. Anahtar yoksa sessizce atlanır (ADR-041). |
+| `nasdaqtrader` | `us_listings` | nasdaqtrader.com sembol dizini (`nasdaqtraded.txt`) | Yok | ABD'de işlem gören tüm hisse ve ETF'ler, borsa ve Nasdaq katmanı. robots.txt yok, dosya herkese açık yayımlanıyor. Her gün çekilir. |
+| `tiingo` | `us_history` | api.tiingo.com günlük fiyat | `TIINGO_API_KEY` (ücretsiz hesap) | Nasdaq-100 + S&P 500, 1962'ye kadar. Ücretsiz plan: saatte 50, günde 1000 istek, ayda 500 sembol; kişisel kullanım, paylaşım yok. Anahtar sitenin anlık fiyat ve yedek geçmiş göreviyle ortak: geçmiş işi ayda en fazla 400 sembol, saatte 40 istek, New York seansında durur; site saatte 10, günde 150 istek, ayda 80 sembol (ADR-041). |
 | `tuik` | `dataflows`, `housing` | TÜİK Veri Portalı SDMX REST (nsiws.tuik.gov.tr) | `TUIK_API_KEY` (Veri Portalı'nda SMS doğrulamasıyla, ücretsiz) | Akışlar kimlikle seçilir: konut satışları (il/ilçe, ilk el/ikinci el, ipotekli), yabancılara satış (il/ilçe), inşaat maliyet ve üretim endeksi, ilçe nüfusu, motorlu taşıt kayıtları (marka, model yılı, il). Servis `format` parametresine rağmen SDMX-ML Generic Data (XML) döndürebiliyor; ikisi de ayrıştırılır. robots.txt tüm botlara izin veriyor. |
 | `wikipedia` (ek) | `de_universe`, `dax_annual` | en.wikipedia.org DAX, MDAX, SDAX sayfaları | Yok | Almanya için yalnızca üye listeleri ve 1950'den DAX yıllık kapanışları (CC BY-SA). TecDAX sayfasında tablo yok. |
+
+## Site tarafı anlık veri
+
+- **ABD seans içi fiyat:** Tiingo IEX (`/iex/?tickers=...`, tüm semboller tek istekte), yalnızca NYSE seansında, tatiller kodda. Kişisel kullanım lisanslı; site giriş korumalı kalır.
+- **BIST:** ücretsiz ve yasal anlık kaynak yok; gün sonu kapanışı kullanılır, sayfa taranmaz.
+- **Döviz, altın, endeksler:** TradingView widget'ları (tarayıcıda, site veri çekmez).
 
 ## Haberler ve olay açıklamaları (site)
 

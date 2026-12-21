@@ -33,6 +33,17 @@ USER_AGENT = "finans-radar/0.1 (+https://github.com/okanberk-dev/finans-radar)"
 TIINGO_API_KEY = os.environ.get("TIINGO_API_KEY", "").strip()
 REALTIME_INTERVAL_MIN = float(os.environ.get("REALTIME_INTERVAL_MIN", "10"))
 REALTIME_MONTHLY_MB = float(os.environ.get("REALTIME_MONTHLY_MB", "900"))
+# Anahtar ingest'teki Tiingo geçmiş işiyle ortak (ADR-041). Ücretsiz plan: saatte 50, günde 1000
+# istek, ayda 500 farklı sembol. Geçmiş işi saatte 40 istek ve ayda 400 sembol kullanır; site
+# (anlık fiyat + portföy fiyat geçmişi) kalan payla sınırlanır.
+REALTIME_MAX_PER_HOUR = int(os.environ.get("REALTIME_MAX_PER_HOUR", "10") or 0)
+REALTIME_MAX_PER_DAY = int(os.environ.get("REALTIME_MAX_PER_DAY", "150") or 0)
+REALTIME_MAX_SYMBOLS = int(os.environ.get("REALTIME_MAX_SYMBOLS", "80") or 0)
+# Anlık fiyatı izlenen ABD listesinin başı (portföy ve Radar'dan sonra, sıralamadaki ilk N)
+REALTIME_LIST_SYMBOLS = int(os.environ.get("REALTIME_LIST_SYMBOLS", "30") or 0)
+# İsteğe bağlı: ingest'teki WATCHLIST_US ile aynı değer. Bu hisselerin detay sayfası veri yokken de
+# açılır ve fiyat geçmişi eksikse Tiingo'dan tamamlanır.
+WATCHLIST_US = os.environ.get("WATCHLIST_US", "")
 
 # Claude ile tarama sinyali (ADR-040). Anahtar yalnızca Coolify ortam değişkenindedir.
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()

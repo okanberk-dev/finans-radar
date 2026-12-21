@@ -323,12 +323,68 @@ def history(market: str, symbol: str) -> list[dict[str, Any]]:
     return [r for r in reversed(rows) if r["a"] and r["a"] > 0]
 
 
-def company_name(market: str, symbol: str) -> str | None:
-    table, key = SCREEN[market]
-    if not db.has(table) or "name" not in db.columns(table):
+_SHARE_SUFFIX = re.compile(
+    r"(?i)[\s,-]*(class [a-z] )?(common stock|ordinary shares|common shares)\s*$"
+)
+
+
+def _listing(symbol: str) -> dict[str, Any] | None:
+    """Nasdaq sembol dizini satırı (sitede us_exchange): BRK.B / BRK-B iki yazımla da."""
+    if not db.has("us_exchange"):
         return None
-    row = db.one(f"SELECT name FROM {table} WHERE {key} = ?", [symbol])
-    return row["name"] if row else None
+    cols = db.columns("us_exchange")
+    pick = "symbol, exchange" + (", name" if "name" in cols else "")
+    for cand in dict.fromkeys((symbol, symbol.replace("-", "."), symbol.replace(".", "-"))):
+        row = db.one(f"SELECT {pick} FROM us_exchange WHERE symbol = ?", [cand])
+        if row:
+            return row
+    return None
+
+
+def company_name(market: str, symbol: str) -> str | None:
+    """Tarama tablosundaki ad; ABD'de taramada yoksa Nasdaq sembol dizini, o da yoksa Tiingo."""
+    table, key = SCREEN[market]
+    if db.has(table) and "name" in db.columns(table):
+        row = db.one(f"SELECT name FROM {table} WHERE {key} = ?", [symbol])
+        if row and row["name"]:
+            return row["name"]
+    if market != "abd":
+        return None
+    listing = _listing(symbol)
+    if listing and listing.get("name"):
+        return _SHARE_SUFFIX.sub("", str(listing["name"])).strip() or None
+    from . import pfhistory
+
+    meta = pfhistory.info(symbol)
+    return (meta or {}).get("name") or None
+
+
+def symbol_check(market: str, symbol: str) -> dict[str, Any]:
+    """ABD sembolünün geçerliliği: tarama, Nasdaq sembol dizini ve Tiingo'ya göre.
+
+    status: "ok" (biri tanıyor), "invalid" (dizin yüklü ve sembol yok, Tiingo da 404 verdi),
+    "unknown" (henüz doğrulanamadı). BIST için her zaman "ok" (sembol listesi bültenden gelir).
+    """
+    if market != "abd":
+        return {"status": "ok"}
+    table, key = SCREEN[market]
+    if db.has(table) and db.one(f"SELECT 1 AS x FROM {table} WHERE {key} = ?", [symbol]):
+        return {"status": "ok", "source": "tarama"}
+    listing = _listing(symbol)
+    if listing:
+        return {"status": "ok", "source": "Nasdaq sembol dizini", "exchange": listing["exchange"]}
+    from . import pfhistory
+
+    meta = pfhistory.info(symbol) or {}
+    if meta.get("valid"):
+        return {"status": "ok", "source": "Tiingo", "exchange": meta.get("exchange")}
+    if meta.get("valid") is False and db.has("us_exchange"):
+        return {
+            "status": "invalid",
+            "message": f"{symbol} ABD borsalarında bulunamadı (Nasdaq sembol dizini ve Tiingo). "
+            "Sembolü kontrol edin.",
+        }
+    return {"status": "unknown", "message": f"{symbol} henüz doğrulanamadı."}
 
 
 def technicals(adj: list[float]) -> dict[str, Any]:
@@ -625,6 +681,17 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
     return {"tiles": tiles, "findings": findings, "rebalance": rebalance, "limit": limit}
 
 
+def last_session(market: str, d: date) -> date:
+    """d günü ya da öncesindeki son işlem günü (ABD: NYSE takvimi; BIST: hafta içi)."""
+    for _ in range(10):
+        if (market == "abd" and realtime.is_trading_day(d)) or (
+            market != "abd" and d.weekday() < 5
+        ):
+            return d
+        d = date.fromordinal(d.toordinal() - 1)
+    return d
+
+
 def live_quote(h: Holding, data_date: date | None) -> dict[str, Any] | None:
     """Seans içi fiyat (ADR-040): yalnızca ABD'de, günlük veriden ve elle girilenden yeniyse."""
     if h.market != "abd":
@@ -641,7 +708,11 @@ def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, A
     hist = history(h.market, h.symbol)
     tech = technicals([r["a"] for r in hist])
     data_date = hist[-1]["d"] if hist else None
-    use_data = bool(hist) and (h.price_date is None or h.price is None or data_date >= h.price_date)
+    # Elle girilen fiyatın tarihinden önceki son seans veride varsa veri kullanılır: pazar günü
+    # girilen fiyat cuma kapanışından yeni değildir (20.12.2026 pazar, veri 18.12 cuma)
+    use_data = bool(hist) and (
+        h.price_date is None or h.price is None or data_date >= last_session(h.market, h.price_date)
+    )
     live = live_quote(h, data_date)
     price_time = None
     if live:
@@ -671,6 +742,7 @@ def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, A
         "market": h.market,
         "cur": CURRENCY[h.market],
         "name": company_name(h.market, h.symbol),
+        "check": symbol_check(h.market, h.symbol) if not hist else {"status": "ok"},
         "href": f"/{h.market}/{h.symbol}",
         "price": price,
         "price_date": price_date,
@@ -750,6 +822,34 @@ def leaders(held: list[dict[str, Any]]) -> dict[str, Any]:
     return {"best": pick(rs[-1]), "worst": pick(rs[0]) if len(rs) > 1 else None}
 
 
+def apply_weights(held: list[dict[str, Any]]) -> bool:
+    """Ağırlık tüm portföy değeri üzerinden (tek pazarda kendi para birimi, çok pazarda USD).
+
+    Fiyatı yalnızca elle girilen pozisyon da paydaya girer; hiç fiyatı olmayan girmez.
+    Döndürür: tek pazar mı.
+    """
+    one_market = len({p["market"] for p in held}) <= 1
+    basis = "value" if one_market else "value_usd"
+    total = sum(p[basis] or 0 for p in held)
+    for p in held:
+        p["weight"] = (p[basis] / total) if total and p[basis] is not None else None
+    return one_market
+
+
+def current_weights() -> dict[tuple[str, str], float | None]:
+    """Portföy sayfasındaki ağırlıklar: (pazar, sembol) -> pay.
+
+    Claude sinyali bağlamı bunu kullanır (ADR-041): eskiden ağırlık yalnızca aynı pazarda ve
+    günlük kapanışı olan hisseler arasında hesaplanıyordu; fiyat geçmişi olmayan IONQ ve ANT
+    paydadan düşünce SNDK %26,5 yerine %58,2 görünüyordu.
+    """
+    pf = load()
+    fx, fx_now = _fx()
+    held = [position(h, fx, fx_now, None) for h in pf.holdings if h.qty > 0]
+    apply_weights(held)
+    return {(p["market"], p["symbol"]): p["weight"] for p in held}
+
+
 def view(
     pf: Portfolio | None = None, today: date | None = None, deep: bool = False
 ) -> dict[str, Any]:
@@ -771,20 +871,16 @@ def view(
     # sekizden sonrası "diğer" (0) olur
     for i, p in enumerate(held, start=1):
         p["slot"] = i if i <= SLOTS else 0
-    one_market = len({p["market"] for p in held}) <= 1
-    basis = "value" if one_market else "value_usd"
-    total = sum(p[basis] or 0 for p in held)
-    for p in held:
-        p["weight"] = (p[basis] / total) if total and p[basis] is not None else None
+    one_market = apply_weights(held)
     held.sort(key=lambda p: -(p.get("weight") or 0))
     total_usd = _sum(p["value_usd"] for p in held)
     total_try = _sum(p["value_try"] for p in held)
-    day_usd = _sum(
-        p["value_usd"] * p["day_chg"] / (1 + p["day_chg"])
-        for p in held
-        if p.get("day_chg") is not None and p["value_usd"] is not None
-    )
-    prev_usd = (total_usd - day_usd) if total_usd is not None and day_usd is not None else None
+    # Günlük değişim yalnızca önceki kapanışı bilinen pozisyonlardan (elle girilen fiyatın önceki
+    # günü yok); yüzde de aynı pozisyonların dünkü değerine göre
+    moved = [p for p in held if p.get("day_chg") is not None and p["value_usd"] is not None]
+    day_usd = _sum(p["value_usd"] * p["day_chg"] / (1 + p["day_chg"]) for p in moved)
+    moved_usd = _sum(p["value_usd"] for p in moved)
+    prev_usd = (moved_usd - day_usd) if moved_usd is not None and day_usd is not None else None
     with_cost = [p for p in held if p.get("pnl_usd") is not None]
     cost_usd = _sum(p["value_usd"] - p["pnl_usd"] for p in with_cost if p["value_usd"])
     pnl_usd = _sum(p["pnl_usd"] for p in with_cost)
@@ -807,6 +903,8 @@ def view(
         "fx_now": fx_now,
         "day_usd": day_usd,
         "day_pct": (day_usd / prev_usd) if day_usd is not None and prev_usd else None,
+        "day_n": len(moved),
+        "price_note": price_note(held),
         "pnl_usd": pnl_usd,
         "pnl_pct": (pnl_usd / cost_usd) if pnl_usd is not None and cost_usd else None,
         "cost_known": len(with_cost),
@@ -823,6 +921,38 @@ def view(
         **(_deep(held, held[0]["market"] if held and one_market else None) if deep else {}),
         "rules": pf.rules,
     }
+
+
+def price_note(held: list[dict[str, Any]]) -> str | None:
+    """Fiyatların tarihi ve kaynağı, ayrı ayrı: seans içi, günlük veri kapanışı, elle girilen.
+
+    Elle girilen fiyat kapanış gibi gösterilmez (20 Aralık 2026 pazar günü elle girilen fiyat
+    "20 Aralık kapanışı" yazıyordu): sembolü ve girildiği tarihle ayrıca yazılır.
+    """
+    n = len(held)
+
+    def cnt(group: list[dict[str, Any]]) -> str:
+        return f" ({len(group)} hisse)" if len(group) < n else ""
+
+    parts = []
+    live = [p for p in held if p["source"] == "anlık"]
+    data = [p for p in held if p["source"] == "veri"]
+    manual = [p for p in held if p["source"] == "elle"]
+    none = [p for p in held if not p["source"]]
+    if live:
+        d = max(p["price_date"] for p in live)
+        t = max(p["price_time"] or "" for p in live)
+        parts.append(f"seans içi {_day(d)} {t} New York{cnt(live)}")
+    if data:
+        parts.append(f"{_day(max(p['price_date'] for p in data))} kapanışı{cnt(data)}")
+    if manual:
+        items = ", ".join(
+            p["symbol"] + (f" ({_day(p['price_date'])})" if p["price_date"] else "") for p in manual
+        )
+        parts.append(f"elle girilen: {items}")
+    if none:
+        parts.append("fiyatı yok: " + ", ".join(p["symbol"] for p in none))
+    return "; ".join(parts) or None
 
 
 AYLAR = (

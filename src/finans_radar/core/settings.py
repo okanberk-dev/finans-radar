@@ -35,6 +35,11 @@ class Settings(BaseSettings):
     tiingo_api_key: SecretStr | None = None
     # Tiingo: tek çalıştırmada en fazla kaç sembol (saatte 50 istek sınırı)
     tiingo_max_symbols: int = 240
+    # Tiingo ücretsiz plan ayda 500 farklı sembol; site (anlık fiyat, portföy geçmişi) için pay
+    tiingo_monthly_symbols: int = 400
+    # FRED resmi API anahtarı (ücretsiz). Yoksa anahtarsız grafik CSV'si denenir; o adres Akamai
+    # bot korumasıyla aralıklı 403 veriyor (ADR-041)
+    fred_api_key: SecretStr | None = None
     # SEC, iletişim e-postası içeren bir User-Agent ister: "Ad Soyad eposta@ornek.com"
     sec_user_agent: str | None = None
 
@@ -50,6 +55,8 @@ class Settings(BaseSettings):
         value = getattr(self, name, None)
         if isinstance(value, SecretStr):
             return bool(value.get_secret_value().strip())
+        if isinstance(value, str):
+            return bool(value.strip())
         return bool(value)
 
 

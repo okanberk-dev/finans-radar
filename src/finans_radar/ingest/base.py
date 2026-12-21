@@ -36,6 +36,9 @@ class Dataset:
     backfill_start: date | None = None
     # Çalışmak için gereken ayarlar (ör. "evds_api_key"); yoksa atlanır
     requires: tuple[str, ...] = ()
+    # İsteğe bağlı kaynak: anahtarı yoksa toplu zamanlamada (schedule) sessizce atlanır, kayıt
+    # yazılmaz ve uyarı verilmez; `run` ile açıkça istenirse eskisi gibi "skipped" olur
+    optional: bool = False
 
 
 @dataclass
@@ -53,6 +56,9 @@ class FetchContext:
     # Bu anahtar daha önce yazıldıysa True (gün bazlı dosyaları tekrar indirmemek için)
     exists: Callable[[str], bool] = field(default=lambda key: False)
     force: bool = False
+    # Veri setinde daha önce yazılmış tüm anahtarlar (uzantısız); aylık sembol bütçesi gibi
+    # "bu ay neler indirildi" hesapları için
+    keys: Callable[[], set[str]] = field(default=lambda: set())
 
     def should_skip(self, key: str) -> bool:
         return not self.force and self.exists(key)

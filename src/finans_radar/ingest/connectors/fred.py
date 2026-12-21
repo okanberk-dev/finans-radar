@@ -1,6 +1,17 @@
-"""FRED (St. Louis Fed): anahtarsız CSV indirme adresi.
+"""FRED (St. Louis Fed): makro ve piyasa serileri.
 
-https://fred.stlouisfed.org/graph/fredgraph.csv?id=SERIES
+İki yol (ADR-041):
+- `FRED_API_KEY` tanımlıysa resmi API: `https://api.stlouisfed.org/fred/series/observations`
+  (ücretsiz anahtar, https://fred.stlouisfed.org/docs/api/api_key.html; dakikada 120 istek).
+  Pencere sunucuda süzülür (`observation_start` / `observation_end`), eksik değer ".".
+- Anahtar yoksa eski anahtarsız grafik CSV'si: `https://fred.stlouisfed.org/graph/fredgraph.csv`.
+  Bu adres Aralık 2026'dan beri Akamai bot korumasının arkasında: istekler ~8-10 sn bekletiliyor
+  ve seriden bağımsız, aralıklı olarak 403 "Access Denied" dönüyor (SP500, DJIA, VIXCLS, CPIAUCSL
+  ...). Bot koruması aşılmaz (tarayıcı taklidi, çerez, yeniden deneme yok): 403 alan seri o
+  çalıştırmada hata olarak kaydedilir ve hata mesajı anahtarı tanımlamayı söyler.
+
+Anahtar URL sorgusunda gider (API böyle istiyor); hata mesajlarında ve httpx log satırlarında
+maskelenir (`core/redact.py`).
 """
 
 from __future__ import annotations
@@ -9,11 +20,19 @@ import io
 from collections.abc import Iterator
 from datetime import date
 
+import httpx
 import pandas as pd
 
 from finans_radar.core.frames import conform
 from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext
 from finans_radar.ingest.registry import register
+
+API_URL = "https://api.stlouisfed.org/fred/series/observations"
+CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+BLOCKED_HINT = (
+    "fredgraph.csv Akamai bot korumasıyla reddedildi (403); resmi API için FRED_API_KEY "
+    "tanımlayın (ücretsiz)"
+)
 
 SERIES: dict[str, str] = {
     "SP500": "S&P 500 endeksi (günlük, son 10 yıl)",
@@ -55,10 +74,30 @@ def parse_fredgraph_csv(raw: bytes, series_id: str) -> pd.DataFrame:
     return conform(df, SCHEMA)
 
 
+def parse_observations(payload: dict, series_id: str) -> pd.DataFrame:
+    """Resmi API yanıtı: {"observations": [{"date": "2026-12-18", "value": "6012.3"}, ...]}."""
+    obs = payload.get("observations") or []
+    df = pd.DataFrame(
+        [{"date": o.get("date"), "value": o.get("value")} for o in obs], columns=["date", "value"]
+    )
+    df["value"] = df["value"].replace(".", None)
+    df["series_id"] = series_id
+    return conform(df, SCHEMA)
+
+
+def is_bot_block(exc: BaseException) -> bool:
+    """Akamai'nin 403 "Access Denied" yanıtı (fredgraph.csv)."""
+    return (
+        isinstance(exc, httpx.HTTPStatusError)
+        and exc.response.status_code == 403
+        and "fredgraph" in str(exc.request.url)
+    )
+
+
 @register
 class FRED(Connector):
     name = "fred"
-    description = "FRED makro ve piyasa serileri (anahtarsız CSV)"
+    description = "FRED makro ve piyasa serileri (FRED_API_KEY varsa resmi API, yoksa CSV)"
     datasets = {
         "series": Dataset(
             "series",
@@ -69,15 +108,32 @@ class FRED(Connector):
         ),
     }
 
+    def _api(self, series_id: str, ctx: FetchContext) -> pd.DataFrame:
+        key = self.settings.fred_api_key.get_secret_value()  # type: ignore[union-attr]
+        resp = self.http.get(
+            API_URL,
+            params={
+                "series_id": series_id,
+                "api_key": key,
+                "file_type": "json",
+                "observation_start": ctx.start.isoformat(),
+                "observation_end": ctx.end.isoformat(),
+            },
+        )
+        return parse_observations(resp.json(), series_id)
+
+    def _csv(self, series_id: str, ctx: FetchContext) -> pd.DataFrame:
+        resp = self.http.get(CSV_URL, params={"id": series_id})
+        df = parse_fredgraph_csv(resp.content, series_id)
+        return df[(df["date"] >= ctx.start) & (df["date"] <= ctx.end)]
+
     def fetch(self, dataset: str, ctx: FetchContext) -> Iterator[Batch]:
+        use_api = self.settings.has("fred_api_key")
         for series_id in SERIES:
             key = f"series={series_id}/window={ctx.start.isoformat()}_{ctx.end.isoformat()}"
             try:
-                resp = self.http.get(
-                    "https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": series_id}
-                )
-                df = parse_fredgraph_csv(resp.content, series_id)
-                df = df[(df["date"] >= ctx.start) & (df["date"] <= ctx.end)]
+                df = self._api(series_id, ctx) if use_api else self._csv(series_id, ctx)
                 yield Batch(df.reset_index(drop=True), key)
             except Exception as exc:
-                yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
+                msg = BLOCKED_HINT if is_bot_block(exc) else f"{type(exc).__name__}: {exc}"
+                yield Batch(None, key, error=msg)

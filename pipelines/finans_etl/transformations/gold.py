@@ -18,6 +18,7 @@ HAS_US = (has(("massive", "us_daily")) or has(("tiingo", "us_history"))) and has
     ("wikipedia", "us_universe")
 )
 HAS_SEC = has(("sec", "companyfacts"))
+HAS_US_SPLITS = has(("massive", "us_splits")) or has(("tiingo", "us_history"))
 HAS_TSB = has(("tsb", "kasko_values"))
 
 
@@ -163,7 +164,9 @@ if HAS_SEC:
 
     @mv("us_fundamentals", "ABD şirketleri: TTM akış kalemleri ve son bilanço (SEC)")
     def us_fundamentals():
-        return L.us_fundamentals(read("silver.sec_facts"))
+        # Hisse başı kalemler bölünmelere göre bugünkü pay bazına çevrilir (ADR-041)
+        splits = read("silver.us_splits") if HAS_US_SPLITS else None
+        return L.us_fundamentals(read("silver.sec_facts"), splits)
 
 
 if HAS_US and HAS_SEC:

@@ -4,10 +4,11 @@
 jobs:
   - name: gunluk-tr
     cron: "45 15 * * 1-5"   # 18:45 TSİ: BIST, TCMB, KAP, TSB, FRED, EVDS, SEC günlük
-    command: schedule daily --sources bist tcmb kap tsb fred evds eodhd sec
+    command: schedule daily --sources bist tcmb kap tsb fred evds sec
   - name: gunluk-abd
-    cron: "30 5 * * 2-6"    # 08:30 TSİ: ABD gün sonu (Massive ücretsiz plan gece yarısı ET'den sonra açar)
-    command: schedule daily --sources massive
+    cron: "30 5 * * 2-6"    # 08:30 TSİ: ABD gün sonu (Massive ücretsiz plan gece yarısı ET'den sonra açar),
+                            # bölünmeler, ABD evreni (Wikipedia endeksleri, Nasdaq sembol dizini)
+    command: schedule daily --sources massive wikipedia nasdaqtrader
   - name: haftalik
     cron: "0 5 * * 0"       # Pazar 08:00 TSİ: SEC, ABD evreni, KAP şirketleri, enflasyon
     command: schedule weekly
@@ -15,7 +16,10 @@ jobs:
     cron: "0 6 4 * *"       # Ayın 4'ü 09:00 TSİ
     command: schedule monthly
   - name: abd-bolunme-gecmisi
-    cron: "0 7 5 * *"       # Ayın 5'i 10:00 TSİ: Massive bölünme ve temettülerinin tam 2 yılı (ADR-038)
+    # Ayın 5'i 10:00 TSİ: Massive bölünme ve temettülerinin 2 yılı (ADR-038). Temettüler ay ay
+    # indirilir; tamamlanmış ve daha önce alınmış aylar atlanır (ADR-041: eskiden ~3 saat).
+    # Bölünmeler ayrıca her gün gunluk-abd'de son 30 günle gelir.
+    cron: "0 7 5 * *"
     command: run massive.us_splits massive.us_dividends --backfill
   - name: kap-rapor-gecmisi
     cron: "15 21 * * *"     # 00:15 TSİ: KAP finansal rapor geçmişini yeniden eskiye kademeli doldur
@@ -24,5 +28,6 @@ jobs:
       # İstekler arası 3 sn sabit; gecede ~2 saat (geçmiş ~10 gecede tamamlanır, ADR-028)
       KAP_MAX_REPORTS: "2000"
   - name: tiingo-gecmis
-    cron: "30 22 * * *"     # 01:30 TSİ: Tiingo ABD derin geçmişi (saatte 50 istek, kademeli)
+    cron: "30 22 * * *"     # 01:30 TSİ: Tiingo ABD derin geçmişi (saatte 40 istek, ayda 400 sembol;
+                            # New York seansında durur: anahtar sitenin anlık fiyat göreviyle ortak, ADR-041)
     command: run tiingo.us_history

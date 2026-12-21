@@ -1402,3 +1402,152 @@ def test_us_screen_growth_score(spark):
     assert with_dy["T1"]["dividend_yield"] == pytest.approx(0.5 / with_dy["T1"]["close"])
     assert with_dy["T2"]["dividend_yield"] == 0.0
     assert with_dy["T1"]["composite_score"] == pytest.approx(screen["T1"]["composite_score"])
+
+
+BRONZE_SEC_COLS = (
+    "cik string, ticker string, entity_name string, taxonomy string, concept string, "
+    "unit string, start date, end date, value double, accn string, fy long, fp string, "
+    "form string, filed date, frame string, _ingested_at timestamp"
+)
+
+
+def test_sec_facts_sums_share_classes(spark):
+    """Çok sınıflı şirketin kapak hisse sayısı sınıflar toplanarak tek satır olur (ADR-041)."""
+    from datetime import datetime
+
+    t0, t1 = datetime(2026, 11, 1), datetime(2026, 11, 2)
+    end, filed = date(2026, 10, 20), date(2026, 11, 1)
+    base = ("1", "FOXA", "Fox", "dei", "EntityCommonStockSharesOutstanding", "shares", None, end)
+    rows = [
+        (*base, 230.0, "a1", 2027, "Q1", "10-Q", filed, None, t0),  # A sınıfı
+        (*base, 235.0, "a1", 2027, "Q1", "10-Q", filed, None, t0),  # B sınıfı
+        (*base, 235.0, "a1", 2027, "Q1", "10-Q", filed, None, t1),  # aynı dosya yeniden alındı
+        ("1", "FOXA", "Fox", "us-gaap", "Assets", "USD", None, end, 9.0, "a1", 2027, "Q1",
+         "10-Q", filed, None, t0),
+        ("1", "FOXA", "Fox", "us-gaap", "Assets", "USD", None, end, 9.0, "a1", 2027, "Q1",
+         "10-Q", filed, None, t1),
+    ]  # fmt: skip
+    df = spark.createDataFrame(rows, BRONZE_SEC_COLS)
+    out = {r["concept"]: r for r in L.sec_facts({"bronze.sec_companyfacts": df}.get).collect()}
+    assert len(out) == 2
+    assert out["EntityCommonStockSharesOutstanding"]["value"] == pytest.approx(465.0)
+    assert out["EntityCommonStockSharesOutstanding"]["form"] == "10-Q"
+    assert out["Assets"]["value"] == pytest.approx(9.0)
+
+
+def _split_facts(spark):
+    d = date
+    rows = [
+        # SNDK benzeri: 8:1 bölünme 20.11.2026; rapor 05.11.2026'da (bölünmeden önce) verildi
+        _sec_flow("9", "EarningsPerShareDiluted", d(2025, 7, 1), d(2026, 6, 30), 40.0, "10-K",
+                  d(2026, 8, 20)),
+        _sec_flow("9", "NetIncomeLoss", d(2025, 7, 1), d(2026, 6, 30), 6000.0, "10-K",
+                  d(2026, 8, 20)),
+        _sec_flow("9", "Revenues", d(2025, 7, 1), d(2026, 6, 30), 20000.0, "10-K", d(2026, 8, 20)),
+        _sec_stock("9", "EntityCommonStockSharesOutstanding", d(2026, 10, 28), 150.0,
+                   d(2026, 11, 5)),
+        _sec_stock("9", "StockholdersEquity", d(2026, 10, 2), 9000.0, d(2026, 11, 5)),
+        # bölünmeden sonra verilmiş rapor zaten yeni bazda: düzeltilmez
+        _sec_flow("8", "EarningsPerShareDiluted", d(2025, 7, 1), d(2026, 6, 30), 2.0, "10-K",
+                  d(2026, 12, 10)),
+        _sec_stock("8", "EntityCommonStockSharesOutstanding", d(2026, 12, 1), 1000.0,
+                   d(2026, 12, 10)),
+    ]  # fmt: skip
+    return spark.createDataFrame(rows, SEC_COLS)
+
+
+def test_us_fundamentals_split_adjusts_per_share_values(spark):
+    splits = spark.createDataFrame(
+        [("T9", date(2026, 11, 20), 8.0), ("T8", date(2026, 11, 20), 4.0)],
+        "ticker string, execution_date date, ratio double",
+    )
+    raw = {r["cik"]: r for r in L.us_fundamentals(_split_facts(spark)).collect()}
+    adj = {r["cik"]: r for r in L.us_fundamentals(_split_facts(spark), splits).collect()}
+    assert raw["9"]["eps_diluted_ttm"] == pytest.approx(40.0)
+    assert adj["9"]["eps_diluted_ttm"] == pytest.approx(5.0)
+    assert adj["9"]["shares_out"] == pytest.approx(1200.0)
+    # tutarlar (net kâr, özkaynak) bölünmeden etkilenmez
+    assert adj["9"]["net_income_ttm"] == pytest.approx(6000.0)
+    assert adj["9"]["equity"] == pytest.approx(9000.0)
+    assert adj["8"]["eps_diluted_ttm"] == pytest.approx(2.0)
+    assert adj["8"]["shares_out"] == pytest.approx(1000.0)
+
+
+def _screen_one(spark, fund, close=50.0, symbols=("T9",)):
+    days = [date(2026, 1, 1) + timedelta(days=i) for i in range(300)]
+    px = spark.createDataFrame(
+        [(s, dd, close, 1e8) for s in symbols for dd in days],
+        "ticker string, date date, adj_close double, value_traded double",
+    ).withColumn("close", F.col("adj_close"))
+    feats = L.price_features(px, "ticker", "date", "adj_close", "value_traded")
+    universe = spark.createDataFrame(
+        [("SP500", s, s, None) for s in symbols],
+        "index_code string, symbol string, name string, sector string",
+    )
+    return {r["symbol"]: r for r in L.us_screen(feats, fund, universe).collect()}
+
+
+def test_us_screen_after_split_uses_consistent_per_share_values(spark):
+    splits = spark.createDataFrame(
+        [("T9", date(2026, 11, 20), 8.0)], "ticker string, execution_date date, ratio double"
+    )
+    # bölünme sonrası fiyat 50 $: düzeltmesiz F/K 50/40 = 1,25 (anlamsız), düzeltilmiş 50/5 = 10
+    fixed = _screen_one(spark, L.us_fundamentals(_split_facts(spark), splits))["T9"]
+    assert fixed["pe"] == pytest.approx(10.0)
+    assert fixed["market_cap"] == pytest.approx(50.0 * 1200)
+    stale = _screen_one(spark, L.us_fundamentals(_split_facts(spark)))["T9"]
+    assert stale["market_cap"] == pytest.approx(50.0 * 150)  # tutarlı ama eski bazda
+    assert stale["pe"] == pytest.approx(1.25)
+
+
+def test_us_screen_blanks_inconsistent_sec_values(spark):
+    d = date
+    rows = [
+        # BRK benzeri: EPS A sınıfı başına (hisse sayısı × EPS net kârın çok üstünde)
+        _sec_flow("7", "EarningsPerShareDiluted", d(2025, 1, 1), d(2025, 12, 31), 40000.0,
+                  "10-K", d(2026, 2, 20)),
+        _sec_flow("7", "NetIncomeLoss", d(2025, 1, 1), d(2025, 12, 31), 6e10, "10-K",
+                  d(2026, 2, 20)),
+        _sec_flow("7", "Revenues", d(2025, 1, 1), d(2025, 12, 31), 3e11, "10-K", d(2026, 2, 20)),
+        _sec_stock("7", "EntityCommonStockSharesOutstanding", d(2026, 2, 10), 1.3e9,
+                   d(2026, 2, 20)),
+        _sec_stock("7", "StockholdersEquity", d(2025, 12, 31), 6.5e11, d(2026, 2, 20)),
+        # net kâr hasılatın 10 katı: ölçek hatası
+        _sec_flow("6", "NetIncomeLoss", d(2025, 1, 1), d(2025, 12, 31), 1e10, "10-K",
+                  d(2026, 2, 20)),
+        _sec_flow("6", "Revenues", d(2025, 1, 1), d(2025, 12, 31), 1e9, "10-K", d(2026, 2, 20)),
+        _sec_stock("6", "StockholdersEquity", d(2025, 12, 31), 5e9, d(2026, 2, 20)),
+        _sec_stock("6", "EntityCommonStockSharesOutstanding", d(2026, 2, 10), 1e8, d(2026, 2, 20)),
+    ]  # fmt: skip
+    fund = L.us_fundamentals(spark.createDataFrame(rows, SEC_COLS))
+    s = _screen_one(spark, fund, close=500.0, symbols=("T7", "T6"))
+    brk = s["T7"]
+    assert brk["market_cap"] is None and brk["pe"] is None and brk["pb"] is None
+    assert brk["roe"] == pytest.approx(6e10 / 6.5e11)  # hisse sayısına bağlı olmayan kalır
+    assert "SEC hisse sayısı/EPS tutarsız" in brk["warnings"]
+    bad = s["T6"]
+    assert bad["roe"] is None and bad["earnings_yield"] is None
+    assert "SEC kâr verisi tutarsız" in bad["warnings"]
+    # eksik oran skora eksik veri gibi girer (uç değer değil)
+    assert bad["value_score"] <= 0.5
+
+
+def test_us_fundamentals_ifrs_and_units(spark):
+    d = date
+    rows = [
+        # 20-F veren IFRS şirketi (NBIS benzeri): ifrs-full kavramları
+        _sec_flow("5", "Revenue", d(2025, 1, 1), d(2025, 12, 31), 500.0, "20-F", d(2026, 4, 1)),
+        _sec_flow("5", "ProfitLossAttributableToOwnersOfParent", d(2025, 1, 1), d(2025, 12, 31),
+                  -50.0, "20-F", d(2026, 4, 1)),
+        _sec_stock("5", "EquityAttributableToOwnersOfParent", d(2025, 12, 31), 900.0,
+                   d(2026, 4, 1)),
+    ]  # fmt: skip
+    eur = list(_sec_flow("4", "Revenues", d(2025, 1, 1), d(2025, 12, 31), 7.0, "20-F",
+                         d(2026, 4, 1)))  # fmt: skip
+    eur[4] = "EUR"
+    df = spark.createDataFrame([*rows, tuple(eur)], SEC_COLS)
+    out = {r["cik"]: r for r in L.us_fundamentals(df).collect()}
+    assert out["5"]["revenue_ttm"] == pytest.approx(500.0)
+    assert out["5"]["net_income_ttm"] == pytest.approx(-50.0)
+    assert out["5"]["equity"] == pytest.approx(900.0)
+    assert "4" not in out or out["4"]["revenue_ttm"] is None  # dolar dışı tutar alınmaz

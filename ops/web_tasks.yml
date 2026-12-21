@@ -16,6 +16,10 @@ tasks:
     command: python -m app.realtime
     timeout: 600                 # tetik aşılırsa Claude yeniden bakışı (akışla) birkaç dakika sürer
     # Seans dışında ve tatilde istek atmaz; REALTIME_INTERVAL_MIN (10) aralığını kendisi korur.
+    # Tüm semboller tek istekte (portföy, WATCHLIST_US, fırsatlar, taramanın ilk 30'u). Tiingo
+    # anahtarı çalıştırıcıyla ortak: saatte 10, günde 150 istek, ayda 80 sembol (REALTIME_MAX_*,
+    # ADR-041); 429'da Retry-After kadar bekler. Ardından taramada olmayan portföy hisselerinin
+    # yedek günlük geçmişini (pfhistory) çalıştırma başına en çok 2 sembol günceller.
     # Fiyat çekilince yeni uyarıları bildirir; portföy hissesi son Claude sinyalinin tetik
     # seviyesini geçtiyse günde en fazla AI_MAX_RELOOKS (2) yeniden değerlendirme ister.
 

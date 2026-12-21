@@ -108,7 +108,9 @@ def test_fetch_only_in_session_and_respects_interval(rt_dir):
     out = realtime.fetch(["BRK.B", "ZZZZ"], ny(2026, 12, 21, 10, 40), client)
     assert out["status"] == "çekildi" and out["missing"] == ["ZZZZ"]
     req = calls[0]
-    assert str(req.url) == realtime.URL
+    # Tek istekte yalnızca istenen semboller (Tiingo yazımıyla)
+    assert str(req.url).startswith(realtime.URL)
+    assert req.url.params["tickers"] == "brk-b,zzzz"
     assert req.headers["Authorization"] == "Token test-anahtar"
     assert "token" not in str(req.url)  # anahtar URL'de görünmez
     assert "finans-radar" in req.headers["User-Agent"]
@@ -140,12 +142,72 @@ def test_fetch_needs_key_and_stops_at_monthly_quota(rt_dir, monkeypatch):
 
 def test_http_error_is_raised_and_nothing_cached(rt_dir):
     def handler(request):
-        return httpx.Response(429, json={"detail": "limit"})
+        return httpx.Response(500, json={"detail": "server"})
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
     with pytest.raises(httpx.HTTPStatusError):
         realtime.fetch(["BRK.B"], ny(2026, 12, 21, 11, 0), client)
     assert not (rt_dir / realtime.CACHE).exists()
+
+
+def test_rate_limit_pauses_until_retry_after(rt_dir):
+    calls: list[httpx.Request] = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(429, headers={"Retry-After": "1800"}, json={"detail": "limit"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    out = realtime.fetch(["BRK.B"], ny(2026, 12, 21, 11, 0), client)
+    assert out["status"] == "hız sınırı" and out["until"].startswith("2026-12-21T16:30")
+    assert not (rt_dir / realtime.CACHE).exists()
+    # Bekleme süresince istek atılmaz; süre dolunca yeniden denenir
+    assert realtime.fetch(["BRK.B"], ny(2026, 12, 21, 11, 20), client)["status"] == "hız sınırı"
+    assert len(calls) == 1
+    realtime.fetch(["BRK.B"], ny(2026, 12, 21, 11, 31), client)
+    assert len(calls) == 2
+    # Tiingo kota hatasını gövdede de verebilir: saat dönene kadar beklenir
+    body = httpx.Response(200, json={"detail": "You have run over your hourly request allocation."})
+    usage = realtime._usage(ny(2026, 12, 21, 12, 5))
+    assert realtime.is_rate_limited(body, body.json())
+    until = realtime.note_rate_limit(usage, body, ny(2026, 12, 21, 12, 5))
+    assert until.startswith("2026-12-21T18:01")  # 17:05 UTC -> 18:01 UTC
+
+
+def test_hourly_daily_and_symbol_quotas(rt_dir, monkeypatch):
+    calls: list[httpx.Request] = []
+    client = _client(IEX, calls)
+    monkeypatch.setattr(config, "REALTIME_INTERVAL_MIN", 1.0)
+    monkeypatch.setattr(config, "REALTIME_MAX_PER_HOUR", 2)
+    monkeypatch.setattr(config, "REALTIME_MAX_SYMBOLS", 2)
+    out = realtime.fetch(["BRK.B", "AAPL", "MSFT"], ny(2026, 12, 21, 10, 40), client)
+    # aylık sembol payı 2: öncelik sırasında sondaki düşer
+    assert out["over_symbol_quota"] == ["MSFT"]
+    assert calls[0].url.params["tickers"] == "brk-b,aapl"
+    realtime.fetch(["BRK.B", "AAPL", "MSFT"], ny(2026, 12, 21, 10, 42), client)
+    out = realtime.fetch(["BRK.B"], ny(2026, 12, 21, 10, 44), client)
+    assert out["status"] == "saatlik/günlük pay doldu" and len(calls) == 2
+    # yeni saatte sayaç sıfırlanır; bu ay istenmiş semboller payı aşmadan sürer
+    realtime.fetch(["MSFT", "AAPL"], ny(2026, 12, 21, 11, 1), client)
+    assert calls[-1].url.params["tickers"] == "aapl"
+    usage = json.loads((rt_dir / realtime.USAGE).read_text())
+    assert usage["day_requests"] == 3 and usage["symbols"] == ["BRK.B", "AAPL"]
+
+
+def test_unscheduled_closure_stops_requests_for_the_day(rt_dir):
+    calls: list[httpx.Request] = []
+    stale = [{"ticker": "BRK-B", "timestamp": "2026-12-18T16:00:00-05:00", "tngoLast": 470.0}]
+    client = _client(stale, calls)
+    out = realtime.fetch(["BRK.B"], ny(2026, 12, 21, 10, 40), client)
+    assert out["closed_day"] is True
+    assert (
+        realtime.fetch(["BRK.B"], ny(2026, 12, 21, 11, 40), client)["status"] == "bugün işlem yok"
+    )
+    assert len(calls) == 1
+    # açılışın ilk yarım saatinde eski fiyat kapanış sayılmaz
+    (rt_dir / realtime.USAGE).unlink()
+    (rt_dir / realtime.CACHE).unlink()
+    assert "closed_day" not in realtime.fetch(["BRK.B"], ny(2026, 12, 21, 9, 35), client)
 
 
 # ----------------------------------------------------------------- portföye bağlanma

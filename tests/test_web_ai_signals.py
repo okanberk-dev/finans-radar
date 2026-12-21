@@ -301,11 +301,14 @@ def test_bist_data_freshness_counts_weekdays(ai_dir):
 def test_bist_rotation_skips_recent_and_starts_with_oldest(ai_dir):
     d, today = date(2026, 12, 18), date(2026, 12, 19)
     items = ai.plan_bist(d, today)
+    # ağırlık tüm portföyün USD değeri içinde (ABD pozisyonları da paydada)
+    w = portfolio.current_weights()[("bist", "AAA01")]
+    assert 0 < w < 1
     assert items[0] == {
         "symbol": "AAA01",
         "market": "bist",
         "role": "portföy",
-        "weight": 1.0,
+        "weight": pytest.approx(w, abs=1e-4),
         "kind": "bist",
         "as_of": "2026-12-18",
         "prio": ai.PRIO[("bist", "portföy")],
@@ -868,3 +871,64 @@ def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
     assert row["ex_21"] == pytest.approx((1 + ret) / (1 + bret) - 1)
     page = client.get("/strateji").text
     assert 'href="/bist/BBB02"' in page and "Reel TL" in page
+
+
+def test_portfolio_weight_uses_whole_portfolio_and_unscreened_holdings(ai_dir, monkeypatch):
+    """SNDK %26,5 iken sinyalde %58,2 yazıyordu: fiyat geçmişi olmayan IONQ ve ANT paydadan
+    düşüyordu. Ağırlık portföy sayfasıyla aynı olmalı; taramada olmayan pozisyon da sinyal alır."""
+    hist = portfolio.history("abd", "U001")
+    close, day = hist[-1]["c"], hist[-1]["d"]
+    portfolio.save(
+        portfolio.from_payload(
+            [
+                {"symbol": "U001", "market": "abd", "qty": 10},
+                # taramada ve fiyat verisinde yok: elle girilen fiyatla değer taşır
+                {"symbol": "IONQ", "market": "abd", "qty": 10, "price": close, "price_date": "2026-12-18"},
+                {"symbol": "ANT", "market": "abd", "qty": 20, "price": close, "price_date": "2026-12-18"},
+            ]
+        )
+    )  # fmt: skip
+    items = {i["symbol"]: i for i in ai._portfolio_items(day)}
+    assert items["U001"]["weight"] == pytest.approx(0.25, abs=1e-4)  # 10 / (10 + 10 + 20)
+    assert items["ANT"]["weight"] == pytest.approx(0.5, abs=1e-4)
+    page = portfolio.view(today=day)
+    assert {p["symbol"]: round(p["weight"], 4) for p in page["held"]} == {
+        k: round(v["weight"], 4) for k, v in items.items()
+    }
+    # taramada olmayan portföy hissesi: fiyat geçmişi varsa asgari veri dosyası, yoksa atlanır
+    assert ai.dossier("IONQ", "portföy", day) is None
+    assert ai.dossier("YOKYOK", "aday", day) is None
+    monkeypatch.setattr(ai, "screen_row", lambda s, m="abd": None if s == "U001" else {})
+    d = ai.dossier("U001", "portföy", day, weight=0.25)
+    assert d["screen"]["in_screen"] is False and d["screen"]["close"] == pytest.approx(
+        close, rel=1e-3
+    )
+    assert d["screen"]["ret_12m"] is not None and d["context"]["weight"] == 0.25
+    assert ai.dossier("U001", "aday", day) is None  # aday için tarama satırı şart
+    reqs, skipped, _, _ = ai.pick(
+        [
+            {"symbol": "IONQ", "market": "abd", "role": "portföy", "kind": "gunluk",
+             "as_of": day.isoformat(), "prio": 0, "seq": 0, "weight": 0.25},
+        ],
+        budget=5.0,
+        waiting=False,
+    )  # fmt: skip
+    assert not reqs and skipped == ["IONQ: fiyat verisi yok"]
+
+
+def test_spend_survives_restart_and_reserve_becomes_actual(ai_dir):
+    """spent_today 2,97 -> 0,172: kayıt sıfırlanmadı; bekleyen işin rezervi gerçek maliyete döndü."""
+    day = "2026-12-21"
+    ai._write(
+        ai.JOBS,
+        [{"id": "b1", "day": day, "status": "gönderildi", "reserved": 2.9708, "cost": None}],
+    )
+    assert ai.spent(day) == pytest.approx(2.9708)
+    assert ai.spend_breakdown(day) == {"actual_usd": 0.0, "reserved_open_usd": 2.9708}
+    # yeniden başlatma: yalnızca dosyadan okunur (bellekte sayaç yok)
+    jobs = json.loads((ai_dir / ai.JOBS).read_text())
+    jobs[0].update(status="toplandı", cost=0.172)
+    (ai_dir / ai.JOBS).write_text(json.dumps(jobs))
+    assert ai.spent(day) == pytest.approx(0.172)
+    assert ai.spend_breakdown(day) == {"actual_usd": 0.172, "reserved_open_usd": 0.0}
+    assert ai.remaining(day) == pytest.approx(config.AI_DAILY_BUDGET_USD - 0.172)

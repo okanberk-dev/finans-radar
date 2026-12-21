@@ -87,14 +87,20 @@ def run_dataset(
     prefix = f"{source}/{dataset}"
     existing: set[str] | None = None
 
-    def exists(key: str) -> bool:
+    def listing() -> set[str]:
         # Klasör bir kez listelenir; her anahtar için ayrı istek atılmaz
         nonlocal existing
         if existing is None:
             existing = sink.list_files(prefix)
-        return f"{key}.parquet" in existing
+        return existing
 
-    ctx = FetchContext(start=start, end=end, exists=exists, force=force)
+    def exists(key: str) -> bool:
+        return f"{key}.parquet" in listing()
+
+    def keys() -> set[str]:
+        return {f.removesuffix(".parquet") for f in listing() if f.endswith(".parquet")}
+
+    ctx = FetchContext(start=start, end=end, exists=exists, force=force, keys=keys)
 
     try:
         for batch in connector.fetch(dataset, ctx):

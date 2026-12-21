@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+import re
 import threading
 from typing import Any
 
 import duckdb
 
 from . import config
+
+log = logging.getLogger(__name__)
 
 _conn: duckdb.DuckDBPyConnection | None = None
 _lock = threading.Lock()
@@ -30,7 +34,41 @@ def _build() -> duckdb.DuckDBPyConnection:
         conn.execute(
             f"CREATE OR REPLACE VIEW {name} AS SELECT * FROM read_parquet('{path.as_posix()}')"
         )
+    _portfolio_overlay(conn)
     return conn
+
+
+def _portfolio_overlay(conn: duckdb.DuckDBPyConnection) -> None:
+    """Portföy hisselerinin yedek fiyat geçmişi (pfhistory, ADR-041) us_prices görünümüne eklenir.
+
+    Yalnızca pipeline'ın hiç kapsamadığı semboller ve pipeline'ın son gününe kadar: pipeline
+    hisseyi kapsamaya başlayınca yedek devreden çıkar; piyasanın son günü yedek yüzünden ilerlemez.
+    """
+    base, pf = config.DATA_DIR / "us_prices.parquet", config.DATA_DIR / "pf_prices.parquet"
+    if not (base.exists() and pf.exists()):
+        return
+    b, p = base.as_posix(), pf.as_posix()
+    try:
+        extra = [
+            r[0]
+            for r in conn.execute(
+                f"SELECT DISTINCT ticker FROM read_parquet('{p}') "
+                f"EXCEPT SELECT DISTINCT ticker FROM read_parquet('{b}')"
+            ).fetchall()
+            if r[0] and re.fullmatch(r"[A-Z0-9.\-]{1,12}", r[0])
+        ]
+        last = conn.execute(f"SELECT max(date)::DATE FROM read_parquet('{b}')").fetchone()
+        if not extra or not last or last[0] is None:
+            return
+        listed = ", ".join(f"'{t}'" for t in sorted(extra))
+        conn.execute(
+            f"CREATE OR REPLACE VIEW us_prices AS SELECT * FROM read_parquet('{b}') "
+            "UNION ALL BY NAME SELECT ticker, date, close, adj_close, value_traded "
+            f"FROM read_parquet('{p}') WHERE ticker IN ({listed}) "
+            f"AND date <= DATE '{last[0].isoformat()}'"
+        )
+    except duckdb.Error:
+        log.exception("portföy fiyat yedeği eklenemedi")
 
 
 def reload() -> None:

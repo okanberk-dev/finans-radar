@@ -41,7 +41,9 @@ from . import (
     insights,
     moves,
     notify,
+    pfhistory,
     portfolio,
+    realtime,
     scenario,
     sync,
     turkce,
@@ -577,6 +579,7 @@ def home(request: Request) -> HTMLResponse:
     if _need("opportunities"):
         ctx["bist"] = db.rows("SELECT * FROM opportunities WHERE market = 'BIST' ORDER BY rank")
         ctx["us"] = db.rows("SELECT * FROM opportunities WHERE market = 'ABD' ORDER BY rank")
+        ctx["us_live"] = live_quotes([r["symbol"] for r in ctx["us"]])
     if _need("bist_screen"):
         ctx["stats"] = db.one(
             "SELECT count(*) FILTER (WHERE liquid) AS liquid, count(*) AS total, "
@@ -628,7 +631,7 @@ COL_TERMS = {
     "revenue_growth_real": "reel",
     "f_score": "fscore",
 }
-templates.env.globals.update(COL_TERMS=COL_TERMS)
+templates.env.globals.update(COL_TERMS=COL_TERMS, MISSING_NOTES=sync.MISSING_NOTES)
 
 BIST_COLS = [
     ("rank", "Sıra", "int"),
@@ -699,16 +702,19 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         raise HTTPException(404, f"{symbol} bulunamadı")
     fundamentals = []
     if _need("kap_fundamentals"):
-        fundamentals = db.rows(
-            """
+        fundamentals = [
+            FactRow(r)
+            for r in db.rows(
+                """
             SELECT * FROM (
               SELECT *, row_number() OVER (PARTITION BY report_end
                 ORDER BY (consolidation = 'Konsolide') DESC, publish_ts DESC) rn
               FROM kap_fundamentals WHERE symbol = ?)
             WHERE rn = 1 ORDER BY report_end
             """,
-            [symbol],
-        )
+                [symbol],
+            )
+        ]
     actions = db.rows(
         "SELECT date, close FROM bist_prices WHERE symbol = ? AND corporate_action_day "
         "ORDER BY date DESC LIMIT 40",
@@ -835,6 +841,7 @@ def us_list(request: Request, q: str = "") -> HTMLResponse:
         rows=rows,
         total=total,
         query=q,
+        live=live_quotes([r["ticker"] for r in rows]),
         cols=visible_cols(US_COLS, rows, US_NEEDS),
         market="abd",
         title="ABD tarama (tüm adi hisseler)",
@@ -842,24 +849,82 @@ def us_list(request: Request, q: str = "") -> HTMLResponse:
     )
 
 
+def recent_splits(ticker: str | None = None, since: date | None = None) -> list[dict[str, Any]]:
+    """Son bölünmeler (silver.us_splits kopyası). ticker verilmezse since'ten beri hepsi, tarama
+    satırındaki değerleme oranlarıyla (bölünme sonrası düzeltmenin denetimi için)."""
+    if not _need("us_splits"):
+        return []
+    if ticker:
+        return db.rows(
+            "SELECT execution_date::DATE AS d, ratio FROM us_splits WHERE ticker = ? "
+            "ORDER BY 1 DESC LIMIT 5",
+            [ticker],
+        )
+    cols = db.columns("us_screen") if _need("us_screen") else set()
+    pick = [
+        c
+        for c in ("name", "close", "pe", "pb", "market_cap", "value_score", "warnings")
+        if c in cols
+    ]
+    sel = ", ".join(f"s.{c}" for c in pick)
+    join = "LEFT JOIN us_screen s ON s.ticker = p.ticker" if cols else ""
+    return [
+        FactRow(r)  # eski tarama şemasında olmayan oran sütunu şablonda boş kalır
+        for r in db.rows(
+            f"SELECT p.ticker, p.execution_date::DATE AS d, p.ratio{', ' + sel if sel else ''} "
+            f"FROM us_splits p {join} WHERE p.execution_date >= ? ORDER BY d DESC, p.ticker",
+            [since or date(date.today().year, 1, 1)],
+        )
+    ]
+
+
+def live_quotes(symbols: list[str]) -> dict[str, dict[str, Any]]:
+    """Seans içi fiyatı (Tiingo IEX, ADR-040) tarama verisinin son gününden yeni olan semboller."""
+    if not symbols or not realtime.quotes():
+        return {}
+    day = None
+    if _need("us_screen") and "date" in db.columns("us_screen"):
+        row = db.one("SELECT max(date)::DATE AS d FROM us_screen")
+        day = row["d"] if row else None
+    return realtime.fresh(symbols, day)
+
+
+# Öncelik sırasıyla: us-gaap, ardından 20-F veren IFRS şirketlerinin ifrs-full karşılığı (ADR-041)
 SEC_LABELS = {
     "revenue": (
         "Revenues",
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "SalesRevenueNet",
+        "Revenue",
+        "RevenueFromContractsWithCustomers",
     ),
-    "net_income": ("NetIncomeLoss",),
-    "operating_income": ("OperatingIncomeLoss",),
-    "cfo": ("NetCashProvidedByUsedInOperatingActivities",),
-    "capex": ("PaymentsToAcquirePropertyPlantAndEquipment",),
-    "equity": ("StockholdersEquity",),
+    "net_income": ("NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "ProfitLoss"),
+    "operating_income": ("OperatingIncomeLoss", "ProfitLossFromOperatingActivities"),
+    "cfo": ("NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"),
+    "capex": (
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+    ),
+    "equity": ("StockholdersEquity", "EquityAttributableToOwnersOfParent", "Equity"),
     "assets": ("Assets",),
-    "lt_debt": ("LongTermDebtNoncurrent",),
-    "cash": ("CashAndCashEquivalentsAtCarryingValue",),
+    "lt_debt": ("LongTermDebtNoncurrent", "NoncurrentPortionOfNoncurrentBorrowings"),
+    "cash": ("CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents"),
 }
 
 
-def sec_history(ticker: str) -> list[dict]:
+class FactRow(dict):
+    """Temel veri satırı: kayıtta olmayan alan None döner.
+
+    Şablon `f.net_income / f.revenue` gibi işlemler yapar; düz sözlükte eksik anahtar Jinja'da
+    Undefined olur ve işlemde UndefinedError ile sayfa 500 verir (/abd/NBIS: IFRS şirketinde
+    net_income hiç yoktu). Eksik alan '–' olarak görünür.
+    """
+
+    def __missing__(self, key: str) -> None:
+        return None
+
+
+def sec_history(ticker: str) -> list[FactRow]:
     if not _need("sec_annual"):
         return []
     facts = db.rows(
@@ -867,13 +932,14 @@ def sec_history(ticker: str) -> list[dict]:
         "WHERE ticker = ?",
         [ticker],
     )
-    by_year: dict[int, dict[str, Any]] = {}
+    by_year: dict[int, FactRow] = {}
     for key, concepts in SEC_LABELS.items():
         for concept in concepts:  # öncelik sırası: ilk bulunan kavram
             for f in facts:
-                if f["concept"] == concept:
-                    row = by_year.setdefault(f["year"], {"year": f["year"]})
-                    row.setdefault(key, f["value"])
+                if f["concept"] == concept and f["year"] is not None:
+                    row = by_year.setdefault(f["year"], FactRow({"year": f["year"]}))
+                    if row.get(key) is None:
+                        row[key] = f["value"]
     return [by_year[y] for y in sorted(by_year)]
 
 
@@ -936,6 +1002,9 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
     )
     series = price_series("us_prices", "ticker", ticker, bench="us_ew")
     if not series and not screen:
+        empty = tracked_empty(request, ticker)
+        if empty is not None:
+            return empty
         raise HTTPException(404, f"{ticker} bulunamadı")
     # SEC tabloları SEC'in sembolünü kullanır (BRK-B); fiyat ve tarama BRK.B
     sec = (screen or {}).get("sec_ticker") or ticker.replace(".", "-")
@@ -967,7 +1036,26 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         actions=[],
         news=news,
         currency="$",
+        live=realtime.fresh([ticker], None).get(ticker),
+        splits=recent_splits(ticker),
         tv_symbol=tv_symbol(ticker, screen),
+    )
+
+
+def tracked_empty(request: Request, ticker: str) -> HTMLResponse | None:
+    """Portföy ya da WATCHLIST_US'teki hisse için veri yokken 404 yerine açıklamalı boş sayfa."""
+    held = {realtime.norm(h.symbol) for h in portfolio.load().holdings if h.market == "abd"}
+    if ticker not in held and ticker not in realtime.watchlist():
+        return None
+    return render(
+        request,
+        "hisse_bos.html",
+        symbol=ticker,
+        name=portfolio.company_name("abd", ticker),
+        in_portfolio=ticker in held,
+        check=portfolio.symbol_check("abd", ticker),
+        meta=pfhistory.info(ticker),
+        live=realtime.fresh([ticker], None).get(ticker),
     )
 
 
@@ -1469,6 +1557,7 @@ def data_health(request: Request) -> HTMLResponse:
         cover=cover,
         depth=depth,
         us_depth=us_depth,
+        splits=recent_splits(since=date(2026, 1, 1)),
         configured=config.databricks_configured(),
     )
 

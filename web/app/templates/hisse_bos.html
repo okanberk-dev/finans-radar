@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ symbol }}{% endblock %}
+{% block content %}
+<section>
+  <div class="page-head">
+    <div>
+      <h1>{{ symbol }}{% if name %} <span class="muted">{{ name }}</span>{% endif %}</h1>
+      <p class="lede">Bu hisse {{ 'portföyünde' if in_portfolio else 'izleme listende (WATCHLIST_US)' }}, fakat sitede henüz fiyat geçmişi ve tarama verisi yok.</p>
+    </div>
+  </div>
+
+  {% if check.status == 'invalid' %}
+  <p class="warn" role="alert">{{ check.message }}</p>
+  {% endif %}
+
+  {% if live %}
+  <div class="kpis" aria-label="Seans içi fiyat">
+    <div class="kpi">
+      <div class="kpi-head"><span class="kpi-label">Seans içi fiyat</span></div>
+      <p class="kpi-value">{{ live.last|num(2) }} $</p>
+      <p class="kpi-sub">{{ live.date|tarih }} {{ live.time_ny }} New York{% if live.chg is not none %} · <span class="{{ live.chg|sign }}">{{ live.chg|pct }}</span> önceki kapanışa göre{% endif %} (Tiingo IEX)</p>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="panel" style="margin-top:16px">
+    <h2>Neden boş?</h2>
+    <ul class="ins-list">
+      <li>Tarama evreni S&amp;P 500, Nasdaq-100, izleme listesi (ingest'teki WATCHLIST_US) ve Nasdaq sembol dizinindeki adi hisselerdir; günlük fiyatlar Massive'den her sabah gelir. Yeni listelenen ya da evrene yeni giren hisse ilk pipeline çalıştırmasından sonra görünür.</li>
+      <li>Seans içi fiyat görevi portföy ve izleme listesindeki eksik geçmişi Tiingo'dan tamamlar (sembol başına günde bir deneme).
+        {% if meta %}Son deneme {{ meta.checked }}:
+          {% if meta.valid %}Tiingo sembolü tanıyor{% if meta.exchange %} ({{ meta.exchange }}){% endif %}, {{ meta.rows or 0 }} gün fiyat alındı.
+          {% elif meta.valid is sameas false %}Tiingo'da böyle bir sembol yok.
+          {% else %}istek tamamlanamadı{% if meta.error %} (HTTP {{ meta.error }}){% endif %}.{% endif %}
+        {% else %}Henüz denenmedi.{% endif %}</li>
+      {% if check.status == 'ok' and check.source %}<li>Sembol doğrulandı: {{ check.source }}{% if check.exchange %} ({{ check.exchange }}){% endif %}.</li>{% endif %}
+      <li>SEC temel verileri (F/K, PD/DD, bilanço) yalnızca endeks üyeleri ve WATCHLIST_US için indirilir: kalıcı takip için sembolü ingest'teki WATCHLIST_US'e ekleyin.</li>
+    </ul>
+  </div>
+  <p style="margin-top:24px"><a href="/portfoy">Portföye dön</a> · <a href="/abd">ABD listesi</a> · <a href="/veri">Veri sağlığı</a></p>
+  <p class="small muted">{{ DISCLAIMER }}</p>
+</section>
+{% endblock %}

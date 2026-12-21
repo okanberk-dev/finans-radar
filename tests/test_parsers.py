@@ -6,6 +6,7 @@ import io
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pandas as pd
 import pytest
 from openpyxl import Workbook
@@ -261,6 +262,72 @@ def test_sec_companyfacts_and_latest_filing():
     assert sec.latest_periodic_filing(subs) == "y"
 
 
+def test_sec_companyfacts_reads_ifrs_filers():
+    """20-F veren IFRS şirketinin (NBIS benzeri) kalemleri ifrs-full'den okunur."""
+    item = {"start": "2025-01-01", "end": "2025-12-31", "accn": "b1", "fy": 2025, "fp": "FY",
+            "form": "20-F", "filed": "2026-04-01"}  # fmt: skip
+    payload = {
+        "cik": 1513845,
+        "entityName": "Nebius Group N.V.",
+        "facts": {
+            "ifrs-full": {
+                "Revenue": {"units": {"USD": [{**item, "val": 500.0}]}},
+                "ProfitLossAttributableToOwnersOfParent": {
+                    "units": {"USD": [{**item, "val": -50.0}]}
+                },
+                "SomethingElse": {"units": {"USD": [{**item, "val": 1.0}]}},
+            }
+        },
+    }
+    df = sec.parse_companyfacts(payload, "NBIS")
+    assert set(df["taxonomy"]) == {"ifrs-full"}
+    assert set(df["concept"]) == {"Revenue", "ProfitLossAttributableToOwnersOfParent"}
+    assert df.loc[df["concept"] == "Revenue", "value"].iloc[0] == 500.0
+
+
+def test_massive_dividends_skip_completed_months(monkeypatch):
+    """Ek g: iki yıllık temettü geri doldurması her ay ~3 saat sürüyordu (dakikada 5 istek)."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    assert massive.month_windows(date(2026, 10, 20), date(2026, 12, 21)) == [
+        (date(2026, 12, 1), date(2026, 12, 21), date(2026, 12, 31)),
+        (date(2026, 11, 1), date(2026, 11, 30), date(2026, 11, 30)),
+        (date(2026, 10, 1), date(2026, 10, 31), date(2026, 10, 31)),
+    ]
+    keys = {"window=2025-01-01_2025-12-31", "month=2026-01"}
+    assert massive.covered(keys, date(2025, 6, 1), date(2025, 6, 30))
+    assert massive.covered(keys, date(2026, 1, 1), date(2026, 1, 31))
+    assert not massive.covered(keys, date(2026, 2, 1), date(2026, 2, 28))
+
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.params["ex_dividend_date.gte"])
+        return httpx.Response(200, json={"results": []})
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 12, 21)
+
+    monkeypatch.setattr(massive, "date", Today)
+    monkeypatch.setenv("MASSIVE_API_KEY", "test-anahtar")
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = massive.Massive(http, Settings(_env_file=None))
+    ctx = FetchContext(
+        start=date(2025, 12, 1), end=date(2026, 12, 21), keys=lambda: keys | {"month=2026-03"}
+    )
+    batches = list(conn.fetch("us_dividends", ctx))
+    # tamamlanmış ve indirilmiş aylar (2026-01, 2026-03) atlanır; son iki ay hep yeniden
+    assert "2026-01-01" not in asked and "2026-03-01" not in asked
+    assert asked[:2] == ["2026-12-01", "2026-11-01"] and "2026-02-01" in asked
+    assert "2025-12-01" not in asked  # eski window= dosyası ayı kapsıyor
+    assert batches[0].key == "month=2026-12/to=2026-12-21" and batches[1].key == "month=2026-11"
+
+
 def test_massive_grouped():
     payload = {
         "results": [
@@ -466,6 +533,103 @@ def test_watchlist_extends_us_universe():
     assert with_watchlist(universe, "") is universe
 
 
+def test_tiingo_plan_respects_monthly_symbol_budget():
+    """Tiingo anahtarı siteyle paylaşılır: ayda en fazla `budget` farklı sembol (ADR-041)."""
+    from finans_radar.ingest.connectors.tiingo import plan_symbols
+
+    universe = pd.DataFrame(
+        {
+            "index_code": ["WATCH", "WATCH", "NDX100", "NDX100", "SP500", "SP500", "SP500"],
+            "symbol": ["IONQ", "ANT", "AAPL", "MSFT", "BRK.B", "JPM", "KO"],
+        }
+    )
+    keys = {
+        "symbol=AAPL/month=2026-10",  # endeks hissesi, eskiden indirilmiş
+        "symbol=MSFT/month=2026-11",
+        "symbol=IONQ/month=2026-12",  # bu ay indirildi: bütçeye sayılır, tekrar istenmez
+    }
+    # izleme listesi, sonra hiç indirilmemişler (NDX, SP500 sırası), sonra en eski yenileme
+    assert plan_symbols(universe, keys, "2026-12", budget=10) == [
+        "ANT", "BRK-B", "JPM", "KO", "AAPL", "MSFT"
+    ]  # fmt: skip
+    assert plan_symbols(universe, keys, "2026-12", budget=3) == ["ANT", "BRK-B"]
+    assert plan_symbols(universe, keys, "2026-12", budget=1) == []
+    assert plan_symbols(universe, keys, "2026-12", budget=1, force=True) == ["IONQ"]
+
+
+def test_tiingo_history_yields_to_us_session():
+    from datetime import UTC, datetime
+
+    from finans_radar.ingest.connectors.tiingo import us_session_reserved
+
+    assert us_session_reserved(datetime(2026, 12, 21, 14, 45, tzinfo=UTC))  # pazartesi seans
+    assert us_session_reserved(datetime(2026, 7, 20, 13, 35, tzinfo=UTC))  # yaz saati açılış
+    assert not us_session_reserved(datetime(2026, 12, 21, 22, 30, tzinfo=UTC))  # gece işi
+    assert not us_session_reserved(datetime(2026, 12, 20, 15, 0, tzinfo=UTC))  # pazar
+
+
+def test_tiingo_fetch_stops_when_session_opens(monkeypatch):
+    from datetime import UTC, datetime
+
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+    from finans_radar.ingest.connectors import tiingo
+
+    clock = iter(
+        [datetime(2026, 12, 22, 12, 58, tzinfo=UTC), datetime(2026, 12, 22, 13, 1, tzinfo=UTC)]
+    )
+
+    class FakeDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):  # noqa: ARG003
+            return next(clock)
+
+    universe = pd.DataFrame({"index_code": ["WATCH", "WATCH"], "symbol": ["IONQ", "ANT"]})
+    monkeypatch.setattr(tiingo, "datetime", FakeDatetime)
+    monkeypatch.setattr(tiingo, "fetch_us_universe", lambda http, watch: universe)
+    monkeypatch.setenv("TIINGO_API_KEY", "test-anahtar")
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.path)
+        return httpx.Response(200, json=[])
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = tiingo.Tiingo(http, Settings(_env_file=None))
+    list(conn.fetch("us_history", FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 22))))
+    assert asked == ["/tiingo/daily/ANT/prices"]  # 13:01 UTC: IONQ istenmeden durdu
+
+
+def _wiki_table(n: int, col: str = "Symbol") -> str:
+    rows = "".join(f"<tr><td>T{i:03d}</td><td>Firma {i}</td></tr>" for i in range(n))
+    return f"<table><tr><th>{col}</th><th>Security</th></tr>{rows}</table>"
+
+
+def test_us_universe_is_all_or_nothing():
+    """Ek b: yarım ya da bozuk liste evreni bozmasın; hata hâlinde önceki görüntü geçerli kalır."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.ingest.connectors import wikipedia
+
+    pages = {"S%26P_500": _wiki_table(503), "NASDAQ-100": _wiki_table(101, "Ticker")}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = next((v for k, v in pages.items() if k in str(req.url)), None)
+        return httpx.Response(200, text=body) if body else httpx.Response(404)
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    df = wikipedia.fetch_us_universe(http, "IONQ ANT")
+    assert df.groupby("index_code").size().to_dict() == {"NDX100": 101, "SP500": 503, "WATCH": 2}
+    pages["NASDAQ-100"] = _wiki_table(60, "Ticker")  # düzenleme ortasında yarım tablo
+    with pytest.raises(ValueError, match="NDX100: 60 üye"):
+        wikipedia.fetch_us_universe(http)
+    del pages["NASDAQ-100"]  # sayfa alınamadı: yalnızca S&P 500'lük görüntü yazılmaz
+    with pytest.raises(httpx.HTTPStatusError):
+        wikipedia.fetch_us_universe(http)
+
+
 def test_de_constituents_and_dax_annual():
     from finans_radar.ingest.connectors.wikipedia import parse_dax_annual, parse_de_constituents
 
@@ -648,3 +812,163 @@ def test_kap_disclosure_list():
     row = df.iloc[0]
     assert row["url"] == "https://www.kap.org.tr/tr/Bildirim/2"
     assert str(row["publish_ts"]) == "2026-12-16 20:36:29+00:00"  # TSİ -> UTC
+
+
+def _fred(monkeypatch, handler, key: str | None):
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    if key:
+        monkeypatch.setenv("FRED_API_KEY", key)
+    else:
+        monkeypatch.delenv("FRED_API_KEY", raising=False)
+    monkeypatch.setattr(fred, "SERIES", {"SP500": "S&P 500", "DGS10": "10Y"})
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = fred.FRED(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 18))
+    return list(conn.fetch("series", ctx))
+
+
+def test_fred_uses_official_api_when_key_set(monkeypatch):
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url)
+        assert req.url.host == "api.stlouisfed.org"
+        assert req.url.params["observation_start"] == "2026-12-01"
+        return httpx.Response(
+            200,
+            json={
+                "observations": [
+                    {"date": "2026-12-17", "value": "6010.5"},
+                    {"date": "2026-12-18", "value": "."},
+                ]
+            },
+        )
+
+    batches = _fred(monkeypatch, handler, "k" * 32)
+    assert len(seen) == 2 and all(b.error is None for b in batches)
+    df = batches[0].df
+    assert df.iloc[0]["value"] == pytest.approx(6010.5) and pd.isna(df.iloc[1]["value"])
+
+
+def test_fred_csv_bot_block_is_reported_not_retried(monkeypatch):
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req.url.params["id"])
+        if req.url.params["id"] == "SP500":
+            return httpx.Response(403, text="<H1>Access Denied</H1>")
+        return httpx.Response(200, content=(FIX / "fred_sample.csv").read_bytes())
+
+    batches = _fred(monkeypatch, handler, None)
+    assert calls == ["SP500", "DGS10"]  # 403 yeniden denenmez
+    assert "FRED_API_KEY" in batches[0].error
+    assert batches[1].error is None
+
+
+def test_httpx_log_lines_hide_api_key(caplog):
+    import logging
+
+    from finans_radar.core import http  # noqa: F401  (filtre modül yüklenince takılır)
+
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        logging.getLogger("httpx").info(
+            'HTTP Request: GET %s "HTTP/1.1 200 OK"',
+            "https://api.stlouisfed.org/fred/series/observations?series_id=SP500&api_key=SECRET1",
+        )
+    assert "SECRET1" not in caplog.text and "api_key=***" in caplog.text
+
+
+def _kap(monkeypatch, found: list[dict], fail: dict[int, int] | None = None, limit: int = 100):
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    pages: list[int] = []
+    searches: list[tuple[str, str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST":
+            import json as _json
+
+            body = _json.loads(req.content)
+            searches.append((body["fromDate"], body["toDate"]))
+            lo, hi = date.fromisoformat(body["fromDate"]), date.fromisoformat(body["toDate"])
+            hits = [d for d in found if lo <= d["_day"] <= hi]
+            return httpx.Response(
+                200, json=[{k: v for k, v in d.items() if k != "_day"} for d in hits]
+            )
+        idx = int(str(req.url).rsplit("/", 1)[1])
+        pages.append(idx)
+        code = (fail or {}).get(idx, 200)
+        return httpx.Response(code, text=KAP_HTML)
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler))
+    http._min_interval = {}
+    monkeypatch.setenv("KAP_MAX_REPORTS", str(limit))
+    conn = kap.KAP(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2025, 1, 1), end=date(2026, 12, 18))
+    batches = list(conn.fetch("financial_reports", ctx))
+    return batches, pages, searches
+
+
+def _disc(i: int, code: str, day: date) -> dict:
+    return {
+        "disclosureIndex": i,
+        "stockCodes": code,
+        "kapTitle": code,
+        "publishDate": day.strftime("%d.%m.%Y 18:00:00"),
+        "_day": day,
+    }
+
+
+def test_kap_reports_cover_each_company_first(monkeypatch):
+    found = [
+        _disc(30, "AAA", date(2026, 11, 10)),
+        _disc(29, "AAA", date(2026, 8, 15)),
+        _disc(28, "BBB", date(2026, 8, 10)),
+        _disc(10, "AAA", date(2025, 3, 1)),
+    ]
+    batches, pages, searches = _kap(monkeypatch, found, limit=2)
+    # sınır 2: geçmişteki AAA raporundan önce BBB'nin en yeni raporu gelir
+    assert pages == [30, 28]
+    assert len(searches) == len(set(searches))  # aynı pencere iki kez aranmaz
+
+
+def test_kap_reports_stop_on_rate_limit(monkeypatch):
+    found = [_disc(i, f"S{i}", date(2026, 11, 1)) for i in range(40, 30, -1)]
+    batches, pages, _ = _kap(monkeypatch, found, fail={39: 403})
+    assert pages == [40, 39]  # 403 sonrası o çalıştırma biter
+    assert batches[-1].error and "403" in batches[-1].error
+
+
+def test_sec_user_agent_is_ascii_safe(monkeypatch):
+    from finans_radar.core.http import HttpClient, ascii_header
+    from finans_radar.core.settings import Settings
+
+    assert ascii_header(" Okan Berk Şahin\n  ad@örnek.com ") == "Okan Berk Sahin ad@ornek.com"
+    monkeypatch.setenv("SEC_USER_AGENT", "Çağrı Işık ad@ornek.com")
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers["User-Agent"])
+        return httpx.Response(
+            200, json={"fields": ["cik", "name", "ticker", "exchange"], "data": []}
+        )
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler))
+    conn = sec.SEC(http, Settings(_env_file=None))
+    from finans_radar.ingest.base import FetchContext
+
+    list(conn.fetch("tickers", FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 2))))
+    assert seen == ["Cagri Isik ad@ornek.com"]
+
+
+def test_blank_setting_counts_as_missing(monkeypatch):
+    from finans_radar.core.settings import Settings
+
+    monkeypatch.setenv("SEC_USER_AGENT", "   ")
+    assert not Settings(_env_file=None).has("sec_user_agent")

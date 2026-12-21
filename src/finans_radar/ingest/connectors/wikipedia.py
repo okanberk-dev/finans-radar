@@ -86,15 +86,29 @@ def with_watchlist(universe: pd.DataFrame, watchlist: str | None) -> pd.DataFram
     return conform(pd.concat([universe, rows], ignore_index=True), SCHEMA)
 
 
+# Beklenen üye sayısı aralığı: sayfa düzenleme ortasında ya da biçim değişince yarım kalan tablo
+# evreni bozmasın (S&P 500'de çok sınıflı şirketlerle ~503, Nasdaq-100'de ~101)
+EXPECTED = {"SP500": (480, 520), "NDX100": (95, 110)}
+
+
+def check_constituents(df: pd.DataFrame, index_code: str) -> pd.DataFrame:
+    lo, hi = EXPECTED[index_code]
+    n = df["symbol"].dropna().nunique()
+    if not lo <= n <= hi:
+        raise ValueError(f"{index_code}: {n} üye (beklenen {lo}-{hi}); tablo eksik ya da bozuk")
+    return df
+
+
 def fetch_us_universe(http: HttpClient, watchlist: str | None = None) -> pd.DataFrame:
+    """S&P 500 + Nasdaq-100 (+ izleme listesi).
+
+    Her iki liste de alınamazsa hata: pipeline evreni son anlık görüntüden aldığı için yarım bir
+    görüntü (ör. yalnızca S&P 500) Nasdaq-100'e özgü hisseleri evrenden, Tiingo ve SEC
+    önceliğinden düşürüyordu. Hata hâlinde önceki gün görüntüsü geçerli kalır (ADR-041).
+    """
     frames = []
     for code, url in PAGES.items():
-        try:
-            frames.append(parse_constituents(http.get(url).text, code))
-        except Exception:
-            log.exception("%s bileşenleri alınamadı", code)
-    if not frames:
-        raise RuntimeError("Hiçbir ABD endeks listesi alınamadı")
+        frames.append(check_constituents(parse_constituents(http.get(url).text, code), code))
     return with_watchlist(pd.concat(frames, ignore_index=True), watchlist)
 
 
@@ -170,7 +184,9 @@ class Wikipedia(Connector):
     name = "wikipedia"
     description = "Endeks bileşenleri: S&P 500, Nasdaq-100, DAX, MDAX, SDAX"
     datasets = {
-        "us_universe": Dataset("us_universe", "S&P 500 ve Nasdaq-100 bileşenleri", "weekly"),
+        # Günlük: endeks değişiklikleri (ör. Nasdaq-100, 21.12.2026: ANT, GM, HLT, KMB, MDLN girdi)
+        # Wikipedia güncellenince ertesi sabah evrene yansır; eskiden Pazar'ı bekliyordu
+        "us_universe": Dataset("us_universe", "S&P 500 ve Nasdaq-100 bileşenleri", "daily"),
         "de_universe": Dataset("de_universe", "DAX, MDAX ve SDAX bileşenleri", "weekly"),
         "dax_annual": Dataset("dax_annual", "DAX yıllık kapanışları (1950'den beri)", "monthly"),
     }

@@ -79,19 +79,22 @@ class Massive(Connector):
             backfill_start=date.today() - timedelta(days=725),
             requires=("massive_api_key",),
         ),
+        # Günlük: bölünme fiyatı aynı gün düşürür ve hisse başı temel verileri değiştirir; haftalık
+        # çekimde SNDK (8:1, 20.11.2026) gibi bir bölünme bir haftaya kadar eksik kalabiliyordu.
+        # Son 30 günün bölünmeleri tek sayfadır (ADR-041).
         "us_splits": Dataset(
             "us_splits",
             "Hisse bölünmeleri",
-            "weekly",
-            lookback_days=60,
+            "daily",
+            lookback_days=30,
             backfill_start=date.today() - timedelta(days=725),
             requires=("massive_api_key",),
         ),
         "us_dividends": Dataset(
             "us_dividends",
-            "Nakit temettüler",
+            "Nakit temettüler (aylık dosyalar; tamamlanmış eski aylar yeniden indirilmez)",
             "weekly",
-            lookback_days=60,
+            lookback_days=14,
             backfill_start=date.today() - timedelta(days=725),
             requires=("massive_api_key",),
         ),
@@ -153,17 +156,68 @@ class Massive(Connector):
         )
 
     def _fetch_us_dividends(self, ctx: FetchContext) -> Iterator[Batch]:
-        rows = list(
-            self._paginate(
-                "/v3/reference/dividends",
-                {
-                    "ex_dividend_date.gte": ctx.start.isoformat(),
-                    "ex_dividend_date.lte": ctx.end.isoformat(),
-                    "limit": 1000,
-                },
-            )
-        )
-        yield Batch(
-            conform(pd.DataFrame(rows), DIVIDEND_SCHEMA),
-            f"window={ctx.start.isoformat()}_{ctx.end.isoformat()}",
-        )
+        """Temettüler takvim ayı ayı (yeniden eskiye).
+
+        Uç bütün ABD'yi sayfalar (ayda ~35 sayfa) ve ücretsiz plan dakikada 5 istek verir: iki
+        yıllık aylık geri doldurma her ay ~3 saat sürüp kuyruğu tıkıyordu. Artık tamamlanmış ve
+        daha önce indirilmiş aylar (ya da onları kapsayan eski `window=` dosyaları) atlanır; son
+        iki ay her çalıştırmada yeniden çekilir (düzeltmeler için). Temettüler pipeline'da
+        (ticker, ex_dividend_date, tutar, tür) ile tekilleşir.
+        """
+        today = date.today()
+        keys = ctx.keys()
+        for lo, hi, month_end in month_windows(ctx.start, ctx.end):
+            done = hi == month_end and month_end < today - timedelta(days=RECENT_DAYS)
+            key = f"month={lo:%Y-%m}" if hi == month_end else f"month={lo:%Y-%m}/to={hi}"
+            if done and not ctx.force and covered(keys, lo, month_end):
+                continue
+            try:
+                rows = list(
+                    self._paginate(
+                        "/v3/reference/dividends",
+                        {
+                            "ex_dividend_date.gte": lo.isoformat(),
+                            "ex_dividend_date.lte": hi.isoformat(),
+                            "limit": 1000,
+                        },
+                    )
+                )
+            except Exception as exc:
+                yield Batch(None, key, error=f"{type(exc).__name__}: {str(exc)[:200]}")
+                continue
+            yield Batch(conform(pd.DataFrame(rows), DIVIDEND_SCHEMA), key)
+
+
+# Bu kadar günden yeni biten aylar her çalıştırmada yeniden çekilir
+RECENT_DAYS = 35
+
+
+def month_windows(start: date, end: date) -> list[tuple[date, date, date]]:
+    """[start, end] aralığına değen takvim ayları, yeniden eskiye: (ay başı, üst sınır, ay sonu).
+
+    Ay her zaman başından alınır (start ayın ortasında olsa da) ki dosya ayın tamamını tutsun;
+    üst sınır ay sonu ya da end.
+    """
+    out = []
+    lo = date(end.year, end.month, 1)
+    while lo >= date(start.year, start.month, 1):
+        nxt = date(lo.year + (lo.month == 12), lo.month % 12 + 1, 1)
+        month_end = nxt - timedelta(days=1)
+        out.append((lo, min(month_end, end), month_end))
+        lo = date(lo.year - (lo.month == 1), (lo.month - 2) % 12 + 1, 1)
+    return out
+
+
+def covered(keys: set[str], lo: date, month_end: date) -> bool:
+    """Ay daha önce tam indirildi mi: `month=YYYY-MM` ya da ayı kapsayan eski `window=A_B`."""
+    if f"month={lo:%Y-%m}" in keys:
+        return True
+    for k in keys:
+        if k.startswith("window="):
+            try:
+                a, b = (date.fromisoformat(x) for x in k.removeprefix("window=").split("_"))
+            except ValueError:
+                continue
+            if a <= lo and b >= month_end:
+                return True
+    return False

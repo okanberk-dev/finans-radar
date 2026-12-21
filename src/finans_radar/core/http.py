@@ -16,7 +16,24 @@ from tenacity import (
     wait_exponential,
 )
 
+from finans_radar.core.redact import redact
+
 log = logging.getLogger(__name__)
+
+
+class _RedactFilter(logging.Filter):
+    """httpx her isteği tam URL'siyle loglar; sorguda anahtar giden API'lerde (FRED, EODHD)
+    `api_key=...` log satırına sızmasın."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        clean = redact(msg)
+        if clean != msg:
+            record.msg, record.args = clean, None
+        return True
+
+
+logging.getLogger("httpx").addFilter(_RedactFilter())
 
 # Alan adı başına iki istek arasındaki en az süre (saniye)
 DEFAULT_MIN_INTERVAL = 0.5
@@ -28,13 +45,32 @@ HOST_MIN_INTERVAL: dict[str, float] = {
     "data.sec.gov": 0.15,  # SEC sınırı saniyede 10 istek
     "www.sec.gov": 0.15,
     "fred.stlouisfed.org": 0.5,
+    "api.stlouisfed.org": 0.6,  # FRED API: dakikada 120 istek
     "api.massive.com": 12.5,  # Ücretsiz plan: dakikada 5 istek
     "api.polygon.io": 12.5,
-    "api.tiingo.com": 75.0,  # Ücretsiz plan: saatte 50 istek
+    # Ücretsiz plan saatte 50 istek; anahtar sitenin anlık fiyat göreviyle paylaşılır: geçmiş işi
+    # saatte en fazla 40 istek atar, 10'u siteye kalır (ADR-041)
+    "api.tiingo.com": 90.0,
     "www.tsb.org.tr": 2.0,
     "en.wikipedia.org": 1.0,
     "eodhd.com": 0.2,
 }
+
+
+_TR_ASCII = str.maketrans("şŞğĞıİçÇöÖüÜ", "sSgGiIcCoOuU")
+
+
+def ascii_header(value: str | None) -> str:
+    """HTTP başlık değeri ASCII olmalı (httpx başka karakterde UnicodeEncodeError verir).
+
+    Türkçe harfler karşılıklarına çevrilir ("Şahin" -> "Sahin"), kalan aksanlar ayrıştırılıp
+    atılır, satır sonu ve fazla boşluk tek boşluğa iner. SEC_USER_AGENT gibi elle girilen
+    değerler için."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", str(value or "").translate(_TR_ASCII))
+    text = text.encode("ascii", "ignore").decode("ascii")
+    return " ".join(text.split())
 
 
 class RetryableHTTPError(Exception):
@@ -50,7 +86,7 @@ class HttpClient:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._client = httpx.Client(
-            headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"},
+            headers={"User-Agent": ascii_header(user_agent), "Accept-Encoding": "gzip, deflate"},
             timeout=timeout,
             follow_redirects=True,
             transport=transport,
