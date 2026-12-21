@@ -1,4 +1,4 @@
-"""Değerlendirme ve karne (ADR-041): maliyet sonrası fazla getiri, dönemler, istatistikler.
+"""Değerlendirme ve karne (ADR-042): maliyet sonrası fazla getiri, dönemler, istatistikler.
 
 ``engine`` sinyalleri ve ileri fiyatları kurduktan sonra burada:
 - her AL / SAT sinyalinin 5, 15 ve 21 işlem günlük net fazla getirisi (maliyet: sinyal önceki
@@ -217,7 +217,7 @@ def chain_every(step: int) -> int | None:
 
 
 def status_of(sel: dict[str, Any] | None, test: dict[str, Any] | None) -> str:
-    """Ön kayıtlı yayın kuralı (ADR-041)."""
+    """Ön kayıtlı yayın kuralı (ADR-042)."""
     if not sel or (sel.get("dates") or 0) < R.MIN_DATES or (sel.get("n") or 0) < R.MIN_SIGNALS:
         return "yetersiz"
     avg, t, dsr = sel.get("avg"), sel.get("t"), sel.get("dsr")

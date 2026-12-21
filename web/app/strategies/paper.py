@@ -1,4 +1,4 @@
-"""İleriye dönük kayıt (paper trading, ADR-041): gerçek dış-örneklem testi.
+"""İleriye dönük kayıt (paper trading, ADR-042): gerçek dış-örneklem testi.
 
 Her yeni veri gününde, evrendeki ve portföydeki hisselerin bütün strateji sinyalleri
 ``{DATA_DIR}/strategy_paper/{pazar}/{gün}.parquet`` dosyasına kayıt zamanıyla **bir kez** yazılır;

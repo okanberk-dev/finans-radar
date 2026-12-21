@@ -1,4 +1,4 @@
-"""Strateji sinyallerinin sitedeki görünümü (ADR-041): yalnızca hazır tablolardan okur.
+"""Strateji sinyallerinin sitedeki görünümü (ADR-042): yalnızca hazır tablolardan okur.
 
 Derleyici (``build``) ``strat_*.parquet`` ve ``strat_meta.json`` dosyalarını yazar; burada bu
 küçük dosyalar değiştirilme zamanına göre önbelleğe alınır. Web isteğinde strateji hesabı

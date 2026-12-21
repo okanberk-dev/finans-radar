@@ -1,4 +1,4 @@
-"""Strateji sinyalleri ve ileriye kayan test (ADR-041): sentetik veriyle, ağa çıkmadan.
+"""Strateji sinyalleri ve ileriye kayan test (ADR-042): sentetik veriyle, ağa çıkmadan.
 
 En önemlisi ileriye bakma testi: gelecekteki fiyatları değiştirmek ya da silmek geçmiş
 sinyalleri değiştirmemeli. Ayrıca haber zamanlaması (kapanıştan sonra gelen haber ertesi güne),

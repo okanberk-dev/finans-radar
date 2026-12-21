@@ -1,4 +1,4 @@
-"""İleriye kayan test motoru (ADR-041): göstergeler, evren, sinyaller ve ileri getiriler.
+"""İleriye kayan test motoru (ADR-042): göstergeler, evren, sinyaller ve ileri getiriler.
 
 Bütün hesap sitenin yerel Parquet kopyası üzerinde, web isteğinden ayrı bir süreçte DuckDB ile
 yapılır. Her gösterge yalnızca geriye bakan pencerelerle kurulur; t günündeki sinyal t'den

@@ -1265,7 +1265,7 @@ def strategy_page(request: Request, maliyet: str = "0.2", yil: str = "") -> HTML
         year = int(yil) if yil.strip() else None
     except ValueError:
         year = None
-    # Claude isabeti hazır önbellekten (ADR-041): hisse başına fiyat taraması istekte yapılmaz
+    # Claude isabeti hazır önbellekten (ADR-042): hisse başına fiyat taraması istekte yapılmaz
     return render(
         request, "strateji.html", **backtest.page(cost, year), ai_acc=strategy_view.ai_accuracy()
     )
@@ -1276,7 +1276,7 @@ def signals_page(
     request: Request, pazar: str = "bist", ufuk: str = "15", donem: str = "secim",
     siklik: str = "gunluk",
 ) -> HTMLResponse:
-    """Strateji sinyalleri: stratejilerin karnesi yan yana (ADR-041; hazır tablolardan)."""
+    """Strateji sinyalleri: stratejilerin karnesi yan yana (ADR-042; hazır tablolardan)."""
     try:
         h = int(ufuk)
     except ValueError:

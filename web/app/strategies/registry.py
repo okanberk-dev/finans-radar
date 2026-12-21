@@ -1,7 +1,7 @@
-"""Ön kayıtlı stratejiler ve test ayarları (ADR-041).
+"""Ön kayıtlı stratejiler ve test ayarları (ADR-042).
 
 Buradaki stratejiler, parametreler ve "işe yarıyor mu?" kuralı gerçek veride hiçbir sonuç
-görülmeden sabitlendi. Bir değer değişirse ADR-041'e "Değişiklik" olarak yazılır ve deneme sayısı
+görülmeden sabitlendi. Bir değer değişirse ADR-042'e "Değişiklik" olarak yazılır ve deneme sayısı
 (Deflated Sharpe'taki N) büyür; sonuca bakarak parametre aramak geçmiş testi anlamsızlaştırır.
 """
 
@@ -21,7 +21,7 @@ LAG = 1  # sinyal t kapanışında, işlem t+1 kapanışında
 RECENT_YEARS = 5  # kartta gösterilen karne dönemi
 STEP_DAYS = int(os.environ.get("STRATEGY_STEP_DAYS", "15") or 15)
 # Temel veriye dayalı stratejiler (kârlılık), diğer PR'daki SEC/KAP ve bölünme düzeltmeleri
-# birleşince açılır (ADR-041).
+# birleşince açılır (ADR-042).
 FUNDAMENTALS = os.environ.get("STRATEGY_FUNDAMENTALS", "0").strip() in ("1", "true", "evet")
 
 QUINTILE = 0.2  # kesitsel stratejilerde AL en üst, SAT en alt %20

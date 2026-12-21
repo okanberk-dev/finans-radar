@@ -1,4 +1,4 @@
-"""Strateji derleyicisi (ADR-041): sinyaller, karne ve ileriye dönük kayıt ayrı bir süreçte.
+"""Strateji derleyicisi (ADR-042): sinyaller, karne ve ileriye dönük kayıt ayrı bir süreçte.
 
 Site isteğinde hesap yapılmaz. Bu modül senkrondan sonra alt süreç olarak ve Coolify'ın
 zamanlanmış görevinde (``python -m app.strategies calistir``) çalışır; sonuçları küçük

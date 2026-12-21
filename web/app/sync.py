@@ -206,7 +206,7 @@ def build_local() -> None:
 
 
 def spawn_strategies(only_stale: bool = False) -> None:
-    """Strateji sinyalleri (ADR-041) ayrı süreçte: kendi bellek sınırı, site isteği beklemez."""
+    """Strateji sinyalleri (ADR-042) ayrı süreçte: kendi bellek sınırı, site isteği beklemez."""
     try:
         from .strategies import build as strategy_build
 

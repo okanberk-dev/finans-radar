@@ -4,7 +4,7 @@
 <section class="page-head">
   <div>
     <h1>Strateji sinyalleri</h1>
-    <p class="lede">Yayımlanmış ve literatürde sınanmış {{ rows|length }} kuralın {{ markets[market] }} hisselerindeki geçmiş karnesi, yan yana. Kurallar ve parametreler sonuçlara bakılmadan önce yazıldı (ADR-041); her değerlendirme gününde strateji yalnızca o güne kadarki veriyi gördü. Olumsuz sonuçlar da olduğu gibi gösterilir.</p>
+    <p class="lede">Yayımlanmış ve literatürde sınanmış {{ rows|length }} kuralın {{ markets[market] }} hisselerindeki geçmiş karnesi, yan yana. Kurallar ve parametreler sonuçlara bakılmadan önce yazıldı (ADR-042); her değerlendirme gününde strateji yalnızca o güne kadarki veriyi gördü. Olumsuz sonuçlar da olduğu gibi gösterilir.</p>
   </div>
 </section>
 
@@ -173,7 +173,7 @@
     <li><b>Fiyatlar</b> bölünme ve temettüye göre düzeltilmiş kapanıştır. BIST'te borsadan çıkan hisseler dahildir. {% if market == 'abd' %}<b>ABD evreni bugünkü listelerden kurulduğu için borsadan çıkan hisseler yok: sonuçlar hayatta kalma yanlılığı taşır.</b>{% else %}ABD evreni bugünkü listelerden kurulduğu için orada hayatta kalma yanlılığı vardır.{% endif %}</li>
     <li><b>Ölçüt</b> {{ bench }}; resmî endeks lisanslı olduğu için sitenin vekili. Kapanıştan işlem varsayılır; tavan/taban, likidite etkisi, vergi ve stopaj yoktur.</li>
     {% if not fundamentals %}<li><b>Kârlılık stratejisi</b> temel veriye dayandığı için, bilanço verisindeki bölünme ve yayın tarihi düzeltmeleri siteye gelene kadar test edilmez.</li>{% endif %}
-    <li>Kaynaklar ve beklentiler: <code>docs/STRATEJI_ARASTIRMA.md</code>; kurallar ve yayın kuralı: ADR-041.</li>
+    <li>Kaynaklar ve beklentiler: <code>docs/STRATEJI_ARASTIRMA.md</code>; kurallar ve yayın kuralı: ADR-042.</li>
   </ul>
   <p class="small muted" style="margin-top:10px">{% if built_at %}Son güncelleme {{ built_at.strftime('%d.%m.%Y %H:%M') }} TSİ. {% endif %}{{ note }}</p>
 </section>

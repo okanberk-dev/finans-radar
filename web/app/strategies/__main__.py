@@ -1,4 +1,4 @@
-"""Strateji derleyicisi komut satırı (ADR-041).
+"""Strateji derleyicisi komut satırı (ADR-042).
 
     python -m app.strategies calistir [--zorla] [--adim 15]   sinyaller, karne, ileriye dönük kayıt
     python -m app.strategies durum                            son derlemenin özeti

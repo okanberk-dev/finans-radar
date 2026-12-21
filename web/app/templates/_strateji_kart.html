@@ -1,4 +1,4 @@
-{# Hisse sayfası: "Strateji sinyalleri" kartı (ADR-041). base.html'den, strat_card varsa eklenir. #}
+{# Hisse sayfası: "Strateji sinyalleri" kartı (ADR-042). base.html'den, strat_card varsa eklenir. #}
 {% set c = strat_card %}
 <section id="strateji" class="strat-card">
   <div class="sec-head"><div><h2>Strateji sinyalleri</h2>
@@ -37,6 +37,6 @@
     </table>
   </div>
   {% if c.in_universe == false %}<p class="small warn" style="margin-top:8px">Bu hisse şu an karnelerin hesaplandığı likidite evreninde değil ({{ 'en likit 100 BIST' if c.market == 'bist' else 'en likit 500 ABD' }} hissesi). Sinyal aynı kuralla ve evrenin eşikleriyle verildi; karne evrendeki hisselerden.</p>{% endif %}
-  <p class="small muted" style="margin-top:8px">Durum etiketi önceden yazılmış kurala göre (ADR-041): seçim döneminde (2005–2023) ortalama net fazla getiri artı, Newey-West t ≥ 2 ve Deflated Sharpe ≥ 0,95, test döneminde (2024 ve sonrası) de artıysa “Kanıt var”. {% if c.built_at %}Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %} {{ c.note }}</p>
+  <p class="small muted" style="margin-top:8px">Durum etiketi önceden yazılmış kurala göre (ADR-042): seçim döneminde (2005–2023) ortalama net fazla getiri artı, Newey-West t ≥ 2 ve Deflated Sharpe ≥ 0,95, test döneminde (2024 ve sonrası) de artıysa “Kanıt var”. {% if c.built_at %}Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %} {{ c.note }}</p>
   {% endif %}
 </section>

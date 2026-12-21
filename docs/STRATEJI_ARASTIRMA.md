@@ -1,6 +1,6 @@
-# Strateji sinyalleri: literatür notu (ADR-041)
+# Strateji sinyalleri: literatür notu (ADR-042)
 
-Bu not, `docs/DECISIONS.md` ADR-041'deki stratejilerin ve test yönteminin dayandığı literatürü
+Bu not, `docs/DECISIONS.md` ADR-042'deki stratejilerin ve test yönteminin dayandığı literatürü
 özetler. **Gerçek veride hiçbir sonuç görülmeden** (2026-12-21) yazıldı; strateji ve parametre
 seçimi bu nottaki kanıta göre yapıldı, sonuçlara göre değil. Künyeler Crossref / OpenAlex DOI
 kayıtlarından, sayılar mümkün olduğunda yazarların PDF'lerinden doğrulandı. Erişilemeyen
@@ -243,7 +243,7 @@ Barroso-Santa-Clara'nın portföy düzeyinde ölçeklemesinin hisse düzeyindeki
 
 ## 10. Bu kanıttan çıkan tasarım kararları
 
-1. Bütün stratejiler literatürdeki standart parametrelerle, **ayarsız** ön kaydedildi (ADR-041);
+1. Bütün stratejiler literatürdeki standart parametrelerle, **ayarsız** ön kaydedildi (ADR-042);
    deneme sayısı Deflated Sharpe'ta N olarak cezalandırılır.
 2. Getiri **ölçüte göre fazla** ve **maliyet sonrası** ölçülür (Faber, MOP, BLL sonuçları brüt).
 3. 2024 ve sonrası test dönemi olarak ayrılır (McLean-Pontiff: yayından sonra zayıflama).

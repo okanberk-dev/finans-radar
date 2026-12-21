@@ -91,7 +91,7 @@
 </header>
 <main>
 {% block content %}{% endblock %}
-{# Strateji sinyalleri kartı (ADR-041): hisse ve portföy sayfaları bağlama ekler #}
+{# Strateji sinyalleri kartı (ADR-042): hisse ve portföy sayfaları bağlama ekler #}
 {% if strat_card is defined and strat_card %}{% include "_strateji_kart.html" %}{% endif %}
 {% if strat_pf is defined and strat_pf %}{% include "_strateji_portfoy.html" %}{% endif %}
 </main>
