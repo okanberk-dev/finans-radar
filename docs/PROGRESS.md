@@ -10,6 +10,7 @@
 - Site: hisse ve portföy sayfalarında "Strateji sinyalleri" kartı, `/sinyaller` karşılaştırma sayfası.
 - Testler: ileriye bakma (gelecekteki veri değişince/kesilince geçmiş sinyaller aynı), haber zamanlaması, istatistikler, maliyet, arındırma, ileriye dönük kayıt, sayfalar.
 - Kapalı: `haber_llm` (puanlayıcı yazılmadı); ABD `karlilik` (yayım tarihli brüt kâr yok).
+- Gerçek veride ilk sonuç (`docs/STRATEJI_SONUCLAR.md`): hiçbir strateji "Kanıt var" eşiğine ulaşmadı; BIST düşük oynaklık ve trend zayıf kanıt, momentum ve RSI çalışmıyor, ABD'de hiçbiri çalışmıyor (hayatta kalma yanlılığı). Kârlılık ve bilanço sonrası kayma KAP geçmişi kısa olduğu için ölçülemedi. Coolify'a `strateji` görevi eklendi; canlı derleme 21 sn.
 
 ## 2026-12-21 (altıncı tur)
 
