@@ -1,4 +1,7 @@
-"""Claude ile tarama sinyali: AL / TUT / SAT (ADR-040). Önce portföy ve ABD, bütçe kalırsa BIST 100.
+"""Claude ile tarama sinyali: AL / TUT / SAT (ADR-040). Önce portföy, sonra ABD adayları.
+
+Pazarlar AI_MARKETS ile seçilir; varsayılan yalnızca ABD (BIST portföyü ve BIST 100 şimdilik
+kapalı). Portföy dışı ABD adayları AI_CANDIDATE_EXCHANGE borsasından (varsayılan NASDAQ).
 
 Tarama sinyalidir, yatırım tavsiyesi değildir. Claude'un sinyali geçmişe dönük test edilemez;
 her sinyal veri günü ve fiyatıyla kaydedilir, isabeti ileriye dönük ölçülür (ABD'de S&P 500'e,
@@ -1466,13 +1469,33 @@ def _portfolio_items(as_of: date, market: str = "abd") -> list[dict[str, Any]]:
 
 
 def top_candidates(n: int = TOP_N) -> list[str]:
+    """Likit ABD hisseleri arasında kompozit sırayla ilk n.
+
+    AI_CANDIDATE_EXCHANGE doluysa yalnızca o borsada listelenenler (Nasdaq sembol dizini,
+    sitede `us_exchange`). Dizin yoksa NASDAQ için Nasdaq-100 üyeleri; o da yoksa aday yok
+    (süzgeç sessizce bütün evrene genişlemez).
+    """
     if not db.has("us_screen"):
         return []
+    where, args = "liquid AND rank IS NOT NULL", []
+    exchange = config.AI_CANDIDATE_EXCHANGE
+    if exchange:
+        if db.has("us_exchange"):
+            # Dizin sınıf hisselerini BRK.B, fiyat tablosu kimi zaman BRK-B yazar
+            where += (
+                " AND EXISTS (SELECT 1 FROM us_exchange e WHERE upper(e.exchange) = ? AND "
+                "e.symbol IN (s.ticker, replace(s.ticker, '-', '.'), replace(s.ticker, '.', '-')))"
+            )
+            args.append(exchange)
+        elif exchange == "NASDAQ" and "indices" in db.columns("us_screen"):
+            where += " AND indices LIKE '%NDX100%'"
+        else:
+            return []
     return [
         r["ticker"]
         for r in db.rows(
-            "SELECT ticker FROM us_screen WHERE liquid AND rank IS NOT NULL ORDER BY rank LIMIT ?",
-            [n],
+            f"SELECT s.ticker FROM us_screen s WHERE {where} ORDER BY s.rank LIMIT ?",
+            [*args, n],
         )
     ]
 
@@ -2014,6 +2037,11 @@ def weekly() -> list[dict[str, Any]]:
 
 
 # ------------------------------------------------------------------ çalıştırma
+def markets() -> tuple[str, ...]:
+    """Claude'un incelediği pazarlar (AI_MARKETS); varsayılan yalnızca ABD."""
+    return tuple(m for m in MARKETS if m in config.AI_MARKETS)
+
+
 def _ready() -> bool:
     return bool(config.ANTHROPIC_API_KEY) and config.AI_DAILY_BUDGET_USD > 0
 
@@ -2058,8 +2086,11 @@ def run(
                 {"id": j["id"], "kind": j["kind"], "cost": j["cost"], "outcome": j.get("outcome")}
                 for j in collect(client, now)
             ]
-        ds = {m: data_status(now, m) for m in MARKETS}
-        out["data"], out["data_bist"] = _fmt(ds["abd"]), _fmt(ds["bist"])
+        ds = {m: data_status(now, m) for m in markets()}
+        if "abd" in ds:
+            out["data"] = _fmt(ds["abd"])
+        if "bist" in ds:
+            out["data_bist"] = _fmt(ds["bist"])
         if not any(x["fresh"] for x in ds.values()):
             # Veri çekme anahtarları girilmemiş olabilir (ADR-040 Engeller 1): sinyal üretilmez
             return {**out, "status": "veri eski"}
@@ -2069,7 +2100,7 @@ def run(
         today = now.astimezone(IST).date()
         day, week = ist_day(now), iso_week(today)
         new: list[dict[str, Any]] = []
-        if ds["abd"]["fresh"]:
+        if "abd" in ds and ds["abd"]["fresh"]:
             a: date = ds["abd"]["as_of"]
             if dry or state.get("daily_as_of") != a.isoformat():
                 new += plan("gunluk", a, state, today)
@@ -2078,12 +2109,14 @@ def run(
             if today.weekday() == 6 and (dry or state.get("weekly_week") != week):
                 new += [{**i, "week": week} for i in plan("haftalik", a, state, today)]
                 state["weekly_week"] = week
-        if ds["bist"]["fresh"]:
+        if "bist" in ds and ds["bist"]["fresh"]:
             b: date = ds["bist"]["as_of"]
             if dry or state.get("bist_as_of") != b.isoformat():
                 new += plan_bist(b, today)
                 state["bist_as_of"] = b.isoformat()
-        queue = merge_queue(state.get("queue") or [], new, week)
+        # Kapatılan pazarın (AI_MARKETS) bekleyen işleri düşer
+        old = [i for i in state.get("queue") or [] if i.get("market", "abd") in ds]
+        queue = merge_queue(old, new, week)
         if dry:
             return {**out, **_dry(queue, day), "status": "kuru"}
         jobs = _jobs()
@@ -2156,6 +2189,8 @@ def status(now: datetime | None = None) -> dict[str, Any]:
     return {
         "configured": bool(config.ANTHROPIC_API_KEY),
         "budget_usd": config.AI_DAILY_BUDGET_USD,
+        "markets": list(markets()),
+        "candidate_exchange": config.AI_CANDIDATE_EXCHANGE or None,
         "spent_today": round(spent(day, jobs), 4),
         "pending": [j["id"] for j in jobs if j.get("status") == "gönderildi"],
         "queue": by_kind,

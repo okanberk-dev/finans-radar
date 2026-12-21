@@ -38,6 +38,10 @@ def ai_dir(site, monkeypatch):
     monkeypatch.setattr(config, "AI_MAX_CANDIDATES", 3)
     monkeypatch.setattr(config, "AI_MAX_RELOOKS", 2)
     monkeypatch.setattr(config, "PORTFOLIO_SEED", "")
+    # Testler iki pazarı ve bütün ABD evrenini sınar; varsayılanlar (yalnızca ABD, adaylar
+    # Nasdaq'tan) ayrı testlerde
+    monkeypatch.setattr(config, "AI_MARKETS", ("abd", "bist"))
+    monkeypatch.setattr(config, "AI_CANDIDATE_EXCHANGE", "")
 
     def no_network():
         raise AssertionError("testte gerçek Anthropic istemcisi kurulmamalı")
@@ -523,6 +527,50 @@ def test_daily_candidates_are_new_entrants_only(ai_dir):
     ai._append([{"symbol": "U007", "status": "ok", "as_of": "2026-12-16", "signal": "TUT"}])
     items = ai.plan("gunluk", date(2026, 12, 18), state, date(2026, 12, 19))
     assert [i["symbol"] for i in items if i["role"] == "aday"] == []
+
+
+def test_candidates_come_only_from_the_chosen_exchange(ai_dir, monkeypatch):
+    from app import db
+
+    top = ai.top_candidates()
+    monkeypatch.setattr(config, "AI_CANDIDATE_EXCHANGE", "NASDAQ")
+    # Borsa dizini yok, sentetik evrende Nasdaq-100 etiketi de yok: süzgeç bütün evrene
+    # genişlemez, aday çıkmaz
+    assert ai.top_candidates() == []
+    path = ai_dir / "us_exchange.parquet"
+    listed = {top[1]: "NASDAQ", top[2]: "NYSE", top[5]: "NASDAQ", top[8]: "NASDAQ"}
+    values = ", ".join(f"('{s}', '{e}')" for s, e in listed.items())
+    db.execute(
+        f"COPY (SELECT * FROM (VALUES {values}) t(symbol, exchange)) TO '{path}' (FORMAT parquet)"
+    )
+    db.reload()
+    try:
+        assert ai.top_candidates() == [top[1], top[5], top[8]]
+        monkeypatch.setattr(config, "AI_CANDIDATE_EXCHANGE", "NYSE")
+        assert ai.top_candidates() == [top[2]]
+    finally:
+        path.unlink()
+        db.reload()
+
+
+def test_default_is_us_only_and_drops_queued_bist_work(ai_dir, monkeypatch):
+    monkeypatch.setattr(config, "AI_MARKETS", ("abd",))
+    # BIST açıkken sıraya girmiş BIST 100 işi, BIST kapatılınca düşer
+    b = {"symbol": "BBB02", "market": "bist", "role": "BIST 100"}
+    ai._write(ai.STATE, {"queue": [{**ai._item(b, "bist100", date(2026, 12, 18)), "seq": 1}]})
+    c = fake_client()
+    out = ai.run(c, SAT)
+    assert out["status"] == "tamam" and "data_bist" not in out and out["data"]["fresh"] == "True"
+    [(_, reqs)] = c.messages.batches.created
+    # Önce portföy (ağırlık sırasıyla) ve izleme, sonra yeni ABD adayları; BIST yok
+    assert _symbols(reqs) == ["U001", "U010", "U030", "U000", "U002", "U003"]
+    assert not [r for r in reqs if r["custom_id"].startswith("bist")]
+    state = ai._read(ai.STATE, {})
+    assert "bist_as_of" not in state and state["queue"] == []
+    assert ai.status(SAT)["markets"] == ["abd"]
+    # BIST verisi taze olsa da ABD verisi eskiyse sinyal üretilmez
+    stale = ai.run(c, datetime(2026, 12, 30, 9, 0, tzinfo=ai.IST))
+    assert stale["status"] == "veri eski" and "data_bist" not in stale
 
 
 def test_weekly_deep_batch_then_portfolio_summary(ai_dir, monkeypatch):

@@ -38,6 +38,16 @@ REALTIME_MONTHLY_MB = float(os.environ.get("REALTIME_MONTHLY_MB", "900"))
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 # İstanbul gününe göre harcama tavanı (USD). 0 ya da boş: Claude'a hiç istek gönderilmez.
 AI_DAILY_BUDGET_USD = float(os.environ.get("AI_DAILY_BUDGET_USD", "0") or 0)
+# Claude'un incelediği pazarlar, virgülle ("abd", "bist"). Varsayılan yalnızca ABD: BIST
+# (portföy ve BIST 100) repo sahibinin kararıyla şimdilik kapalı (ADR-040, 2026-12-21).
+AI_MARKETS = tuple(
+    m
+    for m in (x.strip().lower() for x in os.environ.get("AI_MARKETS", "abd").split(","))
+    if m in ("abd", "bist")
+)
+# ABD adaylarının (portföy dışı) listelendiği borsa, Nasdaq sembol dizinindeki adıyla
+# (NASDAQ, NYSE, ...). Boş: bütün ABD evreni. Portföy ve izleme listesi bundan etkilenmez.
+AI_CANDIDATE_EXCHANGE = os.environ.get("AI_CANDIDATE_EXCHANGE", "NASDAQ").strip().upper()
 # Günlük işte "AL adayı ilk 20"ye yeni girenlerden en fazla bu kadarı incelenir
 AI_MAX_CANDIDATES = int(os.environ.get("AI_MAX_CANDIDATES", "5") or 0)
 # Seans içi tetik seviyesi aşılınca yapılan yeniden değerlendirmenin günlük sınırı
