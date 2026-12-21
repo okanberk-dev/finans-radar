@@ -771,5 +771,6 @@ table.pf-edit { border-collapse: collapse; width: 100%; font-variant-numeric: ta
 /* Strateji sinyalleri kartı (ADR-041) */
 .strat-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .strat-table td.l { white-space: normal; min-width: 150px; }
+.strat-wide td.l:first-child { min-width: 220px; }
 .strat-table .strat-record { max-width: 42ch; }
 .strat-table .strat-status { margin-top: 4px; font-size: 11px; }

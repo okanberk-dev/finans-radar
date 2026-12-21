@@ -1,5 +1,17 @@
 # İlerleme
 
+## 2026-12-21 (dokuzuncu tur)
+
+### Sinyal üretmeyen stratejiler: kök nedenler ve düzeltmeler (ADR-043, ADR-042 Değişiklik 3)
+
+- **BIST bilanço sonrası kayma:** yeni `kap.report_dates` (rapor takvimi, içerik indirilmeden, 2009-06'dan), `silver.kap_report_dates`, site tablosu `kap_report_dates`. Motor hisse ve dönem başına ilk yayımı kullanır.
+- **Massive:** `next_url` imleci kayboluyordu, bölünme ve temettü listeleri 1000 satırda kesikti; düzeltildi, geçmiş `--force` ile yeniden inecek (istek dosyası).
+- **Senkron:** yeni sürümün eklediği tablo hemen istenir, gelince stratejiler yeniden derlenir.
+- **Çalıştırıcı:** yeniden dağıtımın kestiği zamanlanmış iş açılışta sürer; haftalık `kap-bosluk` işi eksik KAP aylarını doldurur.
+- **Görünürlük:** sinyal ya da karar yoksa nedeni kartta, portföyde, `/sinyaller` sayfasında ve `strateji` görevinin çıktısında. Karşılaştırma tablosu masaüstünde ana sütunları kaydırmadan gösterir.
+- **Doğrulama:** 351 test ve ruff yeşil (yerelde; GitHub Actions hesap kilidi yüzünden çalışmıyor). KAP takvimi gerçek siteden üç ayla denendi. Canlı sonuç yayından sonra `docs/STRATEJI_SONUCLAR.md`'ye yazılacak.
+- **Açık kalan:** BIST kârlılık KAP içeriklerinin dolmasını bekler; ABD testi hâlâ yalnızca bugünkü endeks üyeleri.
+
 ## 2026-12-21 (sekizinci tur)
 
 ### Kalan açıklar: geç kayıt, ABD bilanço ve kârlılık, haber puanı, gizlilik (ADR-042 Değişiklik 2)

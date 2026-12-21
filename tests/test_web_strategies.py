@@ -755,17 +755,20 @@ def test_missing_signals_say_why(built, client, capsys):
     cov = {(c["strategy"], c["market"]): c for c in B.read_meta(built)["coverage"]}
     assert set(cov) == {(k, m) for k in R.BACKTESTED for m in ("bist", "abd")}
     assert cov["trend", "bist"]["latest"] > 0 and cov["trend", "bist"]["source"] is None
-    for m, table in (("bist", "kap_fundamentals"), ("abd", "sec_pit")):
-        assert cov["karlilik", m]["reason"] == f"Kaynak veri henüz gelmedi ({table})."
+    for m, table in (
+        ("bist", "KAP bilanço içerikleri"),
+        ("abd", "tarihli SEC bilanço kayıtları"),
+    ):
+        assert cov["karlilik", m]["reason"] == f"Kaynak veri henüz gelmedi: {table}."
         assert table in view.why_none("karlilik", m)
         assert table in client.get(f"/sinyaller?pazar={m}").text
     kar = next(r for r in view.card("bist", "AAA01")["rows"] if r["key"] == "karlilik")
-    assert kar["signal"] is None and "kap_fundamentals" in kar["why"]
+    assert kar["signal"] is None and "KAP bilanço içerikleri" in kar["why"]
     # Strateji üretiyor, yalnızca bu hissede yok: hisseye özgü olağan neden
     assert view.why_none("trend", "bist") == "200 günlük fiyat geçmişi yok"
 
     item = {"strategy": "karlilik", "market": "bist", "universe": 100, "scored": 12, "latest": 0}
-    src = {"table": "x", "rows": 9, "stocks": 3, "first": date(2026, 8, 1), "last": None}
+    src = {"name": "x", "rows": 9, "stocks": 3, "first": date(2026, 8, 1), "last": None}
     assert "100 hissenin 12 tanesinde" in diagnose.reason({**item, "source": src}, None)
     text = diagnose.reason({**item, "latest": 40, "source": src}, {"n": 80, "dates": 7})
     assert "80 sinyal, 7 değerlendirme günü" in text and "01.08.2026" in text

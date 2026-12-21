@@ -36,7 +36,7 @@
   <div class="sec-head"><div><h2>Karne: {{ periods[period] }}, {{ h }} işlem günü</h2>
     <p>{{ data_day|tarih }} verisiyle. Her {{ step }} işlem gününde bir, likiditeye göre ilk {{ top }} hissede sinyal üretildi; sinyal ertesi kapanışta uygulandı, {{ h }} işlem günü sonra ölçüldü. Getiri, {{ bench }} ölçütüne göre fazla getiridir; sinyal değiştiğinde iki yönlü %{{ (cost * 100)|num(2) }} maliyet düşüldü. SAT'ta işaret terstir: hisse ölçütün gerisinde kaldıysa SAT haklıdır.</p></div></div>
   <div class="panel flush table-wrap">
-    <table class="data">
+    <table class="data strat-table strat-wide">
       <thead><tr>
         <th class="l">Strateji</th><th class="l">Durum</th><th>Sinyal</th><th>İsabet</th><th>Ort. net fazla</th>
         <th>AL: isabet / ort.</th><th>SAT: isabet / ort.</th>

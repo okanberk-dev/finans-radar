@@ -14,12 +14,12 @@ import duckdb
 from . import engine
 from . import registry as R
 
-# Stratejinin fiyat dışındaki girdisi: (motorun tablosu, zaman sütunu, sitedeki kaynak)
+# Stratejinin fiyat dışındaki girdisi: (motorun tablosu, zaman sütunu, okunur kaynak adı)
 SOURCES: dict[tuple[str, str], tuple[str, str, str]] = {
-    ("karlilik", "bist"): ("gpa_bist", "pub", "kap_fundamentals"),
-    ("karlilik", "abd"): ("gpa_abd", "pub", "sec_pit"),
-    ("bilanco_kaymasi", "bist"): ("ev_bist", "day0_d", "kap_report_dates / kap_fundamentals"),
-    ("bilanco_kaymasi", "abd"): ("ev_abd", "day0_d", "sec_filings"),
+    ("karlilik", "bist"): ("gpa_bist", "pub", "KAP bilanço içerikleri"),
+    ("karlilik", "abd"): ("gpa_abd", "pub", "tarihli SEC bilanço kayıtları"),
+    ("bilanco_kaymasi", "bist"): ("ev_bist", "day0_d", "KAP bilanço takvimi"),
+    ("bilanco_kaymasi", "abd"): ("ev_abd", "day0_d", "SEC 8-K bilanço bildirimleri"),
 }
 
 # Strateji çalışıyor ama bu hissede sinyal yok: olağan nedeni
@@ -95,12 +95,12 @@ def _source(con: duckdb.DuckDBPyConnection, key: str, market: str) -> dict[str, 
         return None
     table, col, origin = spec
     if not engine.has(con, table):
-        return {"table": origin, "rows": 0, "stocks": 0, "first": None, "last": None}
+        return {"name": origin, "rows": 0, "stocks": 0, "first": None, "last": None}
     n, k, lo, hi = con.execute(
         f"SELECT count(*), count(DISTINCT k), min(CAST({col} AS DATE)), max(CAST({col} AS DATE)) "
         f"FROM {table}"
     ).fetchone()
-    return {"table": origin, "rows": n, "stocks": k, "first": lo, "last": hi}
+    return {"name": origin, "rows": n, "stocks": k, "first": lo, "last": hi}
 
 
 def reason(item: dict[str, Any], sel: dict[str, Any] | None) -> str | None:
@@ -110,7 +110,7 @@ def reason(item: dict[str, Any], sel: dict[str, Any] | None) -> str | None:
         return "Temel veriye dayanan stratejiler kapalı (STRATEGY_FUNDAMENTALS)."
     src = item.get("source")
     if src is not None and not src["rows"]:
-        return f"Kaynak veri henüz gelmedi ({src['table']})."
+        return f"Kaynak veri henüz gelmedi: {src['name']}."
     if not item["latest"]:
         if key in engine.CROSS and item["scored"] < engine.CROSS_MIN:
             return (
