@@ -48,6 +48,7 @@ from . import (
     sync,
     turkce,
 )
+from .strategies import view as strategy_view
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 # httpx her isteği önceden imzalı (gizli) adresleriyle yazar; yalnızca uyarılar
@@ -753,6 +754,7 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         actions=actions,
         news=news,
         currency="TL",
+        strat_card=strategy_view.card("bist", symbol),
     )
 
 
@@ -1039,6 +1041,7 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         live=realtime.fresh([ticker], None).get(ticker),
         splits=recent_splits(ticker),
         tv_symbol=tv_symbol(ticker, screen),
+        strat_card=strategy_view.card("abd", ticker),
     )
 
 
@@ -1262,9 +1265,23 @@ def strategy_page(request: Request, maliyet: str = "0.2", yil: str = "") -> HTML
         year = int(yil) if yil.strip() else None
     except ValueError:
         year = None
+    # Claude isabeti hazır önbellekten (ADR-041): hisse başına fiyat taraması istekte yapılmaz
     return render(
-        request, "strateji.html", **backtest.page(cost, year), ai_acc=ai_signals.accuracy()
+        request, "strateji.html", **backtest.page(cost, year), ai_acc=strategy_view.ai_accuracy()
     )
+
+
+@app.get("/sinyaller", response_class=HTMLResponse)
+def signals_page(
+    request: Request, pazar: str = "bist", ufuk: str = "15", donem: str = "secim",
+    siklik: str = "gunluk",
+) -> HTMLResponse:
+    """Strateji sinyalleri: stratejilerin karnesi yan yana (ADR-041; hazır tablolardan)."""
+    try:
+        h = int(ufuk)
+    except ValueError:
+        h = 15
+    return render(request, "sinyaller.html", **strategy_view.compare(pazar, h, donem, siklik))
 
 
 @app.get("/senaryo", response_class=HTMLResponse)
@@ -1410,6 +1427,9 @@ def portfolio_page(request: Request) -> HTMLResponse:
         request,
         "portfoy.html",
         v=portfolio.view(deep=True),
+        strat_pf=strategy_view.portfolio_card(
+            [(h.market, h.symbol) for h in portfolio.load().holdings]
+        ),
         pct=portfolio.pct,
         money=portfolio.money,
         push=push,

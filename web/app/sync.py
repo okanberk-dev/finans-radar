@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from datetime import UTC, datetime
@@ -201,6 +202,20 @@ def build_local() -> None:
             db.reload()
         except Exception:
             log.exception("türetilmiş tablolar: %s", step.__module__)
+    spawn_strategies()
+
+
+def spawn_strategies(only_stale: bool = False) -> None:
+    """Strateji sinyalleri (ADR-041) ayrı süreçte: kendi bellek sınırı, site isteği beklemez."""
+    try:
+        from .strategies import build as strategy_build
+
+        if os.environ.get("STRATEGY_BUILD", "1").strip() in ("0", "false", "hayir"):
+            return
+        if not only_stale or strategy_build.stale():
+            strategy_build.spawn()
+    except Exception:
+        log.exception("strateji derleyicisi başlatılamadı")
 
 
 def sync_all(names: list[str] | None = None) -> dict:
@@ -309,6 +324,8 @@ def start_background() -> None:
                 # Yeni sürüm yeni bir türetilmiş tablo getirdiyse bir sonraki senkronu beklemeden kur
                 if first and db.has("bist_prices") and backtest.stale():
                     build_local()
+                elif first and db.has("bist_prices"):
+                    spawn_strategies(only_stale=True)
                 meta = read_meta()
                 failed = any(t.get("error") for t in meta.get("tables", {}).values())
                 # Açılışta önceki senkron hatalıysa (ör. ortam değişkeni düzeltildi) hemen dene
