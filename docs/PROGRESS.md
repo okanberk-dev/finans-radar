@@ -1,5 +1,15 @@
 # İlerleme
 
+## 2026-12-21 (beşinci tur)
+
+### Coolify görevleri eklendi; Claude sinyali 2 USD, yalnızca ABD, adaylar Nasdaq'tan (ADR-040 Değişiklik 2)
+
+- Kod zaten `main`'de ve iki uygulamada yayındaydı (df51204). Coolify'a `finans-radar-web` görevleri eklendi: `seans-ici-fiyat` (`*/10 13-21 * * 1-5`) ve `claude-sinyal` (`20 6-18 * * *`); `ops/web_tasks.yml` güncel.
+- **İlk ücretli çalışma:** `claude-sinyal` denemek için elle çalıştırıldı; 17 Aralık verisi son kapanmış seanstan bir işlem günü geride olduğu için taze sayıldı ve Batch gitti (3 portföy, 5 aday, 10 BIST 100). Ayrılan en kötü durum 2,97 USD, gerçek maliyet **0,172 USD**. Görev kapatılıp sonuçlar elle toplandı, yeni ayarlar yayına alınınca yeniden açıldı.
+- **Kullanıcı kararı:** tavan 2 USD (`AI_DAILY_BUDGET_USD=2`, Coolify); BIST Claude analizinden çıktı (`AI_MARKETS=abd`, varsayılan); sıra önce portföy sonra ABD adayları; adaylar yalnızca Nasdaq'ta listelenen likit hisseler (`AI_CANDIDATE_EXCHANGE=NASDAQ`, sitedeki `us_exchange`). Kuyruktaki 90 BIST 100 işi bir sonraki çalıştırmada düşer. Sunucuda `--kuru` ve `--durum` ile doğrulandı: adaylar CINF, APA, HAS, REGN, FOXA (hepsi Nasdaq).
+- Testler: 269 geçti (yeni: varsayılan yalnızca ABD ve BIST kuyruğunun düşmesi, borsa süzgeci); ruff temiz.
+- **Bekleyen (yalnızca repo sahibinde olan değerler):** `finans-radar-ingest`'te `DATABRICKS_TOKEN` (tam yetkili PAT), `TIINGO_API_KEY`, `MASSIVE_API_KEY`, `EVDS_API_KEY`, `SEC_USER_AGENT` ("Ad Soyad eposta"), isteğe bağlı `TUIK_API_KEY`; `finans-radar-web`'de `TIINGO_API_KEY`. Bunlar girilmeden veri 17 Aralık'ta kalır; ABD verisi 21 Aralık akşamı eskir ve Claude yeni sinyal üretmez. GitHub Actions hâlâ faturalama kilidinde. Coolify'da kapalı duran geçici `claude-sinyal-kontrol-gecici` görevi silinebilir.
+
 ## 2026-12-21 (dördüncü tur)
 
 ### Claude sinyali: 3 USD günlük tavan, öncelik kuyruğu, BIST 100 (ADR-040 değişikliği)
