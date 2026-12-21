@@ -6,6 +6,7 @@ import io
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pandas as pd
 import pytest
 from openpyxl import Workbook
@@ -648,3 +649,71 @@ def test_kap_disclosure_list():
     row = df.iloc[0]
     assert row["url"] == "https://www.kap.org.tr/tr/Bildirim/2"
     assert str(row["publish_ts"]) == "2026-12-16 20:36:29+00:00"  # TSİ -> UTC
+
+
+def _fred(monkeypatch, handler, key: str | None):
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    if key:
+        monkeypatch.setenv("FRED_API_KEY", key)
+    else:
+        monkeypatch.delenv("FRED_API_KEY", raising=False)
+    monkeypatch.setattr(fred, "SERIES", {"SP500": "S&P 500", "DGS10": "10Y"})
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = fred.FRED(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 18))
+    return list(conn.fetch("series", ctx))
+
+
+def test_fred_uses_official_api_when_key_set(monkeypatch):
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url)
+        assert req.url.host == "api.stlouisfed.org"
+        assert req.url.params["observation_start"] == "2026-12-01"
+        return httpx.Response(
+            200,
+            json={
+                "observations": [
+                    {"date": "2026-12-17", "value": "6010.5"},
+                    {"date": "2026-12-18", "value": "."},
+                ]
+            },
+        )
+
+    batches = _fred(monkeypatch, handler, "k" * 32)
+    assert len(seen) == 2 and all(b.error is None for b in batches)
+    df = batches[0].df
+    assert df.iloc[0]["value"] == pytest.approx(6010.5) and pd.isna(df.iloc[1]["value"])
+
+
+def test_fred_csv_bot_block_is_reported_not_retried(monkeypatch):
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req.url.params["id"])
+        if req.url.params["id"] == "SP500":
+            return httpx.Response(403, text="<H1>Access Denied</H1>")
+        return httpx.Response(200, content=(FIX / "fred_sample.csv").read_bytes())
+
+    batches = _fred(monkeypatch, handler, None)
+    assert calls == ["SP500", "DGS10"]  # 403 yeniden denenmez
+    assert "FRED_API_KEY" in batches[0].error
+    assert batches[1].error is None
+
+
+def test_httpx_log_lines_hide_api_key(caplog):
+    import logging
+
+    from finans_radar.core import http  # noqa: F401  (filtre modül yüklenince takılır)
+
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        logging.getLogger("httpx").info(
+            'HTTP Request: GET %s "HTTP/1.1 200 OK"',
+            "https://api.stlouisfed.org/fred/series/observations?series_id=SP500&api_key=SECRET1",
+        )
+    assert "SECRET1" not in caplog.text and "api_key=***" in caplog.text

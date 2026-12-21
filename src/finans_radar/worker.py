@@ -331,6 +331,10 @@ class Worker:
         for key in ("EVDS_API_KEY", "TIINGO_API_KEY", "MASSIVE_API_KEY", "SEC_USER_AGENT"):
             if not self.env.get(key):
                 problems.append(f"{key} eksik: bu anahtarı isteyen veri setleri atlanır")
+        if not self.env.get("FRED_API_KEY"):
+            problems.append(
+                "FRED_API_KEY eksik: FRED anahtarsız CSV'den denenir, Akamai aralıklı 403 veriyor"
+            )
         return problems
 
     @property

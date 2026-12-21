@@ -201,7 +201,9 @@ def test_worker_runs_due_jobs_then_requests_and_refreshes(tmp_path, monkeypatch)
         refresh_min_interval_min=0,
     )
     w.startup()
-    assert w.problems == [p for p in w.problems if "eksik: bu anahtarı" in p]
+    assert w.problems == [
+        p for p in w.problems if "eksik: bu anahtarı" in p or p.startswith("FRED_API_KEY")
+    ]
     now = utc(2026, 12, 18, 16, 0)
     w.tick(now)
     wait_idle(w)

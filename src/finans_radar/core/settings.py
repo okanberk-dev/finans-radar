@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     tiingo_api_key: SecretStr | None = None
     # Tiingo: tek çalıştırmada en fazla kaç sembol (saatte 50 istek sınırı)
     tiingo_max_symbols: int = 240
+    # FRED resmi API anahtarı (ücretsiz). Yoksa anahtarsız grafik CSV'si denenir; o adres Akamai
+    # bot korumasıyla aralıklı 403 veriyor (ADR-041)
+    fred_api_key: SecretStr | None = None
     # SEC, iletişim e-postası içeren bir User-Agent ister: "Ad Soyad eposta@ornek.com"
     sec_user_agent: str | None = None
 

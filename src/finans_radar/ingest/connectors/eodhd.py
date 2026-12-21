@@ -65,7 +65,11 @@ class EODHD(Connector):
     description = "EODHD: BIST gün sonu fiyatları, bölünmeler, temettüler (ücretli kişisel plan)"
     datasets = {
         "bist_symbols": Dataset(
-            "bist_symbols", "Borsa İstanbul sembol listesi", "weekly", requires=("eodhd_api_key",), optional=True
+            "bist_symbols",
+            "Borsa İstanbul sembol listesi",
+            "weekly",
+            requires=("eodhd_api_key",),
+            optional=True,
         ),
         "bist_daily": Dataset(
             "bist_daily",
@@ -73,7 +77,8 @@ class EODHD(Connector):
             "daily",
             lookback_days=7,
             backfill_start=date(2016, 1, 1),
-            requires=("eodhd_api_key",), optional=True,
+            requires=("eodhd_api_key",),
+            optional=True,
         ),
         "bist_splits": Dataset(
             "bist_splits",
@@ -81,7 +86,8 @@ class EODHD(Connector):
             "daily",
             lookback_days=7,
             backfill_start=date(2016, 1, 1),
-            requires=("eodhd_api_key",), optional=True,
+            requires=("eodhd_api_key",),
+            optional=True,
         ),
         "bist_dividends": Dataset(
             "bist_dividends",
@@ -89,7 +95,8 @@ class EODHD(Connector):
             "daily",
             lookback_days=7,
             backfill_start=date(2016, 1, 1),
-            requires=("eodhd_api_key",), optional=True,
+            requires=("eodhd_api_key",),
+            optional=True,
         ),
     }
 
