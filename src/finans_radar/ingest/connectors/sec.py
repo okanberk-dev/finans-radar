@@ -58,7 +58,7 @@ CONCEPTS: dict[str, tuple[str, ...]] = {
         "PaymentsForRepurchaseOfCommonStock",
         "CommonStockDividendsPerShareDeclared",
     ),
-    # 20-F veren yabancı şirketler (NBIS vb.) IFRS ile raporlar; us-gaap alanları boş kalır (ADR-041)
+    # 20-F veren yabancı şirketler (ör. 20-F veren bir teknoloji şirketi) IFRS ile raporlar; us-gaap alanları boş kalır (ADR-041)
     "ifrs-full": (
         "Revenue",
         "RevenueFromContractsWithCustomers",
@@ -145,10 +145,24 @@ FILING_SCHEMA = {
 }
 
 
-def parse_filings(submissions: dict, ticker: str | None, since: str = "2010-01-01") -> pd.DataFrame:
-    """submissions.filings.recent: önemli formlar (8-K, 10-K, 10-Q, ...) ve EDGAR bağlantısı."""
-    cik = str(submissions.get("cik", "")).zfill(10)
-    recent = submissions.get("filings", {}).get("recent", {})
+# 8-K madde 2.02 (bilanço açıklaması) Ağustos 2004'te başladı; strateji testi 2005'ten (ADR-042)
+FILINGS_SINCE = "2004-08-01"
+SUBMISSIONS_PAGE_URL = "https://data.sec.gov/submissions/{name}"
+
+
+def parse_filings(
+    submissions: dict, ticker: str | None, since: str = FILINGS_SINCE, cik: str | None = None
+) -> pd.DataFrame:
+    """submissions.filings.recent: önemli formlar (8-K, 10-K, 10-Q, ...) ve EDGAR bağlantısı.
+
+    Eski başvuru sayfaları (`filings.files`, ör. CIK...-submissions-001.json) aynı sütunları
+    `recent` sarmalayıcısı olmadan taşır; `cik` verilerek aynı fonksiyonla okunur.
+    """
+    if cik is None:
+        cik = str(submissions.get("cik", "")).zfill(10)
+        recent = submissions.get("filings", {}).get("recent", {})
+    else:
+        recent = submissions
     df = pd.DataFrame(recent)
     if df.empty:
         return conform(pd.DataFrame(columns=list(FILING_SCHEMA)), FILING_SCHEMA)
@@ -257,6 +271,7 @@ class SEC(Connector):
                     key = f"cik={row.cik}/latest={latest}"
                     if not ctx.should_skip(key):
                         yield Batch(filings, key)
+                    yield from self._filing_history(subs, row.cik, row.ticker, ctx)
                     continue
                 accn = latest_periodic_filing(subs) or "none"
                 key = f"cik={row.cik}/accn={accn}"
@@ -266,3 +281,27 @@ class SEC(Connector):
                 yield Batch(parse_companyfacts(facts, row.ticker), key)
             except Exception as exc:
                 yield Batch(None, f"cik={row.cik}", error=f"{type(exc).__name__}: {exc}")
+
+    def _filing_history(
+        self, subs: dict, cik: str, ticker: str | None, ctx: FetchContext
+    ) -> Iterator[Batch]:
+        """`recent` dışında kalan eski başvuru sayfaları (bir kez; içerikleri değişmez).
+
+        `recent` son 1.000 başvuruyu tutar; çok başvuru veren şirkette bu yalnızca birkaç yıldır.
+        ABD bilanço sonrası kayma testi (ADR-042) 2005'ten beri 8-K madde 2.02 zamanlarını ister.
+        `FILINGS_SINCE`'ten önce biten sayfalar indirilmez.
+        """
+        for page in subs.get("filings", {}).get("files") or []:
+            name = page.get("name") or ""
+            if not name or str(page.get("filingTo") or "9999") < FILINGS_SINCE:
+                continue
+            key = f"cik={cik}/history={name.removesuffix('.json')}"
+            if ctx.should_skip(key):
+                continue
+            try:
+                data = self.http.get(
+                    SUBMISSIONS_PAGE_URL.format(name=name), headers=self._headers()
+                ).json()
+                yield Batch(parse_filings(data, ticker, cik=cik), key)
+            except Exception as exc:
+                yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
