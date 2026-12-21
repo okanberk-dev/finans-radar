@@ -285,6 +285,49 @@ def test_sec_companyfacts_reads_ifrs_filers():
     assert df.loc[df["concept"] == "Revenue", "value"].iloc[0] == 500.0
 
 
+def test_massive_dividends_skip_completed_months(monkeypatch):
+    """Ek g: iki yıllık temettü geri doldurması her ay ~3 saat sürüyordu (dakikada 5 istek)."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    assert massive.month_windows(date(2026, 10, 20), date(2026, 12, 21)) == [
+        (date(2026, 12, 1), date(2026, 12, 21), date(2026, 12, 31)),
+        (date(2026, 11, 1), date(2026, 11, 30), date(2026, 11, 30)),
+        (date(2026, 10, 1), date(2026, 10, 31), date(2026, 10, 31)),
+    ]
+    keys = {"window=2025-01-01_2025-12-31", "month=2026-01"}
+    assert massive.covered(keys, date(2025, 6, 1), date(2025, 6, 30))
+    assert massive.covered(keys, date(2026, 1, 1), date(2026, 1, 31))
+    assert not massive.covered(keys, date(2026, 2, 1), date(2026, 2, 28))
+
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.params["ex_dividend_date.gte"])
+        return httpx.Response(200, json={"results": []})
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 12, 21)
+
+    monkeypatch.setattr(massive, "date", Today)
+    monkeypatch.setenv("MASSIVE_API_KEY", "test-anahtar")
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = massive.Massive(http, Settings(_env_file=None))
+    ctx = FetchContext(
+        start=date(2025, 12, 1), end=date(2026, 12, 21), keys=lambda: keys | {"month=2026-03"}
+    )
+    batches = list(conn.fetch("us_dividends", ctx))
+    # tamamlanmış ve indirilmiş aylar (2026-01, 2026-03) atlanır; son iki ay hep yeniden
+    assert "2026-01-01" not in asked and "2026-03-01" not in asked
+    assert asked[:2] == ["2026-12-01", "2026-11-01"] and "2026-02-01" in asked
+    assert "2025-12-01" not in asked  # eski window= dosyası ayı kapsıyor
+    assert batches[0].key == "month=2026-12/to=2026-12-21" and batches[1].key == "month=2026-11"
+
+
 def test_massive_grouped():
     payload = {
         "results": [

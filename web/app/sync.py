@@ -76,6 +76,12 @@ TABLES: dict[str, str] = {
     # TL faizi vekili için (TLREF öncesi dönem): TCMB gecelik ve politika faizi
     "policy_rates": f"SELECT date, rate_type, borrowing, lending FROM {C}.silver.policy_rates",
     "evds_latest": f"SELECT * FROM {C}.gold.evds_latest",
+    # Son 400 günün bölünmeleri: detay sayfasında not ve Veri sayfasında 2026 bölünmeleri
+    # denetimi (hisse başı SEC değerleri bölünmeye göre düzeltilir, ADR-041)
+    "us_splits": (
+        f"SELECT ticker, execution_date, ratio FROM {C}.silver.us_splits "
+        "WHERE execution_date >= date_sub(current_date(), 400)"
+    ),
     # Ad: taramada olmayan portföy hisselerinin şirket adı ve sembol doğrulaması (ADR-041)
     "us_exchange": f"SELECT symbol, exchange, name FROM {C}.silver.us_listings",
     # Claude sinyallerinin ileriye dönük isabeti için ölçüt (ADR-040): S&P 500 fiyat endeksi
@@ -109,6 +115,10 @@ MISSING_NOTES: dict[str, str] = {
         "çekilir; değer boşken sec.filings atlanıyordu."
     ),
     "sp500_daily": "FRED SP500 serisi için çalıştırıcıda FRED_API_KEY gerekir (ADR-041).",
+    "us_splits": (
+        "Bölünme tablosu (silver.us_splits) pipeline'ın ADR-041 sürümüyle gelir; Massive bölünme "
+        "ya da Tiingo geçmiş verisi yüklendikten sonraki ilk çalışmada üretilir."
+    ),
 }
 # Eksik tablolar yalnızca kendileri için bu aralıkla yeniden denenir (tam senkron beklenmez)
 MISSING_RETRY_HOURS = 1.0

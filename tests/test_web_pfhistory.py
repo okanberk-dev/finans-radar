@@ -195,3 +195,21 @@ def test_watch_symbols_order_and_quota(pf_site, monkeypatch):
     syms = realtime.watch_symbols()
     # portföy, izleme listesi, liste başı (U000 tekrar edilmez)
     assert syms == ["U000", "IONQ", "ANT", "NBIS", "U001"]
+
+
+def test_splits_are_listed_for_review(pf_site, client):
+    """Madde 5: 2026 bölünmeleri Veri sayfasında F/K ile; detay sayfasında not."""
+    sym = webdata.us_tickers()[2]
+    rows = [
+        {"ticker": sym, "execution_date": date(2026, 11, 20), "ratio": 8.0},
+        {"ticker": "U003", "execution_date": date(2026, 6, 2), "ratio": 0.1},
+        {"ticker": "U004", "execution_date": date(2025, 6, 2), "ratio": 2.0},  # 2026 öncesi
+    ]
+    pq.write_table(pa.Table.from_pylist(rows), pf_site / "us_splits.parquet")
+    db.reload()
+    page = client.get("/veri").text
+    assert "2026 bölünmeleri" in page and f'href="/abd/{sym}"' in page
+    assert "20.11.2026" in page and 'href="/abd/U004"' not in page
+    detail = client.get(f"/abd/{sym}").text
+    assert "20.11.2026 (8'e 1 bölünme)" in detail
+    assert "10 payın 1 paya birleşmesi" in client.get("/abd/U003").text

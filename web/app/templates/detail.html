@@ -360,7 +360,8 @@
       <p class="empty">Bu şirketin KAP raporları henüz işlenmedi. Geçmiş raporlar her gece kademeli olarak indiriliyor.</p>
     {% endif %}
   {% else %}
-    <div class="sec-head"><div><h2>Yıllık finansallar</h2><p>SEC'e verilen 10-K raporlarından.</p></div></div>
+    <div class="sec-head"><div><h2>Yıllık finansallar</h2><p>SEC'e verilen 10-K (yabancı şirketlerde 20-F) raporlarından.</p></div></div>
+    {% if splits %}<p class="small muted">Bölünme: {% for sp in splits %}{{ sp.d.strftime('%d.%m.%Y') }} ({% if sp.ratio >= 1 %}{{ sp.ratio|num(0 if sp.ratio == sp.ratio|round else 2) }}'e 1 bölünme{% else %}{{ (1 / sp.ratio)|num(0) }} payın 1 paya birleşmesi{% endif %}){{ ', ' if not loop.last }}{% endfor %}. Hisse başı kâr ve hisse sayısı bölünme öncesi raporlarda bölünmeye göre düzeltilir; F/K, PD/DD ve piyasa değeri bugünkü pay sayısıyla hesaplanır. Tablodaki tutarlar bölünmeden etkilenmez.</p>{% endif %}
     {% if fundamentals %}
       <div class="panel"><div class="chart" id="fund" style="height:320px"></div></div>
       <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'year',

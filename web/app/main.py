@@ -849,6 +849,35 @@ def us_list(request: Request, q: str = "") -> HTMLResponse:
     )
 
 
+def recent_splits(ticker: str | None = None, since: date | None = None) -> list[dict[str, Any]]:
+    """Son bölünmeler (silver.us_splits kopyası). ticker verilmezse since'ten beri hepsi, tarama
+    satırındaki değerleme oranlarıyla (bölünme sonrası düzeltmenin denetimi için)."""
+    if not _need("us_splits"):
+        return []
+    if ticker:
+        return db.rows(
+            "SELECT execution_date::DATE AS d, ratio FROM us_splits WHERE ticker = ? "
+            "ORDER BY 1 DESC LIMIT 5",
+            [ticker],
+        )
+    cols = db.columns("us_screen") if _need("us_screen") else set()
+    pick = [
+        c
+        for c in ("name", "close", "pe", "pb", "market_cap", "value_score", "warnings")
+        if c in cols
+    ]
+    sel = ", ".join(f"s.{c}" for c in pick)
+    join = "LEFT JOIN us_screen s ON s.ticker = p.ticker" if cols else ""
+    return [
+        FactRow(r)  # eski tarama şemasında olmayan oran sütunu şablonda boş kalır
+        for r in db.rows(
+            f"SELECT p.ticker, p.execution_date::DATE AS d, p.ratio{', ' + sel if sel else ''} "
+            f"FROM us_splits p {join} WHERE p.execution_date >= ? ORDER BY d DESC, p.ticker",
+            [since or date(date.today().year, 1, 1)],
+        )
+    ]
+
+
 def live_quotes(symbols: list[str]) -> dict[str, dict[str, Any]]:
     """Seans içi fiyatı (Tiingo IEX, ADR-040) tarama verisinin son gününden yeni olan semboller."""
     if not symbols or not realtime.quotes():
@@ -1008,6 +1037,7 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         news=news,
         currency="$",
         live=realtime.fresh([ticker], None).get(ticker),
+        splits=recent_splits(ticker),
         tv_symbol=tv_symbol(ticker, screen),
     )
 
@@ -1527,6 +1557,7 @@ def data_health(request: Request) -> HTMLResponse:
         cover=cover,
         depth=depth,
         us_depth=us_depth,
+        splits=recent_splits(since=date(2026, 1, 1)),
         configured=config.databricks_configured(),
     )
 

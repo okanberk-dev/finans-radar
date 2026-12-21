@@ -53,6 +53,22 @@
 </section>
 {% endif %}
 
+{% if splits %}
+<section class="card">
+  <h2>2026 bölünmeleri ve temel veri düzeltmesi</h2>
+  <p class="muted">Bölünmeden önce verilmiş SEC raporlarındaki hisse başı kâr bölünme oranına bölünür, hisse sayısı çarpılır (ADR-041). Bölünme sonrası F/K'nın anlamsız derecede küçük (ör. 1'in altında) görünmesi düzeltmenin uygulanmadığını gösterir; tutarsız değerler boş bırakılır ve skora girmez.</p>
+  <div class="table-wrap">
+  <table class="data sortable compact">
+    <thead><tr><th class="l">Sembol</th><th class="l">Şirket</th><th class="l">Bölünme</th><th data-type="num">Oran</th><th data-type="num">Kapanış $</th><th data-type="num">F/K</th><th data-type="num">PD/DD</th><th data-type="num">Değer skoru</th><th class="l">Uyarı</th></tr></thead>
+    <tbody>{% for sp in splits %}
+      <tr><td class="l"><a class="sym" href="/abd/{{ sp.ticker }}">{{ sp.ticker }}</a></td><td class="l name">{{ sp.name or '' }}</td><td class="l">{{ sp.d.strftime('%d.%m.%Y') }}</td><td data-v="{{ sp.ratio }}">{{ sp.ratio|num(2) }}</td>
+        <td data-v="{{ sp.close }}">{{ sp.close|num(2) }}</td><td data-v="{{ sp.pe }}" class="{{ 'warn' if sp.pe is not none and sp.pe < 1 }}">{{ sp.pe|num(1) }}</td><td data-v="{{ sp.pb }}">{{ sp.pb|num(2) }}</td><td data-v="{{ sp.value_score }}">{{ sp.value_score|num(2) }}</td><td class="l warn">{{ sp.warnings or '' }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
 <section class="card">
   <h2>Site kopyası</h2>
   <div class="table-wrap">
