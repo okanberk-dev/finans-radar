@@ -9,7 +9,9 @@
 - **Senkron:** yeni sürümün eklediği tablo hemen istenir, gelince stratejiler yeniden derlenir.
 - **Çalıştırıcı:** yeniden dağıtımın kestiği zamanlanmış iş açılışta sürer; haftalık `kap-bosluk` işi eksik KAP aylarını doldurur.
 - **Görünürlük:** sinyal ya da karar yoksa nedeni kartta, portföyde, `/sinyaller` sayfasında ve `strateji` görevinin çıktısında. Karşılaştırma tablosu masaüstünde ana sütunları kaydırmadan gösterir.
-- **Doğrulama:** 351 test ve ruff yeşil (yerelde; GitHub Actions hesap kilidi yüzünden çalışmıyor). KAP takvimi gerçek siteden üç ayla denendi. Canlı sonuç yayından sonra `docs/STRATEJI_SONUCLAR.md`'ye yazılacak.
+- **Tasarım:** `/sinyaller`, hisse ve portföy kartları yeniden kuruldu: en üstte tek cümlelik sonuç, kural başına tek ferah satır (durum, haklı çıkma, piyasaya göre fark), teknik ölçüler satıra tıklayınca. Rozet yalnızca sinyaldir, durum nokta ve yazıdır.
+- **AL sepeti hesabı:** kuralın hiç sinyal vermediği pencereler atlanıyordu; belgelendiği gibi artık ölçütte beklenir. Yalnızca birikimli eğri ve yıllık getiri tablosu etkilenir; sinyaller, t, Deflated Sharpe ve durumlar aynı.
+- **Doğrulama:** 355 test ve ruff yeşil (yerelde; GitHub Actions hesap kilidi yüzünden çalışmıyor). KAP takvimi gerçek siteden üç ayla denendi. Canlı sonuç yayından sonra `docs/STRATEJI_SONUCLAR.md`'ye yazılacak.
 - **Açık kalan:** BIST kârlılık KAP içeriklerinin dolmasını bekler; ABD testi hâlâ yalnızca bugünkü endeks üyeleri.
 
 ## 2026-12-21 (sekizinci tur)

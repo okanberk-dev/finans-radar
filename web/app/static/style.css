@@ -768,9 +768,93 @@ table.pf-edit { border-collapse: collapse; width: 100%; font-variant-numeric: ta
 /* Ton sınıfları (pos/neg/warn) kartın bütün yazısını boyamasın: renk yalnız işarette */
 .pf-alerts li:is(.pos, .neg, .warn, .info), .pf-findings li:is(.pos, .neg, .warn), .ins:is(.pos, .neg, .warn) { color: var(--text); }
 @media (max-width: 359px) { .kpis { grid-template-columns: minmax(0, 1fr); } }
-/* Strateji sinyalleri kartı (ADR-041) */
-.strat-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-.strat-table td.l { white-space: normal; min-width: 150px; }
-.strat-wide td.l:first-child { min-width: 220px; }
-.strat-table .strat-record { max-width: 42ch; }
-.strat-table .strat-status { margin-top: 4px; font-size: 11px; }
+/* ------------------------------------------------------------ strateji ekranları (ADR-042)
+   Rozet = bugünkü sinyal; durum = nokta ve yazı. İkisi aynı kırmızıyla karışmaz. */
+.st-status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.st-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--dot, var(--text-3)); flex: none; }
+.st-status.pos { --dot: var(--on-track); } .st-status.warn { --dot: var(--behind); } .st-status.neg { --dot: var(--at-risk); }
+
+main > section.st-verdict { padding: 32px; display: grid; gap: 12px; }
+.st-verdict h2 { font-size: 26px; letter-spacing: -0.4px; line-height: 1.25; max-width: 28ch; text-wrap: balance; }
+.st-verdict > p { color: var(--text-2); max-width: 68ch; }
+.st-verdict > p.warn { color: var(--behind); } .st-verdict > p.muted { color: var(--text-3); }
+.st-verdict ul { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.st-verdict li { display: flex; align-items: baseline; gap: 10px; }
+.st-verdict li b { font-size: 20px; font-variant-numeric: tabular-nums; }
+
+.st-controls { margin: 0; }
+.st-list { border-top: 1px solid var(--border); }
+.st-grid { display: grid; align-items: center; column-gap: 24px; }
+.st-compare .st-grid { grid-template-columns: minmax(0, 1fr) 136px 96px 184px 104px 16px; }
+.st-stock .st-grid { grid-template-columns: 72px minmax(0, 1fr) 96px 184px 136px 16px; }
+.st-h { padding: 14px 0 10px; font-size: 12px; color: var(--text-3); }
+.st-row { border-top: 1px solid var(--border); }
+.st-row > summary { list-style: none; cursor: pointer; padding: 20px 0; }
+.st-row > summary::-webkit-details-marker, .st-method > summary::-webkit-details-marker { display: none; }
+.st-row > summary:hover .st-name b { color: var(--growth); }
+.st-name { min-width: 0; }
+.st-name b { display: block; font-size: 15px; line-height: 1.35; }
+.st-name small { display: block; margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--text-3); max-width: 58ch; }
+.st-num { font-size: 15px; font-variant-numeric: tabular-nums; }
+.st-num b.pos { color: var(--gain); } .st-num b.neg { color: var(--loss); }
+.st-none { grid-column: span 2; font-size: 13px; line-height: 1.5; color: var(--text-3); }
+/* Ortalama fark: ortadaki çizgi piyasa, sağı önünde, solu gerisinde; bütün satırlar aynı ölçekte */
+.st-diff { display: inline-flex; align-items: center; gap: 12px; }
+.st-diff > span { min-width: 64px; } .st-diff .pos { color: var(--gain); } .st-diff .neg { color: var(--loss); }
+.st-bar { position: relative; width: 96px; height: 8px; border-radius: 4px; background: var(--surface-3); flex: none; }
+.st-bar::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: calc(var(--x) * 50%);
+  background: var(--gain); border-radius: 0 4px 4px 0; }
+.st-bar.neg::before { left: auto; right: 50%; background: var(--loss); border-radius: 4px 0 0 4px; }
+.st-bar::after { content: ""; position: absolute; left: calc(50% - 1px); top: -3px; bottom: -3px; width: 2px; background: var(--text-3); }
+.st-chev { width: 8px; height: 8px; border: solid var(--text-3); border-width: 0 2px 2px 0; transform: rotate(45deg);
+  transition: transform .15s; justify-self: end; margin-right: 3px; }
+details[open] > summary > .st-chev { transform: rotate(-135deg); }
+.st-more { padding: 4px 0 28px; display: grid; gap: 12px; color: var(--text-2); font-size: 14px; }
+.st-more > p { max-width: 74ch; } .st-more b { color: var(--text); } .st-more .warn { color: var(--behind); }
+.st-more .pos { color: var(--gain); } .st-more .neg { color: var(--loss); }
+.st-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 20px 24px; margin: 0 0 8px;
+  padding: 20px; background: var(--surface-2); border-radius: var(--r-item); }
+.st-dl dt { font-size: 12px; color: var(--text-3); }
+.st-dl dd { margin: 2px 0 0; font-size: 15px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.st-dl small { font-weight: 500; color: var(--text-3); margin-left: 4px; }
+.st-picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-picks a { padding: 6px 12px; border-radius: var(--r-item); background: var(--surface-3); font-size: 13px; }
+
+.st-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 24px; }
+.st-tally { display: flex; gap: 8px; } .st-sum p { color: var(--text-2); max-width: 68ch; }
+.st-silent { margin-top: 24px; padding: 20px; background: var(--surface-2); border-radius: var(--r-item); }
+.st-silent ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.st-silent li { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 24px; font-size: 13px; color: var(--text-3); }
+.st-silent li b { color: var(--text-2); font-weight: 500; }
+.st-gap { margin-top: 16px; } .strat-card details.explain { margin-top: 20px; }
+
+table.data.st-roomy th, table.data.st-matrix th { text-transform: none; letter-spacing: 0; font-size: 12px; }
+table.data.st-roomy td { padding: 16px 12px; font-size: 14px; }
+table.data.st-roomy td.l { white-space: normal; min-width: 180px; }
+table.data.st-roomy td small { display: block; margin-top: 2px; color: var(--text-3); font-weight: 500; }
+table.data tr.st-bench td { background: var(--surface-2); color: var(--text); }
+table.data.st-matrix th:not(.l), table.data.st-matrix td:not(.l) { text-align: center; }
+table.data.st-matrix td { padding: 14px 12px; }
+table.data.st-matrix th { white-space: normal; min-width: 84px; }
+table.data.st-matrix :is(th, td):first-child { position: sticky; left: 0; background: var(--surface); z-index: 2; min-width: 88px; }
+table.data.st-matrix td.l small { display: block; color: var(--text-3); font-weight: 500; }
+.st-faint { font-size: 12px; font-weight: 700; } .st-faint.pos { color: color-mix(in srgb, var(--gain) 70%, var(--surface)); }
+.st-faint.neg { color: color-mix(in srgb, var(--loss) 85%, var(--surface)); }
+.st-wait { font-size: 12px; color: var(--text-3); } .st-dash { color: var(--text-off); }
+.st-method > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+.st-method > ul { margin: 20px 0 0; padding-left: 18px; display: grid; gap: 12px; font-size: 13px; line-height: 1.65; color: var(--text-2); max-width: 88ch; }
+
+@media (max-width: 900px) {
+  main > section.st-verdict { padding: 24px 20px; } .st-verdict h2 { font-size: 22px; }
+  .st-h { display: none; }
+  .st-compare .st-grid, .st-stock .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; position: relative; }
+  .st-grid > .st-name, .st-grid > .st-none { grid-column: 1 / -1; padding-right: 28px; }
+  .st-stock .st-sig { grid-column: 1 / -1; }
+  .st-num::before { content: attr(data-l); display: block; font-size: 12px; color: var(--text-3); margin-bottom: 4px; }
+  .st-grid > .st-chev { position: absolute; right: 0; top: 26px; }
+  .st-bar { width: 56px; } .st-diff > span { min-width: 0; }
+  .st-dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 16px; }
+  .st-dl small { display: block; margin-left: 0; }
+  .st-silent li { grid-template-columns: minmax(0, 1fr); }
+}

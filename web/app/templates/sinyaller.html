@@ -1,83 +1,96 @@
 {% extends "base.html" %}
+{% import "_strateji_parca.html" as st with context %}
 {% block title %}Strateji sinyalleri{% endblock %}
 {% block content %}
+{% set q = 'ufuk=' ~ h ~ '&donem=' ~ period ~ '&siklik=' ~ freq %}
 <section class="page-head">
   <div>
     <h1>Strateji sinyalleri</h1>
-    <p class="lede">Yayımlanmış ve literatürde sınanmış {{ rows|length }} kuralın {{ markets[market] }} hisselerindeki geçmiş karnesi, yan yana. Kurallar ve parametreler sonuçlara bakılmadan önce yazıldı (ADR-042); her değerlendirme gününde strateji yalnızca o güne kadarki veriyi gördü. Olumsuz sonuçlar da olduğu gibi gösterilir.</p>
+    <p class="lede">Yayımlanmış {{ rows|length }} alım satım kuralı geçmişte gerçekten işe yaradı mı, bugün hangi hisseleri gösteriyor? Kurallar sonuçlara bakılmadan yazıldı; kötü sonuçlar da olduğu gibi duruyor.</p>
   </div>
-</section>
-
-<section>
-  <form class="controls" method="get" action="/sinyaller">
-    <label class="inline">Pazar
-      <select name="pazar" onchange="this.form.submit()">
-        {% for k, label in markets.items() %}<option value="{{ k }}" {{ 'selected' if k == market }}>{{ label }}</option>{% endfor %}
-      </select>
-    </label>
-    <label class="inline">Ufuk
-      <select name="ufuk" onchange="this.form.submit()">
-        {% for x in horizons %}<option value="{{ x }}" {{ 'selected' if x == h }}>{{ x }} işlem günü</option>{% endfor %}
-      </select>
-    </label>
-    <label class="inline">Dönem
-      <select name="donem" onchange="this.form.submit()">
-        {% for k, label in periods.items() %}<option value="{{ k }}" {{ 'selected' if k == period }}>{{ label }}</option>{% endfor %}
-      </select>
-    </label>
-    <noscript><button class="primary">Uygula</button></noscript>
-  </form>
+  <div class="seg" role="group" aria-label="Pazar">
+    {% for k, label in markets.items() %}<a class="{{ 'on' if k == market }}" {{ 'aria-current=page' if k == market }} href="/sinyaller?pazar={{ k }}&{{ q }}">{{ label }}</a>{% endfor %}
+  </div>
 </section>
 
 {% if not ready %}
 <section><p class="empty">{% if error %}Son strateji derlemesi tamamlanamadı; bir sonraki senkrondan sonra yeniden denenecek.{% else %}Strateji sinyalleri henüz hesaplanmadı. Hesap, veri senkronundan sonra ayrı bir işte kendiliğinden yapılır.{% endif %}</p></section>
 {% else %}
+<section class="st-verdict">
+  <h2>{{ verdict.title }}</h2>
+  <p>{{ verdict.text }}</p>
+  <ul>{% for c in verdict.counts %}<li><b>{{ c.n }}</b> {{ st.durum(c.label, c.tone) }}</li>{% endfor %}</ul>
+  {% if market == 'abd' %}<p class="small warn">ABD testi yalnızca bugünkü endeks üyelerini kapsar, borsadan çıkanlar yok (hayatta kalma yanlılığı). Sonuçları temkinli okuyun.</p>{% endif %}
+  <p class="small muted">{{ note }}{% if built_at %} Son güncelleme {{ built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %}</p>
+</section>
+
 <section>
-  <div class="sec-head"><div><h2>Karne: {{ periods[period] }}, {{ h }} işlem günü</h2>
-    <p>{{ data_day|tarih }} verisiyle. Her {{ step }} işlem gününde bir, likiditeye göre ilk {{ top }} hissede sinyal üretildi; sinyal ertesi kapanışta uygulandı, {{ h }} işlem günü sonra ölçüldü. Getiri, {{ bench }} ölçütüne göre fazla getiridir; sinyal değiştiğinde iki yönlü %{{ (cost * 100)|num(2) }} maliyet düşüldü. SAT'ta işaret terstir: hisse ölçütün gerisinde kaldıysa SAT haklıdır.</p></div></div>
-  <div class="panel flush table-wrap">
-    <table class="data strat-table strat-wide">
-      <thead><tr>
-        <th class="l">Strateji</th><th class="l">Durum</th><th>Sinyal</th><th>İsabet</th><th>Ort. net fazla</th>
-        <th>AL: isabet / ort.</th><th>SAT: isabet / ort.</th>
-        <th title="Gün düzeyinde ortalamanın Newey-West t istatistiği">t</th><th>p</th>
-        <th title="Yıllıklaştırılmış, gün düzeyinde">Sharpe</th><th title="Örtüşmeyen {{ primary_h }} günlük pencerelerin birikimli fazla getirisinde">En büyük düşüş</th>
-        <th title="Seçim dönemi, {{ primary_h }} gün; {{ trials }} deneme için düzeltilmiş">Deflated Sharpe</th>
-        <th title="Hisse başına yılda sinyal değişimi">Yılda işlem</th><th>Bugün AL / SAT / BEKLE</th>
-      </tr></thead>
-      <tbody>
-      {% for r in rows %}{% set a = r.all or {} %}
-        <tr class="{{ 'sub' if not r.all }}">
-          <td class="l"><b>{{ r.name }}</b><br><small class="muted">{{ r.rule }}</small></td>
-          <td class="l"><span class="pf-verdict {{ r.status_tone }}">{{ r.status_label }}</span>{% if r.all and r.reason %}<br><small class="muted">{{ r.reason }}</small>{% endif %}</td>
-          {% if r.all %}
-          <td>{{ a.n|num(0) }}</td>
-          <td>{{ a.hit|pct(0) }}</td>
-          <td class="{{ a.avg|sign }}">{{ a.avg|pct(2) }}</td>
-          <td>{% if r.al and r.al.n %}{{ r.al.hit|pct(0) }} / <span class="{{ r.al.avg|sign }}">{{ r.al.avg|pct(2) }}</span>{% else %}–{% endif %}</td>
-          <td>{% if r.sat and r.sat.n %}{{ r.sat.hit|pct(0) }} / <span class="{{ r.sat.avg|sign }}">{{ r.sat.avg|pct(2) }}</span>{% else %}–{% endif %}</td>
-          <td>{{ a.t|num(2) }}</td>
-          <td>{{ a.p|num(3) }}</td>
-          <td class="{{ a.sharpe|sign }}">{{ a.sharpe|num(2) }}</td>
-          <td class="neg">{{ a.mdd|pct(0) }}</td>
-          <td>{{ r.dsr|num(2) }}</td>
-          <td>{{ a.trades_py|num(1) }}</td>
-          {% else %}
-          <td colspan="11" class="l muted">{% if r.status == 'ileriye' %}Geçmişte test edilmez: {{ r.evidence }}{% elif r.status == 'beklemede' %}Temel veriye dayanır; bilanço verisindeki bölünme ve yayın tarihi düzeltmeleri birleşince test edilecek.{% else %}{{ r.reason or 'Bu dönemde sonuç yok.' }}{% endif %}</td>
-          {% endif %}
-          <td>{% if r.today %}<span class="pos">{{ r.today.AL or 0 }}</span> / <span class="neg">{{ r.today.SAT or 0 }}</span> / {{ r.today.BEKLE or 0 }}{% else %}–{% endif %}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
+  <div class="sec-head"><div><h2>Kurallar yan yana</h2>
+    <p>Ölçülerin tamamı ve bugün AL diyen hisseler için satıra tıklayın.</p></div>
+    <form class="controls st-controls" method="get" action="/sinyaller">
+      <input type="hidden" name="pazar" value="{{ market }}"><input type="hidden" name="siklik" value="{{ freq }}">
+      <label class="inline">Dönem
+        <select name="donem" onchange="this.form.submit()">
+          {% for k, label in periods.items() %}<option value="{{ k }}" {{ 'selected' if k == period }}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="inline">Ölçüm
+        <select name="ufuk" onchange="this.form.submit()">
+          {% for x in horizons %}<option value="{{ x }}" {{ 'selected' if x == h }}>{{ x }} işlem günü sonra</option>{% endfor %}
+        </select>
+      </label>
+      <noscript><button class="primary">Uygula</button></noscript>
+    </form></div>
+  <div class="st-list st-compare">
+    <div class="st-grid st-h" aria-hidden="true"><span>Kural</span><span>Geçmiş kanıtı</span><span>Haklı çıkma</span><span>Piyasaya göre fark</span><span>Bugün AL / SAT</span><span></span></div>
+    {% for r in rows %}{% set a = r.all or {} %}
+    <details class="st-row">
+      <summary class="st-grid">
+        <span class="st-name"><b>{{ r.name }}</b><small>{{ r.rule }}</small></span>
+        <span class="st-num" data-l="Geçmiş kanıtı">{{ st.durum(r.status_label, r.status_tone) }}</span>
+        {% if r.all %}
+        <span class="st-num" data-l="Haklı çıkma">{{ a.hit|pct(0) }}</span>
+        <span class="st-num" data-l="Piyasaya göre fark">{{ st.fark(a.avg, r.bar) }}</span>
+        {% else %}
+        <span class="st-none">{% if r.status == 'ileriye' %}Geçmişte test edilemez, yalnızca canlı kaydı tutulur{% else %}{{ r.reason or 'Bu dönemde sonuç yok.' }}{% endif %}</span>
+        {% endif %}
+        <span class="st-num" data-l="Bugün AL / SAT">{% if r.today %}<span><b class="pos">{{ r.today.AL or 0 }}</b> / <b class="neg">{{ r.today.SAT or 0 }}</b></span>{% else %}–{% endif %}</span>
+        <span class="st-chev" aria-hidden="true"></span>
+      </summary>
+      <div class="st-more">
+        {% if r.all %}
+        <dl class="st-dl">
+          {{ st.olcu('Sinyal sayısı', a.n|num(0)) }}
+          {% if r.al and r.al.n %}{{ st.olcu('AL sinyalleri', r.al.hit|pct(0) ~ ' haklı', 'ort. ' ~ r.al.avg|pct(2)) }}{% endif %}
+          {% if r.sat and r.sat.n %}{{ st.olcu('SAT sinyalleri', r.sat.hit|pct(0) ~ ' haklı', 'ort. ' ~ r.sat.avg|pct(2)) }}{% endif %}
+          {{ st.olcu('t istatistiği', a.t|num(2), 'gereken ' ~ rules.t|num(0) if h == primary_h and period == 'secim' else '') }}
+          {{ st.olcu('p değeri', a.p|num(3)) }}
+          {{ st.olcu('Deflated Sharpe', r.dsr|num(2), 'gereken ' ~ rules.dsr|num(2)) }}
+          {{ st.olcu('Sharpe, yıllık', a.sharpe|num(2)) }}
+          {{ st.olcu('En büyük düşüş', a.mdd|pct(0)) }}
+          {{ st.olcu('Hisse başına yılda işlem', a.trades_py|num(1)) }}
+        </dl>
+        {% endif %}
+        {% if r.all and r.reason %}<p class="warn">{{ r.reason }}</p>{% endif %}
+        <p><b>Literatürde.</b> {{ r.evidence }} <span class="muted">{{ r.source }}</span></p>
+        {% if r.picks %}<p><b>Bugün AL diyenler{{ ', ilk ' ~ r.picks|length if (r.today.AL or 0) > r.picks|length }}.</b></p>
+        <div class="st-picks">{% for p in r.picks %}<a class="sym" href="/{{ market }}/{{ p.symbol }}#strateji" title="{{ p.why }}">{{ p.symbol }}</a>{% endfor %}</div>{% endif %}
+      </div>
+    </details>
+    {% endfor %}
   </div>
-  <p class="small muted" style="margin-top:6px">Durum yalnızca seçim döneminden ve {{ primary_h }} günlük ufuktan, önceden yazılmış kuralla verilir: ortalama net fazla getiri artı, t ≥ {{ rules.t|num(0) }}, Deflated Sharpe ≥ {{ rules.dsr|num(2) }} ve test döneminde ortalama artıysa “Kanıt var”; ortalama artı ve t ≥ {{ rules.weak_t|num(0) }} ama koşullardan biri eksikse “Kanıt zayıf”; ortalama eksi ya da t &lt; {{ rules.weak_t|num(0) }} ise “İşe yaramadı”; {{ rules.dates }} değerlendirme gününden ya da {{ rules.signals }} sinyalden azsa “Yetersiz veri”. Deflated Sharpe, aynı veride {{ trials }} strateji × pazar × ufuk yapılandırması denendiği için en iyisinin şansla bu kadar iyi görünme olasılığını düzeltir.{% if pbo is not none %} Bu pazarda stratejiler arasından seçimin aşırı uydurma olasılığı (PBO) {{ pbo|pct(0) }}: %50'ye yakınsa en iyi görünen stratejiyi seçmek yazı turasından iyi değildir.{% endif %}</p>
+  <details class="explain"><summary>Bu sayılar ne demek?</summary><div class="body">
+    <p><b>Haklı çıkma:</b> sinyalden {{ h }} işlem günü sonra doğru çıkanların oranı. %50 yazı turaya eşittir.</p>
+    <p><b>Piyasaya göre fark:</b> sinyal başına ortalama kazanç, {{ bench }} ölçütüne göre ve sinyal değiştiğinde iki yönlü %{{ (cost * 100)|num(2) }} maliyet düşülerek. SAT'ta işaret terstir: hisse ölçütün gerisinde kaldıysa SAT haklıdır.</p>
+    <p><b>Kanıt var:</b> seçim döneminde (2024 öncesi) {{ primary_h }} günlük ortalama fark artı, t ≥ {{ rules.t|num(0) }}, Deflated Sharpe ≥ {{ rules.dsr|num(2) }} ve test döneminde de artı. <b>Kanıt zayıf:</b> ortalama artı ve t ≥ {{ rules.weak_t|num(0) }}, ama koşullardan biri eksik. <b>İşe yaramadı:</b> ortalama eksi ya da t &lt; {{ rules.weak_t|num(0) }}. <b>Yetersiz veri:</b> {{ rules.dates }} değerlendirme gününden ya da {{ rules.signals }} sinyalden az. Kural sonuçlardan önce yazıldı.</p>
+    <p><b>Deflated Sharpe:</b> aynı veride {{ trials }} deneme yapıldığı için en iyisinin şansla bu kadar iyi görünme olasılığını düzeltir.{% if pbo is not none %} Bu pazarda en iyi görünen kuralı seçmenin aşırı uydurma olasılığı (PBO) {{ pbo|pct(0) }}; %50 yazı turadır.{% endif %}</p>
+    <p><b>Nasıl ölçüldü:</b> her {{ step }} işlem gününde bir, en likit {{ top }} hissede sinyal üretildi; işlem ertesi kapanışta yapılmış sayıldı.</p></div></details>
 </section>
 
 {% if chart %}
 <section>
-  <div class="sec-head"><div><h2>AL sepetleri ve ölçüt</h2>
-    <p>Her değerlendirme gününde stratejinin AL verdiği hisseler eşit ağırlıkla {{ primary_h }} işlem günü tutulsaydı (AL yoksa ölçütte kalınarak, maliyet düşülerek) değer nasıl gelişirdi? Örtüşmeyen pencereler zincirlendi; başlangıç 100.</p></div></div>
+  <div class="sec-head"><div><h2>100 lira nereye giderdi?</h2>
+    <p>Her kuralın AL dediği hisseler eşit ağırlıkla {{ primary_h }} işlem günü tutulup yenilenseydi, maliyetten sonra. AL yoksa para ölçütte bekler.</p></div></div>
   {% if market == 'bist' %}
   <div class="controls" id="sig-chart-controls">
     <div class="seg" role="group" aria-label="Mercek">
@@ -96,77 +109,59 @@
 {% endif %}
 
 <section>
-  <div class="sec-head"><div><h2>Yıllık getiri: {{ periods[period] }}</h2>
-    <p>AL sepetinin ve ölçütün yıllık bileşik getirisi{% if market == 'bist' %} üç bazda: nominal TL, TÜFE ile reel TL ve dolar{% else %}: dolar, TL ve TÜFE ile reel TL{% endif %}.</p></div></div>
+  <div class="sec-head"><div><h2>Yıllık getiri</h2>
+    <p>{{ periods[period] }}. AL sepetinin yıllık bileşik getirisi; ilk satır karşılaştırma için piyasanın kendisi.</p></div></div>
   <div class="panel flush table-wrap">
-    <table class="data">
-      <thead><tr><th class="l">Strateji</th><th>Dönem</th><th>Nominal TL</th><th>Reel TL</th><th>Dolar</th><th>Ölçüt: nominal TL</th><th>Ölçüt: reel TL</th><th>Ölçüt: dolar</th></tr></thead>
+    <table class="data st-roomy">
+      <thead><tr><th class="l">Kural</th><th>Nominal TL</th><th>Reel TL</th><th>Dolar</th></tr></thead>
       <tbody>
+      {% if bench_bases %}{% set b = bench_bases %}<tr class="st-bench"><td class="l">{{ bench }}<small>{{ b.start|tarih }} – {{ b.end|tarih }}</small></td><td>{{ b.bench_try|pct }}</td><td>{{ b.bench_real|pct }}</td><td>{{ b.bench_usd|pct }}</td></tr>{% endif %}
       {% for r in rows if r.bases %}{% set b = r.bases %}
         <tr>
-          <td class="l">{{ r.name }}</td>
-          <td>{{ b.start|tarih }} – {{ b.end|tarih }}</td>
-          <td class="{{ b.al_try|sign }}">{{ b.al_try|pct }}</td>
-          <td class="{{ b.al_real|sign }}">{{ b.al_real|pct }}</td>
-          <td class="{{ b.al_usd|sign }}">{{ b.al_usd|pct }}</td>
-          <td class="{{ b.bench_try|sign }}">{{ b.bench_try|pct }}</td>
-          <td class="{{ b.bench_real|sign }}">{{ b.bench_real|pct }}</td>
-          <td class="{{ b.bench_usd|sign }}">{{ b.bench_usd|pct }}</td>
+          <td class="l">{{ r.name }}{% if bench_bases and (b.start != bench_bases.start or b.end != bench_bases.end) %}<small>{{ b.start|tarih }} – {{ b.end|tarih }}; aynı dönemde ölçüt {{ b.bench_try|pct }} / {{ b.bench_real|pct }} / {{ b.bench_usd|pct }}</small>{% endif %}</td>
+          {% for x, y in ((b.al_try, b.bench_try), (b.al_real, b.bench_real), (b.al_usd, b.bench_usd)) %}<td class="{{ (x - y)|sign if x is not none and y is not none }}" title="{{ 'Ölçüt aynı dönemde ' ~ y|pct }}">{{ x|pct }}</td>{% endfor %}
         </tr>
       {% else %}
-        <tr><td class="l muted" colspan="8">Bu dönem için en az bir yıllık sonuç yok.</td></tr>
+        <tr><td class="l muted" colspan="4">Bu dönem için en az bir yıllık sonuç yok.</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
+  <p class="small muted st-gap">Yeşil, aynı dönemde ölçütün önünde; kırmızı gerisinde demektir.</p>
 </section>
 
 <section>
-  <div class="sec-head"><div><h2>Canlı kayıt (ileriye dönük)</h2>
-    <p>Gerçek dış-örneklem testi budur: her yeni veri gününde bütün sinyaller kayıt zamanıyla bir kez yazılır, sonradan değiştirilmez; işlem gününün kapanışından sonra yazılan kayıt sayılmaz. Ufuk dolunca geçmiş testle aynı yöntemle ölçülür.</p></div></div>
-  <form class="controls" method="get" action="/sinyaller">
-    <input type="hidden" name="pazar" value="{{ market }}"><input type="hidden" name="ufuk" value="{{ h }}"><input type="hidden" name="donem" value="{{ period }}">
-    <label class="inline">Sıklık
-      <select name="siklik" onchange="this.form.submit()">
-        {% for k, label in freqs.items() %}<option value="{{ k }}" {{ 'selected' if k == freq }}>{{ label }}</option>{% endfor %}
-      </select>
-    </label>
-  </form>
+  <div class="sec-head"><div><h2>Canlı kayıt</h2>
+    <p>Asıl sınav bu: her günün sinyali o gün kaydedilir, sonradan değiştirilmez ve {{ h }} işlem günü dolunca puanlanır.{% if not scored_live %} Kayıt yeni başladı, sonucu belli olan sinyal henüz yok.{% endif %}</p></div>
+    <form class="controls st-controls" method="get" action="/sinyaller">
+      <input type="hidden" name="pazar" value="{{ market }}"><input type="hidden" name="ufuk" value="{{ h }}"><input type="hidden" name="donem" value="{{ period }}">
+      <label class="inline">Sıklık
+        <select name="siklik" onchange="this.form.submit()">
+          {% for k, label in freqs.items() %}<option value="{{ k }}" {{ 'selected' if k == freq }}>{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+    </form></div>
   <div class="panel flush table-wrap">
-    <table class="data">
-      <thead><tr><th class="l">Strateji</th><th>Kayıt başlangıcı</th><th>Kayıtlı sinyal</th><th>Ufku dolan</th><th>İsabet</th><th>Ort. net fazla</th><th>AL: biten / ort.</th><th>SAT: biten / ort.</th></tr></thead>
+    <table class="data st-roomy">
+      <thead><tr><th class="l">Kural</th><th>Kayıtlı sinyal</th><th>Sonucu belli</th><th>Haklı çıkma</th><th>Piyasaya göre fark</th></tr></thead>
       <tbody>
       {% for r in rows %}{% set lv = r.live.ALL %}
         <tr>
-          <td class="l">{{ r.name }}</td>
-          <td>{{ r.logged.first|tarih if r.logged else '–' }}</td>
-          <td>{{ r.logged.logged if r.logged else 0 }}</td>
-          <td>{{ lv.n if lv else 0 }}</td>
+          <td class="l">{{ r.name }}{% if r.logged %}<small>{{ r.logged.first|tarih }} gününden beri</small>{% endif %}</td>
+          <td>{{ (r.logged.logged if r.logged else 0)|num(0) }}</td>
+          <td>{{ (lv.n if lv else 0)|num(0) }}</td>
           <td>{{ lv.hit|pct(0) if lv and lv.n else '–' }}</td>
-          <td class="{{ lv.avg|sign if lv }}">{{ lv.avg|pct(2) if lv and lv.n else '–' }}</td>
-          <td>{% if r.live.AL and r.live.AL.n %}{{ r.live.AL.n }} / {{ r.live.AL.avg|pct(2) }}{% else %}–{% endif %}</td>
-          <td>{% if r.live.SAT and r.live.SAT.n %}{{ r.live.SAT.n }} / {{ r.live.SAT.avg|pct(2) }}{% else %}–{% endif %}</td>
+          <td class="{{ lv.avg|sign if lv and lv.n }}">{{ lv.avg|pct(2) if lv and lv.n else '–' }}{% if r.live.AL and r.live.AL.n and r.live.SAT and r.live.SAT.n %}<small>AL {{ r.live.AL.avg|pct(2) }}, SAT {{ r.live.SAT.avg|pct(2) }}</small>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="small muted" style="margin-top:6px">Haftalık ve aylık satırlar, günlük kayıtların haftanın ve ayın son kayıtlı gününe süzülmüş hâlidir. Birkaç ay boyunca örnek az olacağından isabet oranı tesadüften ayırt edilemez.</p>
+  <p class="small muted st-gap">Kapanıştan sonra geç yazılan kayıt sayılmaz. İlk aylarda örnek az olacağından sonuç şanstan ayırt edilemez.</p>
 </section>
 
 <section>
-  <div class="sec-head"><div><h2>Bugün AL verenler</h2>
-    <p>Evrendeki hisseler arasından, {{ data_day|tarih }} kapanışıyla. Durumu “İşe yaramadı” olan stratejinin sinyali de gösterilir; karnesiyle birlikte okuyun.</p></div></div>
-  <div class="ins-grid">
-  {% for r in rows if r.picks %}
-    <div class="panel"><p><b>{{ r.name }}</b> <span class="pf-verdict {{ r.status_tone }}">{{ r.status_label }}</span></p>
-      <p class="small">{% for p in r.picks %}<a class="sym" href="/{{ market }}/{{ p.symbol }}#strateji" title="{{ p.why }}">{{ p.symbol }}</a>{{ ', ' if not loop.last }}{% endfor %}</p></div>
-  {% endfor %}
-  </div>
-</section>
-
-<section>
-  <div class="sec-head"><div><h2>Yöntem ve sınırlar</h2></div></div>
+  <details class="st-method"><summary><h2>Yöntem ve sınırlar</h2><span class="st-chev" aria-hidden="true"></span></summary>
   <ul class="small">
     <li><b>İleriye bakma yok.</b> Göstergeler yalnızca geriye bakan pencerelerle hesaplanır; bilanço ve haber yalnızca yayım zamanından sonra kullanılır (BIST 18:00'den, ABD 16:00 New York'tan sonraki yayın ertesi güne işler). Gelecekteki fiyatlar değiştirildiğinde geçmiş sinyallerin değişmediği testle doğrulanır.</li>
     <li><b>Seçim ve test dönemi.</b> {{ holdout|tarih }} ve sonrası hiçbir seçimde kullanılmadı; durum seçim döneminden verilir, test döneminde doğrulanır. Getiri penceresi test dönemine taşan seçim dönemi sinyali atılır.</li>
@@ -175,7 +170,7 @@
     {% if not fundamentals %}<li><b>Kârlılık stratejisi</b> temel veriye dayandığı için, bilanço verisindeki bölünme ve yayın tarihi düzeltmeleri siteye gelene kadar test edilmez.</li>{% endif %}
     <li>Kaynaklar ve beklentiler: <code>docs/STRATEJI_ARASTIRMA.md</code>; kurallar ve yayın kuralı: ADR-042.</li>
   </ul>
-  <p class="small muted" style="margin-top:10px">{% if built_at %}Son güncelleme {{ built_at.strftime('%d.%m.%Y %H:%M') }} TSİ. {% endif %}{{ note }}</p>
+  </details>
 </section>
 {% endif %}
 {% endblock %}

@@ -519,6 +519,27 @@ def test_costs_charged_only_on_changes(evaluated):
     assert kept[0] == 0 and kept[1] > 0
 
 
+def test_basket_waits_in_benchmark_when_rule_is_silent(evaluated):
+    """Kuralın hiç sinyal vermediği pencerede sepet ölçütte bekler; pencere atlanmaz."""
+    con, _ = evaluated
+    rows = report.curves(con, 15)
+    days: dict[str, set[date]] = {}
+    own: dict[tuple[str, str], list[dict]] = {}
+    for r in rows:
+        days.setdefault(r["market"], set()).add(r["d"])
+        own.setdefault((r["strategy"], r["market"]), []).append(r)
+    silent = 0
+    for (_, market), seq in own.items():
+        got = [r["d"] for r in seq]
+        assert got == sorted(d for d in days[market] if d >= got[0])
+        for r in seq:
+            if not r["n_al"]:
+                silent += 1
+                assert r["al"] == r["bench"]
+                assert r["d_in"] and r["d_out"] > r["d_in"]
+    assert silent
+
+
 def test_excess_return_against_benchmark(evaluated):
     con, _ = evaluated
     s, market, k, d, r, b, gross, sig = con.execute(
@@ -778,6 +799,42 @@ def test_missing_signals_say_why(built, client, capsys):
     out = capsys.readouterr().out
     assert "girdi değişmedi" in out
     assert all(f"{m:4s} {k:16s}" in out for k, m in cov)
+
+
+def test_verdict_and_summary_are_plain_and_honest():
+    """Sayfanın başındaki cümle, durumların söylediğinden iyimser olamaz."""
+
+    def row(name: str, status: str, signal: str = "AL") -> dict:
+        return {"name": name, "status": status, "signal": signal}
+
+    none = view.verdict("bist", [row("A", "zayif"), row("B", "zayif"), row("C", "yaramadi")])
+    assert none["title"] == "BIST'te hiçbir kural kanıt eşiğini geçemedi"
+    assert "A ve B" in none["text"] and "şansla" in none["text"]
+    assert [(c["key"], c["n"]) for c in none["counts"]] == [("zayif", 2), ("yaramadi", 1)]
+    assert "hiçbir kural işe" in view.verdict("abd", [row("C", "yaramadi")])["title"]
+    assert "yeterli veri yok" in view.verdict("abd", [row("C", "veri_yok")])["title"]
+    assert "1 kural" in view.verdict("bist", [row("A", "kanit"), row("B", "zayif")])["title"]
+
+    assert "Bugün AL ya da SAT diyen kural yok" in view.card_summary([row("A", "kanit", "BEKLE")])
+    assert "gösteremedi" in view.card_summary([row("A", "yaramadi", "SAT")])
+    assert "güçlü değil" in view.card_summary([row("A", "zayif"), row("B", "kanit", "BEKLE")])
+    assert "güçlü olan: B" in view.card_summary([row("A", "zayif"), row("B", "kanit")])
+
+
+def test_compare_rows_sorted_and_bars_scaled(built):
+    ctx = view.compare("bist", 15, "secim", "gunluk")
+    keys = [
+        (view.STATUS_ORDER.index(r["status"]), -((r["all"] or {}).get("avg") or 0.0))
+        for r in ctx["rows"]
+    ]
+    assert keys == sorted(keys)
+    bars = [r["bar"] for r in ctx["rows"]]
+    assert max(bars) == 1.0 and min(bars) >= 0.0
+
+
+def test_explain_has_no_double_negative():
+    text = view.explain("tsmom", {"score": -0.045})
+    assert text == "12 ay getirisi risksizden %4,5 eksik"
 
 
 def test_card_hidden_when_not_built(tmp_path, monkeypatch):

@@ -446,6 +446,8 @@ Kurallar, eşikler, ufuklar, evren ve maliyetler **değişmedi**; yalnızca BIST
 - **Hacim:** ay başına birkaç arama, istekler arası 3 sn; 2009-06'dan bugüne birkaç yüz istek, bir kez. Günlük çekimde son 14 güne değen ayın listesi. Rapor sayfası indirme sınırı (gecede 2000) değişmedi.
 - Doğrulama: 2026-10, 11 ve 12 gerçek KAP'tan 5 aramayla indirildi; 886 bildirim, 802 ayrı kod (borsada işlem görmeyen ihraççılar ve portföy şirketleri dahil).
 
+**AL sepeti eğrisi (hesap hatası):** kuralın hiç satır üretmediği pencereler (bilanço açıklaması olmayan günler) zincirden düşüyor, para o sürede sıfır getiriyle duruyormuş gibi görünüyordu. Sepet bu pencerelerde de ölçütte bekler (`report._fill_silent`). Karne, t, Deflated Sharpe ve durumlar bu eğriyi kullanmaz; değişmediler.
+
 **Bilerek yapılmayanlar:**
 
 - **BIST kârlılık** raporun içeriğini ister; KAP'ın yük beklentisi (ADR-028) nedeniyle gece sınırı yükseltilmedi. Evrende 20 hissenin güncel içeriği olunca sinyal üretir, karnesi geçmiş doldukça oluşur.
