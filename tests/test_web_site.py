@@ -557,6 +557,18 @@ def test_new_pipeline_columns_appear_only_when_present(client, scratch_site, sit
     assert "Satış büyümesi (12 ay, $)" in client.get(f"/abd/{us[3]['ticker']}").text
 
 
+def test_us_list_shows_head_and_searches_whole_list(client, site, monkeypatch):
+    tickers = webdata.us_tickers()
+    monkeypatch.setattr(main, "US_LIST_LIMIT", 3)
+    page = client.get("/abd").text
+    assert f"{len(tickers)} hissenin sıralamadaki ilk 3 tanesi" in page
+    assert f'href="/abd/{tickers[0]}"' in page and f'href="/abd/{tickers[5]}"' not in page
+    # arama sınırın dışındaki hisseyi de bulur
+    found = client.get("/abd", params={"q": tickers[5].lower()}).text
+    assert f'href="/abd/{tickers[5]}"' in found and f'href="/abd/{tickers[0]}"' not in found
+    assert client.get("/abd", params={"q": "%' OR 1=1 --"}).status_code == 200
+
+
 def test_health_checks_stay_out_of_access_log():
     import logging
 

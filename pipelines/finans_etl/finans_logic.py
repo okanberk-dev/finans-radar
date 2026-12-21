@@ -700,6 +700,7 @@ def price_features(
     df = df.withColumn("high_52w_gap", div(price_col, "_peak") - 1)
     if value_col:
         df = df.withColumn("avg_value_3m", F.avg(value_col).over(w.rowsBetween(-62, 0)))
+        df = df.withColumn("avg_value_20d", F.avg(value_col).over(w.rowsBetween(-19, 0)))
     df = df.withColumn("history_days", F.col("_n"))
     last = Window.partitionBy(key).orderBy(F.col(date_col).desc())
     df = df.withColumn("_last", F.row_number().over(last)).where("_last = 1")
@@ -1417,14 +1418,25 @@ def us_fundamentals(facts: DataFrame) -> DataFrame:
     return tickers.join(flows_wide, "cik", "left").join(stocks_wide, "cik", "left")
 
 
+# ABD likidite süzgeci (ADR-040): son 20 işlem gününün ortalama işlem hacmi ve son kapanış
+US_MIN_VALUE_USD = 5e6
+US_MIN_CLOSE_USD = 1.0
+
+
 def us_screen(
     features: DataFrame,
     fundamentals: DataFrame,
     universe: DataFrame,
     prices: DataFrame | None = None,
+    min_value_usd: float = US_MIN_VALUE_USD,
+    min_close_usd: float = US_MIN_CLOSE_USD,
 ) -> DataFrame:
     """Değer, kalite, büyüme, momentum ve risk skorlarıyla ABD taraması.
 
+    Evren S&P 500, Nasdaq-100, izleme listesi ve Nasdaq dizinindeki diğer adi hisselerdir.
+    Likit hisse: son 20 işlem gününün ortalama işlem hacmi en az `min_value_usd` ve son kapanış
+    en az `min_close_usd`. Skorların yüzdelik sıraları ve `rank` yalnızca likitler arasında
+    hesaplanır (BIST taramasıyla aynı düzen); likit olmayanlar "düşük likidite" uyarısı alır.
     Büyüme skoru son 12 ay satışlarının bir yıl öncesine oranından gelir (nominal USD).
     Fiyat tablosu verilirse son 12 ayın temettü verimi (`dividend_yield`) bilgi sütunu olarak
     eklenir; skorlara katılmaz.
@@ -1465,8 +1477,13 @@ def us_screen(
                 (F.coalesce("lt_debt", F.lit(0)) - F.coalesce("cash", F.lit(0))) / F.col("equity"),
             ),
         )
-        .withColumn("liquid", F.lit(True))
-        .withColumn("max_dd_1y", F.col("max_dd_1y"))
+        .withColumn(
+            "liquid",
+            F.coalesce(
+                (F.col("avg_value_20d") >= min_value_usd) & (F.col("close") >= min_close_usd),
+                F.lit(False),
+            ),
+        )
     )
     p = ["liquid"]
     df = rank_columns(

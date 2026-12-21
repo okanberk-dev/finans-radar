@@ -4,12 +4,18 @@
 <section class="hero">
   <div>
     <h1>{{ title }}</h1>
+    {% if total and total > rows|length %}
+    <p class="muted">{{ total|num(0) }} hissenin {% if query %}"{{ query }}" aramasına uyan {{ rows|length }} tanesi{% else %}sıralamadaki ilk {{ rows|length }} tanesi{% endif %} gösteriliyor. Filtre kutusuna yazıp Enter'a basınca arama bütün listede yapılır. Skorlar yalnızca likit hisseler arasında hesaplanır.</p>
+    {% else %}
     <p class="muted">{{ rows|length }} hisse. Başlığa tıklayarak sıralayın; filtre kutusu sembol ve ad içinde arar. Skorlar yalnızca likit hisseler arasında hesaplanır.</p>
+    {% endif %}
   </div>
 </section>
 <section class="card">
   <div class="toolbar">
-    <input class="filter" data-target="screen" placeholder="Filtrele: sembol veya şirket" value="{{ request.query_params.get('q', '') }}">
+    {% if total is defined %}<form method="get" class="inline-search">{% endif %}
+    <input class="filter" data-target="screen" name="q" placeholder="Filtrele: sembol veya şirket" value="{{ request.query_params.get('q', '') }}">
+    {% if total is defined %}</form>{% endif %}
     <label><input type="checkbox" class="only-liquid" data-target="screen" checked> Yalnızca likit</label>
     {% if market == 'bist' %}<label><input type="checkbox" class="only-xu100" data-target="screen"> Yalnızca BIST 100</label>{% endif %}
   </div>

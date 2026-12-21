@@ -774,6 +774,39 @@ def test_latest_snapshot_keeps_last_run(spark):
     assert sorted(r["symbol"] for r in L.latest_snapshot(df).collect()) == ["ADS", "SAP"]
 
 
+def test_us_screen_liquidity_filter(spark):
+    days = [date(2025, 1, 1) + timedelta(days=i) for i in range(300)]
+    # (sembol, kapanış, günlük işlem hacmi $): son 20 günün ortalaması süzgece girer
+    spec = {"BIG": (50.0, 2e7), "THIN": (50.0, 1e6), "PENNY": (0.5, 5e7), "LATE": (20.0, 1e6)}
+    rows = []
+    for sym, (close, value) in spec.items():
+        for i, d in enumerate(days):
+            v = value
+            if sym == "LATE" and i >= len(days) - 20:
+                v = 1e7  # yalnızca son 20 günde hacim artmış: 3 aylık ortalama değil 20 gün sayılır
+            rows.append((sym, d, close * (1 + 0.001 * i), v))
+    px = spark.createDataFrame(rows, "ticker string, date date, close double, value_traded double")
+    px = px.withColumn("adj_close", F.col("close"))
+    feats = L.price_features(px, "ticker", "date", "adj_close", "value_traded")
+    f = {r["ticker"]: r for r in feats.collect()}
+    assert f["LATE"]["avg_value_20d"] == pytest.approx(1e7)
+    assert f["LATE"]["avg_value_3m"] < 5e6
+    universe = spark.createDataFrame(
+        [("LISTED", s, s, None) for s in spec],
+        "index_code string, symbol string, name string, sector string",
+    )
+    empty = L.us_fundamentals(_us_facts(spark))  # bu sembollerde temel veri yok
+    screen = {r["symbol"]: r for r in L.us_screen(feats, empty, universe).collect()}
+    assert screen["BIG"]["liquid"] and screen["LATE"]["liquid"]
+    assert not screen["THIN"]["liquid"] and not screen["PENNY"]["liquid"]
+    assert {screen["BIG"]["rank"], screen["LATE"]["rank"]} == {1, 2}
+    assert screen["THIN"]["rank"] is None and screen["PENNY"]["rank"] is None
+    assert "düşük likidite" in screen["PENNY"]["warnings"]
+    # eşik parametreyle değişir
+    loose = L.us_screen(feats, empty, universe, min_value_usd=5e5, min_close_usd=0.1)
+    assert all(r["liquid"] for r in loose.collect())
+
+
 US_LISTING_COLS = "symbol string, name string, exchange string, is_etf long"
 
 

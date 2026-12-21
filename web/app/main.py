@@ -805,16 +805,33 @@ US_COLS = [
 US_NEEDS = {"growth_score": "revenue_growth"}
 
 
+# ABD evreni ~5.600 hisse (ADR-040): sayfa sıralamanın başını gösterir, arama tüm listede yapılır
+US_LIST_LIMIT = 1000
+
+
 @app.get("/abd", response_class=HTMLResponse)
-def us_list(request: Request) -> HTMLResponse:
-    rows = db.rows("SELECT * FROM us_screen ORDER BY rank NULLS LAST") if _need("us_screen") else []
+def us_list(request: Request, q: str = "") -> HTMLResponse:
+    rows: list[dict] = []
+    total = 0
+    q = q.strip()[:40]
+    if _need("us_screen"):
+        total = db.one("SELECT count(*) AS n FROM us_screen")["n"]
+        where, params = "", []
+        if q:
+            where, params = "WHERE ticker ILIKE ? OR name ILIKE ?", [f"%{q}%"] * 2
+        rows = db.rows(
+            f"SELECT * FROM us_screen {where} ORDER BY rank NULLS LAST, ticker LIMIT {US_LIST_LIMIT}",
+            params,
+        )
     return render(
         request,
         "list.html",
         rows=rows,
+        total=total,
+        query=q,
         cols=visible_cols(US_COLS, rows, US_NEEDS),
         market="abd",
-        title="ABD tarama (S&P 500 + Nasdaq-100)",
+        title="ABD tarama (tüm adi hisseler)",
         link_prefix="/abd/",
     )
 
