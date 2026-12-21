@@ -64,6 +64,27 @@ AI_MAX_CANDIDATES = int(os.environ.get("AI_MAX_CANDIDATES", "5") or 0)
 # Seans içi tetik seviyesi aşılınca yapılan yeniden değerlendirmenin günlük sınırı
 AI_MAX_RELOOKS = int(os.environ.get("AI_MAX_RELOOKS", "2") or 0)
 
+# Haber puanı (ADR-042 haber_llm): KAP özel durum açıklaması / SEC 8-K, Claude ile -1..+1.
+# Varsayılan açık, kapsam yalnızca portföy ve izleme listesi (kullanıcı kararı, 2026-12-21).
+# Harcama AI_DAILY_BUDGET_USD tavanının içindedir (Claude sinyalleriyle ortak defter,
+# ai_jobs.json); tavan 0 ya da boşsa yine istek gitmez. NEWS_LLM_ENABLED=0 kapatır.
+NEWS_LLM_ENABLED = os.environ.get("NEWS_LLM_ENABLED", "1").strip().lower() in ("1", "true", "evet")
+# portfoy: portföy ve izleme listesi (WATCHLIST_US dahil); likit: bütçe kalırsa ayrıca likit evren
+NEWS_LLM_SCOPE = os.environ.get("NEWS_LLM_SCOPE", "portfoy").strip().lower()
+# Puanlanan pazarlar; boşsa AI_MARKETS ile aynı (BIST Claude için şimdilik kapalı, ADR-040)
+NEWS_LLM_MARKETS = tuple(
+    m
+    for m in (
+        x.strip().lower()
+        for x in (os.environ.get("NEWS_LLM_MARKETS", "") or ",".join(AI_MARKETS)).split(",")
+    )
+    if m in ("abd", "bist")
+)
+# Haberin en fazla bu kadar saat önce yayımlanmış olması gerekir (geçmiş haber puanlanmaz)
+NEWS_LLM_MAX_AGE_HOURS = float(os.environ.get("NEWS_LLM_MAX_AGE_HOURS", "48") or 48)
+# Ortak tavanın içinde haber puanına ayrılan günlük üst sınır (USD); Claude sinyallerine yer kalır
+NEWS_LLM_DAILY_USD = float(os.environ.get("NEWS_LLM_DAILY_USD", "0.25") or 0)
+
 
 def databricks_configured() -> bool:
     return bool(DATABRICKS_HOST and DATABRICKS_TOKEN and DATABRICKS_WAREHOUSE_ID)

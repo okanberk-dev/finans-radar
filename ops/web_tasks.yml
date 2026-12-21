@@ -42,3 +42,15 @@ tasks:
     # Strateji sinyalleri ve karne (ADR-042). Senkron bitince site de başlatır; bu görev yedektir.
     # Kilit dosyası iki çalıştırmanın üst üste binmesini önler. Bellek: STRATEGY_DUCKDB_MEMORY
     # (320MB), tek iş parçacığı. İleriye dönük kayıt her yeni veri gününde bir kez yazılır.
+
+  - name: haber-puani
+    cron: "50 6-21 * * *"        # her gün 09:50-00:50 TSİ saat başı (KAP gün içi, SEC 8-K NY akşamı)
+    command: python -m app.news_llm
+    timeout: 300
+    # Haber puanı (ADR-042 haber_llm): yeni KAP özel durum açıklamaları ve SEC 8-K başvuruları
+    # Claude Haiku 5.5 ile -1..+1 (Batch API). Varsayılan açık; NEWS_LLM_ENABLED=0 iken istek
+    # atmaz ("kapalı"). Yalnızca puanlayıcı açıldıktan sonra ve son 48 saatte yayımlanan haberler; her
+    # haber bir kez. Önce portföy, sonra izleme listesi (NEWS_LLM_SCOPE=likit: bütçe kalırsa
+    # likit evren). Harcama Claude sinyalleriyle ortak günlük tavanın (AI_DAILY_BUDGET_USD) içinde,
+    # ayrıca NEWS_LLM_DAILY_USD (0,25) ile sınırlı; claude-sinyal ile aynı kilidi kullanır, bu
+    # yüzden :20'den ayrı dakikada. Sonuç gelince hisse ve portföy kartındaki sinyal tazelenir.

@@ -19,10 +19,11 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -46,6 +47,9 @@ TABLES = (
     "strat_paper_karne",
     "strat_paper_stock",
 )
+# haber_llm'in son veri günündeki sinyalleri (kartlar için). Motor çıktısı değildir: her derlemede
+# ve haber puanı geldiğinde (app.news_llm) yeniden yazılır, TABLES'ta yoktur.
+NEWS = "strat_news"
 MEMORY = os.environ.get("STRATEGY_DUCKDB_MEMORY", "320MB")
 THREADS = int(os.environ.get("STRATEGY_DUCKDB_THREADS", "1") or 1)
 # Alt süreçte sitenin kendi bağlantısı (eğriler, Claude isabeti) küçük tutulur
@@ -232,6 +236,10 @@ def build(
         else:
             out = _build(data_dir, step, fp, now, extra)
         try:
+            refresh_news(data_dir)
+        except Exception:
+            log.exception("haber sinyali tablosu kurulamadı")
+        try:
             refresh_ai_accuracy(data_dir)
         except Exception:
             log.exception("Claude isabet önbelleği kurulamadı")
@@ -278,6 +286,8 @@ def _build(
         stock = report.stock_table(con, step)
         lap("hisse")
         latest = latest_rows(con)
+        if extra is None:
+            extra = _news_extra(con, data_dir, latest, inputs["portfolio"])
         recorded = paper.record(con, data_dir, inputs["portfolio"], extra=extra, now=now, step=step)
         scored = paper.score(con, data_dir)
         lap("kayit")
@@ -313,6 +323,95 @@ def _build(
     meta["built_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     write_json(data_dir / META, meta)
     return meta
+
+
+# ------------------------------------------------------------------ haber puanı (haber_llm)
+def trading_days(data_dir: Path, markets: list[str], since: date) -> dict[str, list[date]]:
+    """Pazarların işlem günleri: motorun takvimiyle aynı kaynak (ölçüt sepetinin günleri)."""
+    out: dict[str, list[date]] = {}
+    con = duckdb.connect()
+    try:
+        for m in markets:
+            if m not in R.MARKETS:
+                continue
+            p = data_dir / f"{R.MARKETS[m].bench}.parquet"
+            if not p.exists():
+                continue
+            out[m] = [
+                r[0]
+                for r in con.execute(
+                    f"SELECT DISTINCT CAST(date AS DATE) FROM read_parquet('{p.as_posix()}') "
+                    "WHERE idx > 0 AND CAST(date AS DATE) >= ? ORDER BY 1",
+                    [since],
+                ).fetchall()
+            ]
+    finally:
+        con.close()
+    return out
+
+
+def news_rows(
+    data_dir: Path,
+    latest: dict[str, date],
+    universe: set[tuple[str, str]] | None = None,
+    portfolio: dict[str, set[str]] | None = None,
+    detail: bool = False,
+) -> list[dict[str, Any]]:
+    """Son veri günü için haber_llm satırları (``app.news_llm.paper_rows``)."""
+    from .. import news_llm
+
+    days = {m: d for m, d in latest.items() if isinstance(d, date)}
+    if not days or not (data_dir / news_llm.SCORES).exists():
+        return []
+    cals = trading_days(data_dir, list(days), min(days.values()) - timedelta(days=40))
+    return news_llm.paper_rows(
+        data_dir, days, cals, universe=universe, portfolio=portfolio, detail=detail
+    )
+
+
+def _news_extra(
+    con,  # type: ignore[no-untyped-def]
+    data_dir: Path,
+    latest: list[dict[str, Any]],
+    portfolio: dict[str, set[str]],
+) -> list[dict[str, Any]]:
+    """İleriye dönük kayda eklenecek haber_llm satırları; hata derlemeyi bozmaz."""
+    try:
+        days = dict(
+            con.execute("SELECT market, max(d) FROM sig WHERE is_latest GROUP BY 1").fetchall()
+        )
+        universe = {(r["market"], r["symbol"]) for r in latest if r.get("in_universe")}
+        return news_rows(data_dir, days, universe, portfolio)
+    except Exception:
+        log.exception("haber sinyalleri kayda eklenemedi")
+        return []
+
+
+def refresh_news(data_dir: Path | None = None) -> int:
+    """``strat_news.parquet``: son derlemenin veri günündeki haber_llm sinyalleri, gerekçe ve
+    haber günüyle (hisse ve portföy kartı). Puan dosyası yoksa ve tablo da yoksa yazılmaz."""
+    data_dir = data_dir or config.DATA_DIR
+    path = data_dir / f"{NEWS}.parquet"
+    latest: dict[str, date] = {}
+    for m, d in (read_meta(data_dir).get("latest") or {}).items():
+        try:
+            latest[m] = date.fromisoformat(str(d)[:10])
+        except ValueError:
+            continue
+    universe: set[tuple[str, str]] = set()
+    lp = data_dir / "strat_latest.parquet"
+    if lp.exists():
+        t = pq.read_table(lp)
+        if {"market", "symbol", "in_universe"} <= set(t.column_names):
+            universe = {
+                (r["market"], r["symbol"])
+                for r in t.select(["market", "symbol", "in_universe"]).to_pylist()
+                if r["in_universe"]
+            }
+    rows = news_rows(data_dir, latest, universe, detail=True)
+    if rows or path.exists():
+        write_table(path, rows)
+    return len(rows)
 
 
 # ------------------------------------------------------------------ Claude isabeti önbelleği
