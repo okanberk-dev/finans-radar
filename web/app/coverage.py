@@ -38,6 +38,7 @@ KNOWN: dict[str, tuple[str, str | None, str | None]] = {
     "evds_latest": ("EVDS son değerler", None, None),
     "bist_ew": ("BIST piyasa vekili (türetilmiş)", "date", None),
     "us_ew": ("ABD piyasa vekili (türetilmiş)", "date", None),
+    "sp500_daily": ("S&P 500 endeksi (FRED, günlük)", "date", None),
     "bt_monthly": ("Strateji testi (türetilmiş)", "month", "strategy"),
     "dax_annual": ("DAX yıllık kapanış", None, None),
 }

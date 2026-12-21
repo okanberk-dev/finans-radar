@@ -70,6 +70,11 @@ TABLES: dict[str, str] = {
     "policy_rates": f"SELECT date, rate_type, borrowing, lending FROM {C}.silver.policy_rates",
     "evds_latest": f"SELECT * FROM {C}.gold.evds_latest",
     "us_exchange": f"SELECT symbol, exchange FROM {C}.silver.us_listings",
+    # Claude sinyallerinin ileriye dönük isabeti için ölçüt (ADR-040): S&P 500 fiyat endeksi
+    "sp500_daily": (
+        f"SELECT date, value AS close FROM {C}.silver.fred_series "
+        "WHERE series_id = 'SP500' AND value IS NOT NULL"
+    ),
     "de_universe": f"SELECT * FROM {C}.silver.de_universe",
     "dax_annual": f"SELECT * FROM {C}.silver.dax_annual",
     # Haber akışı: KAP bildirimleri ve SEC başvuruları
