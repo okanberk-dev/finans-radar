@@ -20,9 +20,9 @@ PRIMARY_H = 15  # Sharpe, düşüş, Deflated Sharpe ve PBO bu ufukta (adımla �
 LAG = 1  # sinyal t kapanışında, işlem t+1 kapanışında
 RECENT_YEARS = 5  # kartta gösterilen karne dönemi
 STEP_DAYS = int(os.environ.get("STRATEGY_STEP_DAYS", "15") or 15)
-# Temel veriye dayalı stratejiler (kârlılık), diğer PR'daki SEC/KAP ve bölünme düzeltmeleri
-# birleşince açılır (ADR-042).
-FUNDAMENTALS = os.environ.get("STRATEGY_FUNDAMENTALS", "0").strip() in ("1", "true", "evet")
+# Temel veriye dayalı stratejiler (kârlılık): SEC/KAP ve bölünme düzeltmeleri (#6, ADR-041)
+# birleştiği için varsayılan açık; "0" ile kapatılabilir (ADR-042 Değişiklik 1).
+FUNDAMENTALS = os.environ.get("STRATEGY_FUNDAMENTALS", "1").strip() not in ("0", "false", "hayir")
 
 QUINTILE = 0.2  # kesitsel stratejilerde AL en üst, SAT en alt %20
 STALE_REPORT_DAYS = 460
@@ -229,6 +229,7 @@ STATUS = {
     "yaramadi": ("İşe yaramadı", "neg"),
     "yetersiz": ("Yetersiz veri", ""),
     "beklemede": ("Temel veri bekleniyor", ""),
+    "veri_yok": ("Veri yok", ""),
     "ileriye": ("Yalnızca ileriye dönük", ""),
 }
 

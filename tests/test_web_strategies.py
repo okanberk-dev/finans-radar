@@ -43,6 +43,22 @@ def _copy(src: Path, dst: Path) -> Path:
     return dst
 
 
+def _with_gpa(folder: Path) -> Path:
+    """Sentetik bilançoya brüt kâr, toplam varlık ve düzen ekler (BBB02 banka)."""
+    _rewrite(
+        folder,
+        "kap_fundamentals",
+        """
+        SELECT *, equity_parent * (0.05 + (hash(symbol || CAST(report_end AS VARCHAR)) % 97) / 400)
+                    AS gross_profit_ann,
+               equity_parent * 2.5 AS total_assets,
+               CASE WHEN symbol = 'BBB02' THEN 'bank' ELSE 'general' END AS layout
+        FROM t
+        """,
+    )
+    return folder
+
+
 def _signals(folder: Path, step: int = 15) -> dict[tuple, tuple]:
     con = engine.connect(folder, "256MB", 1)
     engine.run_all(con, step, RF)
@@ -71,9 +87,11 @@ def _rewrite(folder: Path, table: str, sql: str) -> None:
 CUT = date(2025, 6, 30)
 
 
-def test_future_prices_do_not_change_past_signals(site, tmp_path):
-    base = _signals(_copy(site, tmp_path / "a"))
-    b = _copy(site, tmp_path / "b")
+def test_future_prices_do_not_change_past_signals(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "FUNDAMENTALS", True)
+    base = _signals(_with_gpa(_copy(site, tmp_path / "a")))
+    assert any(k[0] == "karlilik" for k in base)
+    b = _with_gpa(_copy(site, tmp_path / "b"))
     # Kesimden sonraki bütün fiyatlar, hacimler ve ölçüt rastgele bozulur
     for table, key, value in (
         ("bist_prices", "symbol", "traded_value"),
@@ -107,9 +125,10 @@ def test_future_prices_do_not_change_past_signals(site, tmp_path):
     assert after
 
 
-def test_truncating_future_keeps_past_signals(site, tmp_path):
-    base = _signals(_copy(site, tmp_path / "a"))
-    b = _copy(site, tmp_path / "b")
+def test_truncating_future_keeps_past_signals(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "FUNDAMENTALS", True)
+    base = _signals(_with_gpa(_copy(site, tmp_path / "a")))
+    b = _with_gpa(_copy(site, tmp_path / "b"))
     for table in ("bist_prices", "us_prices", "bist_ew", "us_ew"):
         _rewrite(b, table, f"SELECT * FROM t WHERE date <= DATE '{CUT}'")
     # Kesimden sonra yayımlanan bilanço ve 8-K'ler de yok
@@ -118,6 +137,37 @@ def test_truncating_future_keeps_past_signals(site, tmp_path):
     # Değerlendirme günleri (ızgara sabit başlangıca bağlı) birebir aynı
     past = {k: v for k, v in base.items() if k[2] <= CUT and v[3]}
     assert past and {k: v for k, v in cut.items() if k[2] <= CUT and v[3]} == past
+
+
+def test_profitability_uses_only_published_reports(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "FUNDAMENTALS", True)
+    folder = _with_gpa(_copy(site, tmp_path / "f"))
+    con = engine.connect(folder, "256MB", 1)
+    engine.run_all(con, 1, RF, ["bist"])
+    assert not con.execute("SELECT count(*) FROM sig WHERE s = 'karlilik' AND k = 'BBB02'").fetchone()[0]
+    fund = con.execute(
+        "SELECT publish_ts, gross_profit_ann / total_assets FROM kap_fundamentals "
+        "WHERE symbol = 'AAA01' ORDER BY publish_ts"
+    ).fetchall()
+    rows = con.execute(
+        "SELECT d, score, xd FROM sig WHERE s = 'karlilik' AND k = 'AAA01' ORDER BY d"
+    ).fetchall()
+    assert len(rows) > 500
+    for d, score, xd in rows:
+        close = datetime(d.year, d.month, d.day, 18)
+        known = [(ts, v) for ts, v in fund if ts < close]
+        assert known, d
+        ts, v = known[-1]
+        assert score == pytest.approx(v) and xd == ts.date()
+        assert (d - ts.date()).days <= R.STALE_REPORT_DAYS
+    # Yayımlandığı günün kapanışından önceki gün eski rapor geçerli
+    ts, v = fund[3]
+    prev = con.execute(
+        "SELECT score FROM sig WHERE s = 'karlilik' AND k = 'AAA01' AND d < ? ORDER BY d DESC LIMIT 1",
+        [ts.date()],
+    ).fetchone()[0]
+    assert prev == pytest.approx(fund[2][1])
+    con.close()
 
 
 # ----------------------------------------------------------------- haber zamanlaması
@@ -490,14 +540,14 @@ def test_card_matches_tables(built):
     keys = [r["key"] for r in c["rows"]]
     assert keys[0] == "trend" and "karlilik" in keys
     kar = next(r for r in c["rows"] if r["key"] == "karlilik")
-    assert kar["status"] == "beklemede"  # temel veri düzeltmesi bekleniyor
+    assert kar["status"] == "veri_yok"  # sentetik bilançoda brüt kâr ve varlık sütunu yok
     trend = next(r for r in c["rows"] if r["key"] == "trend")
     assert trend["signal"] in R.SIGNALS and trend["record"].startswith("Son 5 yılda")
     assert view.card("bist", "YOK99")["rows"]  # bilinmeyen hisse: satırlar sinyalsiz
     pf = view.portfolio_card([("bist", "AAA01"), ("abd", "U000")])
     assert [r["symbol"] for r in pf["rows"]] == ["AAA01", "U000"]
     cell = {c["key"]: c for c in pf["rows"][1]["cells"]}
-    assert "karlilik" not in cell  # kapalı strateji sütunu yok
+    assert cell["karlilik"]["na"]  # kârlılık yalnızca BIST'te
 
 
 def test_card_hidden_when_not_built(tmp_path, monkeypatch):

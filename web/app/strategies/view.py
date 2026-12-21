@@ -108,6 +108,9 @@ def status_of(key: str, market: str) -> str:
         return "ileriye"
     if s.fundamentals and not R.FUNDAMENTALS:
         return "beklemede"
+    available = (meta().get("available") or {}).get(market)
+    if available is not None and key not in available:
+        return "veri_yok"  # ör. bilanço tablosunda gerekli sütunlar yok
     return _status().get((key, market), "yetersiz")
 
 
