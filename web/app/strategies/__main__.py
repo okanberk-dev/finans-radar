@@ -14,6 +14,7 @@ import sys
 
 from .. import config
 from . import build as B
+from . import diagnose, view
 
 
 def _calistir(args: argparse.Namespace) -> int:
@@ -24,6 +25,9 @@ def _calistir(args: argparse.Namespace) -> int:
             {k: meta.get(k) for k in keep if k in meta}, ensure_ascii=False, default=str, indent=1
         )
     )
+    # Zamanlanmış görevin çıktısı canlı durumu göstersin: hangi strateji çalışıyor, hangisi neden
+    # çalışmıyor (derleme atlanmış olsa da son derlemenin karnesi)
+    print("\n".join(diagnose.summary(meta, view._table("strat_karne"))))
     return 1 if meta.get("error") else 0
 
 

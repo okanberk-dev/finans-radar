@@ -17,7 +17,7 @@
         <tr>
           <td class="l"><a class="sym" href="{{ r.href }}">{{ r.symbol }}</a> <small class="muted">{{ 'BIST' if r.market == 'bist' else 'ABD' }}</small></td>
           {% for x in r.cells %}
-          <td>{% if x.na %}<span class="muted">·</span>{% elif x.signal %}<span class="pf-verdict {{ x.tone }}" title="{{ x.why }}{% if x.status_label %} · {{ x.status_label }}{% endif %}">{{ x.signal }}</span>{% else %}<span class="muted" title="Kuralın gerektirdiği geçmiş yok">–</span>{% endif %}</td>
+          <td>{% if x.na %}<span class="muted">·</span>{% elif x.signal %}<span class="pf-verdict {{ x.tone }}" title="{{ x.why }}{% if x.status_label %} · {{ x.status_label }}{% endif %}">{{ x.signal }}</span>{% else %}<span class="muted" title="{{ x.why }}">–</span>{% endif %}</td>
           {% endfor %}
           <td>{{ r.backed_al }} / {{ r.backed_sat }}</td>
         </tr>
@@ -25,6 +25,6 @@
       </tbody>
     </table>
   </div>
-  <p class="small muted" style="margin-top:8px">“·” stratejinin o pazarda uygulanmadığını, “–” kuralın gerektirdiği geçmişin olmadığını gösterir. Sinyalin üzerine gelince dayandığı sayı ve stratejinin durumu görünür. {% if c.built_at %}Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %} {{ c.note }}</p>
+  <p class="small muted" style="margin-top:8px">“·” stratejinin o pazarda uygulanmadığını, “–” o hissede sinyal olmadığını gösterir. Üzerine gelince sinyalin dayandığı sayı ve stratejinin durumu ya da sinyalin neden olmadığı görünür. {% if c.built_at %}Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %} {{ c.note }}</p>
   {% endif %}
 </section>

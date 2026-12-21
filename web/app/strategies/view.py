@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 
 from .. import config
 from . import build as B
-from . import paper
+from . import diagnose, paper
 from . import registry as R
 
 log = logging.getLogger(__name__)
@@ -112,6 +112,18 @@ def status_of(key: str, market: str) -> str:
     if available is not None and key not in available:
         return "veri_yok"  # ör. bilanço tablosunda gerekli sütunlar yok
     return _status().get((key, market), "yetersiz")
+
+
+def _coverage() -> dict[tuple[str, str], dict[str, Any]]:
+    return {(r["strategy"], r["market"]): r for r in meta().get("coverage", [])}
+
+
+def why_none(key: str, market: str) -> str:
+    """Bir hissede sinyal yoksa nedeni: strateji o pazarda hiç üretmiyorsa onun nedeni."""
+    c = _coverage().get((key, market)) or {}
+    if c.get("reason") and not c.get("latest"):
+        return c["reason"]
+    return diagnose.STOCK_REASON.get(key, "")
 
 
 def _ts(text: str | None) -> datetime | None:
@@ -242,7 +254,7 @@ def _card(market: str, symbol: str) -> dict[str, Any]:
                 "rule": st.rule,
                 "signal": signal,
                 "tone": R.TONES.get(signal or "", ""),
-                "why": explain(key, sig),
+                "why": explain(key, sig) if sig else why_none(key, market),
                 "meaning": (st.al if signal == "AL" else st.sat if signal == "SAT" else ""),
                 "status": status,
                 "status_label": R.STATUS[status][0],
@@ -297,7 +309,7 @@ def _portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any]:
                     "key": k,
                     "signal": sig["signal"] if sig else None,
                     "tone": R.TONES.get(sig["signal"], "") if sig else "",
-                    "why": explain(k, sig),
+                    "why": explain(k, sig) if sig else why_none(k, market),
                     "na": not ok,
                     "status": st,
                     "status_label": R.STATUS[st][0] if st else "",
@@ -400,6 +412,7 @@ def compare(
         if r["signal"] == "AL":
             picks[r["strategy"]].append(r)
     rows = []
+    cover = _coverage()
     for key, st in R.STRATEGIES.items():
         if market not in st.markets:
             continue
@@ -426,6 +439,7 @@ def compare(
                 "status": status,
                 "status_label": R.STATUS[status][0],
                 "status_tone": R.STATUS[status][1],
+                "reason": (cover.get((key, market)) or {}).get("reason"),
                 "all": both,
                 "al": al,
                 "sat": sat,

@@ -26,7 +26,7 @@
       {% for r in c.rows %}
         <tr>
           <td class="l"><b>{{ r.name }}</b><br><span class="pf-verdict {{ r.status_tone }} strat-status">{{ r.status_label }}</span></td>
-          <td class="l">{% if r.signal %}<span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span>{% else %}<span class="muted">veri yetersiz</span>{% endif %}
+          <td class="l">{% if r.signal %}<span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span>{% else %}<span class="muted">sinyal yok</span>{% endif %}
             {% if r.why %}<br><small class="muted">{{ r.why }}</small>{% endif %}</td>
           <td class="l strat-record"><small>{{ r.record }}</small></td>
           <td>{% if r.own and r.own.follow_cagr is not none %}<span class="{{ r.own.follow_cagr|sign }}">{{ r.own.follow_cagr|pct }}</span> / <span class="{{ r.own.hold_cagr|sign }}">{{ r.own.hold_cagr|pct }}</span><br><small class="muted">{{ r.own.switches or 0 }} geçiş</small>{% else %}<span class="muted">–</span>{% endif %}</td>

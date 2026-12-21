@@ -49,7 +49,7 @@
       {% for r in rows %}{% set a = r.all or {} %}
         <tr class="{{ 'sub' if not r.all }}">
           <td class="l"><b>{{ r.name }}</b><br><small class="muted">{{ r.rule }}</small></td>
-          <td class="l"><span class="pf-verdict {{ r.status_tone }}">{{ r.status_label }}</span></td>
+          <td class="l"><span class="pf-verdict {{ r.status_tone }}">{{ r.status_label }}</span>{% if r.all and r.reason %}<br><small class="muted">{{ r.reason }}</small>{% endif %}</td>
           {% if r.all %}
           <td>{{ a.n|num(0) }}</td>
           <td>{{ a.hit|pct(0) }}</td>
@@ -63,7 +63,7 @@
           <td>{{ r.dsr|num(2) }}</td>
           <td>{{ a.trades_py|num(1) }}</td>
           {% else %}
-          <td colspan="11" class="l muted">{% if r.status == 'ileriye' %}Geçmişte test edilmez: {{ r.evidence }}{% elif r.status == 'beklemede' %}Temel veriye dayanır; bilanço verisindeki bölünme ve yayın tarihi düzeltmeleri birleşince test edilecek.{% else %}Bu dönemde sonuç yok.{% endif %}</td>
+          <td colspan="11" class="l muted">{% if r.status == 'ileriye' %}Geçmişte test edilmez: {{ r.evidence }}{% elif r.status == 'beklemede' %}Temel veriye dayanır; bilanço verisindeki bölünme ve yayın tarihi düzeltmeleri birleşince test edilecek.{% else %}{{ r.reason or 'Bu dönemde sonuç yok.' }}{% endif %}</td>
           {% endif %}
           <td>{% if r.today %}<span class="pos">{{ r.today.AL or 0 }}</span> / <span class="neg">{{ r.today.SAT or 0 }}</span> / {{ r.today.BEKLE or 0 }}{% else %}–{% endif %}</td>
         </tr>

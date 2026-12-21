@@ -59,6 +59,25 @@ def _with_gpa(folder: Path) -> Path:
     return folder
 
 
+def _with_report_dates(folder: Path) -> Path:
+    """Rapor takvimi (ADR-043): bilanço içeriği inmemiş hisseler dahil, üç ayda bir yayım."""
+    con = duckdb.connect()
+    con.execute(
+        f"""
+        COPY (
+          SELECT s.symbol, year(q) AS year, quarter(q) AS period,
+                 CAST(q + INTERVAL 40 DAY + INTERVAL (hash(s.symbol) % 9) DAY
+                      + INTERVAL 19 HOUR AS TIMESTAMP) AS publish_ts, 1 AS filings
+          FROM (SELECT DISTINCT symbol FROM read_parquet('{folder / "bist_prices.parquet"}')) s,
+               (SELECT unnest(generate_series(DATE '2012-03-31', DATE '2026-09-30',
+                                              INTERVAL 3 MONTH)) AS q)
+        ) TO '{folder / "kap_report_dates.parquet"}' (FORMAT parquet)
+        """
+    )
+    con.close()
+    return folder
+
+
 def _signals(folder: Path, step: int = 15) -> dict[tuple, tuple]:
     con = engine.connect(folder, "256MB", 1)
     engine.run_all(con, step, RF)
@@ -87,9 +106,21 @@ CUT = date(2025, 6, 30)
 
 def test_future_prices_do_not_change_past_signals(site, tmp_path, monkeypatch):
     monkeypatch.setattr(R, "FUNDAMENTALS", True)
-    base = _signals(_with_gpa(_copy(site, tmp_path / "a")))
+    base = _signals(_with_report_dates(_with_gpa(_copy(site, tmp_path / "a"))))
     assert any(k[0] == "karlilik" for k in base)
-    b = _with_gpa(_copy(site, tmp_path / "b"))
+    assert sum(k[0] == "bilanco_kaymasi" and k[1] == "bist" for k in base) > 100
+    b = _with_report_dates(_with_gpa(_copy(site, tmp_path / "b")))
+    # Kesimden sonraki rapor takvimi de bozulur: kaymış zamanlar ve eski dönemlerin düzeltmeleri
+    _rewrite(
+        b,
+        "kap_report_dates",
+        f"""
+        SELECT * REPLACE (CASE WHEN publish_ts > TIMESTAMP '{CUT}'
+                          THEN publish_ts + INTERVAL 11 DAY ELSE publish_ts END AS publish_ts) FROM t
+        UNION ALL
+        SELECT * REPLACE (TIMESTAMP '{CUT}' + INTERVAL 20 DAY AS publish_ts) FROM t WHERE year < 2025
+        """,
+    )
     # Kesimden sonraki bütün fiyatlar, hacimler ve ölçüt rastgele bozulur
     for table, _key, value in (
         ("bist_prices", "symbol", "traded_value"),
@@ -125,12 +156,13 @@ def test_future_prices_do_not_change_past_signals(site, tmp_path, monkeypatch):
 
 def test_truncating_future_keeps_past_signals(site, tmp_path, monkeypatch):
     monkeypatch.setattr(R, "FUNDAMENTALS", True)
-    base = _signals(_with_gpa(_copy(site, tmp_path / "a")))
-    b = _with_gpa(_copy(site, tmp_path / "b"))
+    base = _signals(_with_report_dates(_with_gpa(_copy(site, tmp_path / "a"))))
+    b = _with_report_dates(_with_gpa(_copy(site, tmp_path / "b")))
     for table in ("bist_prices", "us_prices", "bist_ew", "us_ew"):
         _rewrite(b, table, f"SELECT * FROM t WHERE date <= DATE '{CUT}'")
     # Kesimden sonra yayımlanan bilanço ve 8-K'ler de yok
-    _rewrite(b, "kap_fundamentals", f"SELECT * FROM t WHERE publish_ts <= TIMESTAMP '{CUT}'")
+    for table in ("kap_fundamentals", "kap_report_dates"):
+        _rewrite(b, table, f"SELECT * FROM t WHERE publish_ts <= TIMESTAMP '{CUT}'")
     cut = _signals(b)
     # Değerlendirme günleri (ızgara sabit başlangıca bağlı) birebir aynı
     past = {k: v for k, v in base.items() if k[2] <= CUT and v[3]}
@@ -345,6 +377,47 @@ def test_news_after_close_moves_to_next_day(tmp_path):
     # Her durumda sinyal günü haberin yayımlandığı günden sonra
     for k, (d0, sd) in {**us, **bist}.items():
         assert sd > d0, k
+
+
+def test_bist_events_from_report_calendar(tmp_path):
+    """Takvim içeriği inmemiş şirketi de kapsar; aynı dönemin düzeltmesi yeni açıklama değildir."""
+    folder = _events_folder(tmp_path / "ev")
+    con = duckdb.connect()
+    con.execute(
+        f"""
+        COPY (SELECT * FROM (VALUES
+          ('A', 2023, 4, TIMESTAMPTZ '2024-02-05 14:59:00+00'),  -- 17:59 TSİ
+          ('B', 2023, 4, TIMESTAMPTZ '2024-02-05 15:30:00+00'),  -- 18:30 TSİ
+          ('E', 2023, 4, TIMESTAMPTZ '2024-03-01 09:00:00+00')
+        ) v(symbol, year, period, publish_ts)) TO '{folder}/kap_report_dates.parquet'
+        """
+    )
+    con.execute(
+        f"""
+        COPY (SELECT * FROM (VALUES
+          ('A', 2023, 4, TIMESTAMP '2024-03-11 10:00:00'),  -- düzeltme: ilk yayım geçerli
+          ('C', 2023, 4, TIMESTAMP '2024-02-10 09:00:00'),  -- takvimde yok, içeriği var
+          ('B', NULL, NULL, TIMESTAMP '2024-04-01 10:00:00')  -- dönemi bilinmeyen: ayrı açıklama
+        ) v(symbol, year, period, publish_ts)) TO '{folder}/kap_fundamentals.parquet'
+        """
+    )
+    con.close()
+    con = engine.connect(folder, "128MB", 1)
+    run = engine.MarketRun(con, R.MARKETS["bist"], 15)
+    run.calendar()
+    assert run.events()
+    got = con.execute("SELECT k, day0_d, sig_d FROM ev_bist ORDER BY k, day0_d").fetchall()
+    con.close()
+    assert got == [
+        ("A", date(2024, 2, 5), date(2024, 2, 6)),
+        ("B", date(2024, 2, 6), date(2024, 2, 7)),
+        ("B", date(2024, 4, 1), date(2024, 4, 2)),
+        ("C", date(2024, 2, 12), date(2024, 2, 13)),
+        ("E", date(2024, 3, 1), date(2024, 3, 4)),
+    ]
+    # Yalnızca takvim varken de çalışır
+    (folder / "kap_fundamentals.parquet").unlink()
+    assert set(_event_days(folder, "bist")) == {"A", "B", "E"}
 
 
 def test_pead_signal_starts_after_event(built):
@@ -672,6 +745,36 @@ def test_card_matches_tables(built):
     # sec_pit tablosu yok, bu yüzden sinyal yok ve durum "Veri yok"
     assert not cell["karlilik"]["na"] and cell["karlilik"]["signal"] is None
     assert cell["karlilik"]["status"] == "veri_yok"
+
+
+def test_missing_signals_say_why(built, client, capsys):
+    """Sinyal üretmeyen strateji nedenini söyler: sayfada, kartta ve görev çıktısında."""
+    from app.strategies import __main__ as cli
+    from app.strategies import diagnose
+
+    cov = {(c["strategy"], c["market"]): c for c in B.read_meta(built)["coverage"]}
+    assert set(cov) == {(k, m) for k in R.BACKTESTED for m in ("bist", "abd")}
+    assert cov["trend", "bist"]["latest"] > 0 and cov["trend", "bist"]["source"] is None
+    for m, table in (("bist", "kap_fundamentals"), ("abd", "sec_pit")):
+        assert cov["karlilik", m]["reason"] == f"Kaynak veri henüz gelmedi ({table})."
+        assert table in view.why_none("karlilik", m)
+        assert table in client.get(f"/sinyaller?pazar={m}").text
+    kar = next(r for r in view.card("bist", "AAA01")["rows"] if r["key"] == "karlilik")
+    assert kar["signal"] is None and "kap_fundamentals" in kar["why"]
+    # Strateji üretiyor, yalnızca bu hissede yok: hisseye özgü olağan neden
+    assert view.why_none("trend", "bist") == "200 günlük fiyat geçmişi yok"
+
+    item = {"strategy": "karlilik", "market": "bist", "universe": 100, "scored": 12, "latest": 0}
+    src = {"table": "x", "rows": 9, "stocks": 3, "first": date(2026, 8, 1), "last": None}
+    assert "100 hissenin 12 tanesinde" in diagnose.reason({**item, "source": src}, None)
+    text = diagnose.reason({**item, "latest": 40, "source": src}, {"n": 80, "dates": 7})
+    assert "80 sinyal, 7 değerlendirme günü" in text and "01.08.2026" in text
+    assert diagnose.reason({**item, "latest": 40, "source": src}, {"n": 900, "dates": 90}) is None
+
+    assert cli.main(["calistir"]) == 0
+    out = capsys.readouterr().out
+    assert "girdi değişmedi" in out
+    assert all(f"{m:4s} {k:16s}" in out for k, m in cov)
 
 
 def test_card_hidden_when_not_built(tmp_path, monkeypatch):
