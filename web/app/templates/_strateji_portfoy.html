@@ -1,0 +1,30 @@
+{# Portföy sayfası: elde ve izlemedeki hisselerin strateji sinyalleri (ADR-042). base.html'den eklenir. #}
+{% set c = strat_pf %}
+<section id="strateji" class="strat-card">
+  <div class="sec-head"><div><h2>Strateji sinyalleri</h2>
+    <p>Portföydeki hisseler için yayımlanmış, kuralı önceden yazılmış stratejilerin son kapanışla verdiği mekanik sinyal. Her stratejinin geçmiş karnesi hisse sayfasında ve karşılaştırma sayfasında.</p></div>
+    <a href="/sinyaller">Stratejileri karşılaştır</a></div>
+  {% if not c.ready %}
+  <p class="empty">Strateji sinyalleri henüz hesaplanmadı. Hesap, veri senkronundan sonra ayrı bir işte kendiliğinden yapılır.</p>
+  {% else %}
+  <div class="panel flush table-wrap">
+    <table class="data strat-table">
+      <thead><tr><th class="l">Hisse</th>
+        {% for s in c.strategies %}<th title="{{ s.name }}">{{ s.short }}</th>{% endfor %}
+        <th title="Durumu “Kanıt var” ya da “Kanıt zayıf” olan stratejilerin AL / SAT sayısı">Kanıtlı AL / SAT</th></tr></thead>
+      <tbody>
+      {% for r in c.rows %}
+        <tr>
+          <td class="l"><a class="sym" href="{{ r.href }}">{{ r.symbol }}</a> <small class="muted">{{ 'BIST' if r.market == 'bist' else 'ABD' }}</small></td>
+          {% for x in r.cells %}
+          <td>{% if x.na %}<span class="muted">·</span>{% elif x.signal %}<span class="pf-verdict {{ x.tone }}" title="{{ x.why }}{% if x.status_label %} · {{ x.status_label }}{% endif %}">{{ x.signal }}</span>{% else %}<span class="muted" title="Kuralın gerektirdiği geçmiş yok">–</span>{% endif %}</td>
+          {% endfor %}
+          <td>{{ r.backed_al }} / {{ r.backed_sat }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:8px">“·” stratejinin o pazarda uygulanmadığını, “–” kuralın gerektirdiği geçmişin olmadığını gösterir. Sinyalin üzerine gelince dayandığı sayı ve stratejinin durumu görünür. {% if c.built_at %}Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %} {{ c.note }}</p>
+  {% endif %}
+</section>

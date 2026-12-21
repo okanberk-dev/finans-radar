@@ -1,0 +1,42 @@
+{# Hisse sayfası: "Strateji sinyalleri" kartı (ADR-042). base.html'den, strat_card varsa eklenir. #}
+{% set c = strat_card %}
+<section id="strateji" class="strat-card">
+  <div class="sec-head"><div><h2>Strateji sinyalleri</h2>
+    <p>Yayımlanmış, kuralı önceden yazılmış stratejilerin {{ c.symbol }} için {% if c.data_day %}{{ c.data_day|tarih }} kapanışıyla {% endif %}verdiği mekanik sinyal ve geçmiş karnesi. Karne maliyet sonrası, {{ c.bench }} ölçütüne göre fazla getiriyle; sinyal ertesi işlem gününün kapanışında uygulanmış sayılır.</p></div>
+    <a href="/sinyaller?pazar={{ c.market }}">Stratejileri karşılaştır</a></div>
+  {% if not c.ready %}
+  <p class="empty">Strateji sinyalleri henüz hesaplanmadı. Hesap, veri senkronundan sonra ayrı bir işte kendiliğinden yapılır.</p>
+  {% elif not c.rows %}
+  <p class="empty">Bu hisse için strateji sinyali yok.</p>
+  {% else %}
+  <div class="chips strat-counts">
+    <span class="pf-verdict pos">AL {{ c.counts.AL }}</span>
+    <span class="pf-verdict neg">SAT {{ c.counts.SAT }}</span>
+    <span class="pf-verdict">BEKLE {{ c.counts.BEKLE }}</span>
+    <span class="muted small">{{ c.rows|length }} stratejiden. Stratejiler birbirinden bağımsız değildir; sayıları oy gibi toplamayın.</span>
+  </div>
+  <div class="panel flush table-wrap">
+    <table class="data strat-table">
+      <thead><tr>
+        <th class="l">Strateji</th><th class="l">Sinyal</th><th class="l">Geçmiş karne ({{ c.h }} işlem günü)</th>
+        <th title="Son 5 yılda bu hissede sinyali izlemek (AL'da hisse, SAT'ta ölçüt) ile hisseyi tutmak, yıllık">Bu hissede: izlemek / tutmak</th>
+        <th title="İleriye dönük kayıt: her gün kaydedilen sinyallerin ufku dolunca ölçülen sonucu">Canlı kayıt</th>
+      </tr></thead>
+      <tbody>
+      {% for r in c.rows %}
+        <tr>
+          <td class="l"><b>{{ r.name }}</b><br><span class="pf-verdict {{ r.status_tone }} strat-status">{{ r.status_label }}</span></td>
+          <td class="l">{% if r.signal %}<span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span>{% else %}<span class="muted">veri yetersiz</span>{% endif %}
+            {% if r.why %}<br><small class="muted">{{ r.why }}</small>{% endif %}</td>
+          <td class="l strat-record"><small>{{ r.record }}</small></td>
+          <td>{% if r.own and r.own.follow_cagr is not none %}<span class="{{ r.own.follow_cagr|sign }}">{{ r.own.follow_cagr|pct }}</span> / <span class="{{ r.own.hold_cagr|sign }}">{{ r.own.hold_cagr|pct }}</span><br><small class="muted">{{ r.own.switches or 0 }} geçiş</small>{% else %}<span class="muted">–</span>{% endif %}</td>
+          <td>{% if r.live and r.live.n %}<span class="{{ r.live.avg|sign }}">{{ r.live.avg|pct(2) }}</span><br><small class="muted">{{ r.live.n }} biten, isabet {{ r.live.hit|pct(0) }}</small>{% elif r.live and r.live.pending %}<small class="muted">{{ r.live.pending }} sinyal ufku bekliyor</small>{% else %}<small class="muted">kayıt yeni</small>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if c.in_universe == false %}<p class="small warn" style="margin-top:8px">Bu hisse şu an karnelerin hesaplandığı likidite evreninde değil ({{ 'en likit 100 BIST' if c.market == 'bist' else 'en likit 500 ABD' }} hissesi). Sinyal aynı kuralla ve evrenin eşikleriyle verildi; karne evrendeki hisselerden.</p>{% endif %}
+  <p class="small muted" style="margin-top:8px">Durum etiketi önceden yazılmış kurala göre (ADR-042): seçim döneminde (2005–2023) ortalama net fazla getiri artı, Newey-West t ≥ 2 ve Deflated Sharpe ≥ 0,95, test döneminde (2024 ve sonrası) de artıysa “Kanıt var”. {% if c.built_at %}Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %} {{ c.note }}</p>
+  {% endif %}
+</section>
