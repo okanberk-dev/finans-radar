@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DATABRICKS_HOST: https://dbc-4bc93b36-5be8.cloud.databricks.com
+  DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
   DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
 
 jobs:

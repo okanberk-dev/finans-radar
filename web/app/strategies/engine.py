@@ -383,6 +383,8 @@ class MarketRun:
             self.con.executemany(f"INSERT INTO rf_{self.k} VALUES (?, ?)", rows)
 
     def fundamentals_table(self) -> bool:
+        if self.k == "abd":
+            return self.us_fundamentals_table()
         cols = columns(self.con, "kap_fundamentals")
         need = {"symbol", "publish_ts", "gross_profit_ann", "total_assets"}
         if self.k != "bist" or not need <= set(cols):
@@ -396,6 +398,70 @@ class MarketRun:
             FROM kap_fundamentals
             WHERE publish_ts IS NOT NULL AND total_assets > 0 AND gross_profit_ann IS NOT NULL
               {bank}
+            ORDER BY 1, 2
+            """
+        )
+        return True
+
+    def us_fundamentals_table(self) -> bool:
+        """ABD brüt kâr / varlıklar, SEC başvurusunun `filed` gününe göre (point-in-time).
+
+        ``sec_pit`` her değeri verildiği başvurunun günüyle tutar (sonradan düzeltilen değer ayrı
+        satır). Her başvuru günü F için: o başvurudaki en yeni mali yılın (340-390 günlük dönem)
+        brüt kârı (yoksa satış − satışların maliyeti) ve aynı yıl sonundaki toplam varlıklar
+        (F'ye kadar verilmiş en son değer). Daha yeni bir yılı zaten bilinen şirketin eski yıl
+        düzeltmesi (ör. geç gelen 10-K/A) sinyali geriye çekmez. `filed` yalnızca gündür, saati
+        yok: değer F günü 23:00'te (New York) yayımlanmış sayılır, ilk kullanım ertesi gün.
+        Bankalar ve satış maliyeti raporlamayan şirketler brüt kâr olmadığı için dışarıda kalır
+        (BIST'teki banka hariç tutmasıyla aynı sonuç).
+        """
+        con = self.con
+        need = {"ticker", "concept", "end", "value", "filed"}
+        if not need <= set(columns(con, "sec_pit")):
+            return False
+        rev = (
+            "Revenues",
+            "RevenueFromContractWithCustomerExcludingAssessedTax",
+            "SalesRevenueNet",
+            "Revenue",
+            "RevenueFromContractsWithCustomers",
+        )
+        rev_pick = ", ".join(f"max(v) FILTER (WHERE concept = '{c}')" for c in rev)
+        self.q(
+            f"""
+            CREATE OR REPLACE TABLE gpa_{{m}} AS
+            WITH keys AS (SELECT DISTINCT k FROM px_{{m}}),
+            f AS (
+              SELECT replace(ticker, '-', '.') AS sk, concept, CAST("end" AS DATE) AS e,
+                     CAST(filed AS DATE) AS filed, max(value) AS v
+              FROM sec_pit GROUP BY ALL
+            ),
+            fl AS (
+              SELECT sk, e, filed,
+                     coalesce(max(v) FILTER (WHERE concept = 'GrossProfit'),
+                              coalesce({rev_pick})
+                              - max(v) FILTER (WHERE concept = 'CostOfRevenue')) AS gp
+              FROM f WHERE concept <> 'Assets' GROUP BY 1, 2, 3
+            ),
+            a AS (SELECT sk, e, filed, v FROM f WHERE concept = 'Assets' AND v > 0),
+            j AS (
+              SELECT fl.sk, fl.e, fl.filed, fl.gp, a.v AS assets
+              FROM fl ASOF JOIN a ON a.sk = fl.sk AND a.e = fl.e AND fl.filed >= a.filed
+              WHERE fl.gp IS NOT NULL
+            ),
+            latest AS (
+              SELECT * FROM j
+              QUALIFY row_number() OVER (PARTITION BY sk, filed ORDER BY e DESC) = 1
+            ),
+            mono AS (
+              SELECT *, max(e) OVER (PARTITION BY sk ORDER BY filed
+                ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prev_e
+              FROM latest
+            )
+            SELECT k.k, CAST(m.filed AS TIMESTAMP) + INTERVAL 23 HOUR AS pub,
+                   m.gp / m.assets AS gpa
+            FROM mono m JOIN keys k ON replace(k.k, '-', '.') = m.sk
+            WHERE m.prev_e IS NULL OR m.e >= m.prev_e
             ORDER BY 1, 2
             """
         )

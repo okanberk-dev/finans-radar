@@ -22,16 +22,15 @@ variables:
 include:
   - resources/*.yml
 
+# Workspace adresi repoya yazılmaz: CLI onu DATABRICKS_HOST ortam değişkeninden ya da
+# `databricks auth login --host "$DATABRICKS_HOST"` ile oluşan yerel profilden alır.
 targets:
   # Yerel geliştirme: kaynak adları "[dev kullanıcı]" ön ekiyle oluşur, zamanlamalar durur
   dev:
     mode: development
     default: true
-    workspace:
-      host: https://dbc-4bc93b36-5be8.cloud.databricks.com
 
   # GitHub Actions'ın kurduğu asıl ortam
   prod:
     workspace:
-      host: https://dbc-4bc93b36-5be8.cloud.databricks.com
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

@@ -840,8 +840,8 @@ def current_weights() -> dict[tuple[str, str], float | None]:
     """Portföy sayfasındaki ağırlıklar: (pazar, sembol) -> pay.
 
     Claude sinyali bağlamı bunu kullanır (ADR-041): eskiden ağırlık yalnızca aynı pazarda ve
-    günlük kapanışı olan hisseler arasında hesaplanıyordu; fiyat geçmişi olmayan IONQ ve ANT
-    paydadan düşünce SNDK %26,5 yerine %58,2 görünüyordu.
+    günlük kapanışı olan hisseler arasında hesaplanıyordu; fiyat geçmişi olmayan
+    pozisyonlar paydadan düşünce bir hissenin ağırlığı olduğundan çok daha yüksek görünüyordu.
     """
     pf = load()
     fx, fx_now = _fx()

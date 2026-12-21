@@ -1,5 +1,19 @@
 # İlerleme
 
+## 2026-12-21 (sekizinci tur)
+
+### Kalan açıklar: geç kayıt, ABD bilanço ve kârlılık, haber puanı, gizlilik (ADR-042 Değişiklik 2)
+
+- **Canlı durum (kod yazmadan önce):** site 16:13 UTC senkronunda 18.12'yi aldı (Claude sinyali `as_of 2026-12-18`, 10 iş 0,097 USD); günlük çekimde `fred.series` 25 dosya başarılı; `sec_filings` 86.670 satırla geldi. Çalıştırıcıda `massive.us_splits --backfill` isteği 15:47'den beri bitmeden sayfalıyordu (sayfalama döngüsü, aşağıda).
+- **Geç kayıt:** işlem günü veride yokken kaydın son tarihi boş kalıyordu; 17.12 kayıtları (21.12'de yazıldı) `late: 0` görünüyordu. Son tarih artık takvimden tahmin edilir (NYSE tatilleri, BIST sabit tatilleri); bu kayıtlar geç sayılır, karneye girmez. Test eklendi.
+- **ABD bilanço sonrası kayma:** 8-K madde 2.02 kabul zamanları; `sec.filings` artık eski başvuru sayfalarını da okur (2004-08'den beri, şirket başına bir kez).
+- **ABD kârlılık:** `sec_pit` (SEC değerleri `filed` günüyle) ve point-in-time brüt kâr / varlıklar; geç gelen eski yıl düzeltmesi sinyali geri çekmez. Test eklendi.
+- **haber_llm:** `web/app/news_llm.py`, Haiku 5.5 Batch, ortak günlük tavan içinde (alt sınır 0,25 USD); varsayılan açık, yalnızca portföy ve izleme listesi; yalnızca ileriye (son 48 saat, açılış anından sonra). Coolify görevi `haber-puani` eklenecek. Tahmini maliyet portföyle ayda ~0,02-0,04 USD, likit evrenle ~0,9 USD.
+- **Hayatta kalma yanlılığı:** ücretsiz kaynaklarla giderilemedi; `/sinyaller` sınırlar bölümünde ve ADR'de açıkça yazıldı.
+- **Massive:** sayfalama tekrar eden imleçte, aralık dışı sayfada ve 120 sayfada durur.
+- **Gizlilik:** belge, yorum ve testlerdeki portföy sembolleri, ağırlıklar ve kişisel alan adı genel örneklerle değişti; Databricks adresi `databricks.yml`, iş akışları ve Dockerfile'dan çıktı (`DATABRICKS_HOST` ortam değişkeni; GitHub'da repo değişkeni gerekir). Eski değerler git geçmişinde duruyor.
+- 343 test geçti, ruff temiz.
+
 ## 2026-12-21 (yedinci tur)
 
 ### Strateji sinyalleri ve ileriye kayan test (ADR-042)
@@ -17,10 +31,10 @@
 ### Canlı ortam düzeltmeleri (ADR-041)
 
 - **Claude sinyali:** portföy ağırlığı bütün portföy değerinden; taramada olmayan portföy hisselerine de sinyal.
-- **Portföy:** IONQ ve ANT için yedek Tiingo fiyat geçmişi, sembol doğrulaması (ANT: Anthropic, PBC, Nasdaq; geçerli), veri yokken boş durum sayfası; elle girilen fiyat "kapanış" diye gösterilmez.
+- **Portföy:** taramada olmayan portföy hisseleri için yedek Tiingo fiyat geçmişi, sembol doğrulaması, veri yokken boş durum sayfası; elle girilen fiyat "kapanış" diye gösterilmez.
 - **Anlık fiyat:** Tiingo IEX tek istek, saat/gün/ay payları, 429 yönetimi, plansız kapanış; Portföy, Radar, ABD listesi ve detay sayfasında saatle.
 - **Veri:** FRED resmi API (`FRED_API_KEY`), EODHD isteğe bağlı, KAP rapor sırası ve durma kuralı, SEC UA ASCII ve `ifrs-full`, sınıf hisseleri toplamı, bölünme sonrası hisse başı düzeltme, aykırı değerler boş; Tiingo geçmiş işi aylık 400 sembol ve seans dışı; ABD evreni günlük ve yarım liste yazılmaz; temettüler ay ay; bölünmeler günlük.
-- **Site:** NBIS detay sayfası eksik alanda çökmez; eksik tablolar saatte bir denenir ve Veri durumu nedeni yazar; 2026 bölünmeleri listesi.
+- **Site:** IFRS raporlayan şirketin detay sayfası eksik alanda çökmez; eksik tablolar saatte bir denenir ve Veri durumu nedeni yazar; 2026 bölünmeleri listesi.
 - `kap_news`/`sec_filings`: pipeline kodu doğru; KAP bildirimleri 21.12 13:06 UTC'de ilk kez yüklendi (13:16 güncellemesi), SEC başvuruları `SEC_USER_AGENT` eklenip çalıştırıcı yeniden başlayınca gelir.
 - **Canlıda gereken:** çalıştırıcıya `FRED_API_KEY`; çalıştırıcının yeniden başlatılması (`SEC_USER_AGENT` 13:02 açılışında yoktu); sitede `SITE_PASSWORD` için Buildtime kapatılmalı; isteğe bağlı sitede `WATCHLIST_US`.
 
@@ -29,7 +43,7 @@
 ### Coolify görevleri eklendi; Claude sinyali 2 USD, yalnızca ABD, adaylar Nasdaq'tan (ADR-040 Değişiklik 2)
 
 - Kod zaten `main`'de ve iki uygulamada yayındaydı (df51204). Coolify'a `finans-radar-web` görevleri eklendi: `seans-ici-fiyat` (`*/10 13-21 * * 1-5`) ve `claude-sinyal` (`20 6-18 * * *`); `ops/web_tasks.yml` güncel.
-- **İlk ücretli çalışma:** `claude-sinyal` denemek için elle çalıştırıldı; 17 Aralık verisi son kapanmış seanstan bir işlem günü geride olduğu için taze sayıldı ve Batch gitti (3 portföy, 5 aday, 10 BIST 100). Ayrılan en kötü durum 2,97 USD, gerçek maliyet **0,172 USD**. Görev kapatılıp sonuçlar elle toplandı, yeni ayarlar yayına alınınca yeniden açıldı.
+- **İlk ücretli çalışma:** `claude-sinyal` denemek için elle çalıştırıldı; 17 Aralık verisi son kapanmış seanstan bir işlem günü geride olduğu için taze sayıldı ve Batch gitti (portföy hisseleri, 5 aday, 10 BIST 100). Ayrılan en kötü durum 2,97 USD, gerçek maliyet **0,172 USD**. Görev kapatılıp sonuçlar elle toplandı, yeni ayarlar yayına alınınca yeniden açıldı.
 - **Kullanıcı kararı:** tavan 2 USD (`AI_DAILY_BUDGET_USD=2`, Coolify); BIST Claude analizinden çıktı (`AI_MARKETS=abd`, varsayılan); sıra önce portföy sonra ABD adayları; adaylar yalnızca Nasdaq'ta listelenen likit hisseler (`AI_CANDIDATE_EXCHANGE=NASDAQ`, sitedeki `us_exchange`). Kuyruktaki 90 BIST 100 işi bir sonraki çalıştırmada düşer. Sunucuda `--kuru` ve `--durum` ile doğrulandı: adaylar CINF, APA, HAS, REGN, FOXA (hepsi Nasdaq).
 - Testler: 269 geçti (yeni: varsayılan yalnızca ABD ve BIST kuyruğunun düşmesi, borsa süzgeci); ruff temiz.
 - **Bekleyen (yalnızca repo sahibinde olan değerler):** `finans-radar-ingest`'te `DATABRICKS_TOKEN` (tam yetkili PAT), `TIINGO_API_KEY`, `MASSIVE_API_KEY`, `EVDS_API_KEY`, `SEC_USER_AGENT` ("Ad Soyad eposta"), isteğe bağlı `TUIK_API_KEY`; `finans-radar-web`'de `TIINGO_API_KEY`. Bunlar girilmeden veri 17 Aralık'ta kalır; ABD verisi 21 Aralık akşamı eskir ve Claude yeni sinyal üretmez. GitHub Actions hâlâ faturalama kilidinde. Coolify'da kapalı duran geçici `claude-sinyal-kontrol-gecici` görevi silinebilir.
@@ -111,7 +125,7 @@
 
 - **Telefon bildirimi (ADR-035):** portföy uyarıları Web Push ile telefona gelir; hiçbir servisten anahtar gerekmez. iPhone'da site ana ekrana eklenip oradan açılınca "Bildirimleri aç" çalışır. Coolify görevi günde iki kez yeni uyarıları tek bildirimde gönderir; aynı durum bir kez bildirilir.
 - **Portföy analizi (ADR-036):** etkin hisse sayısı, en büyük iki pozisyon, trend ve oynaklık göstergeleri; hisselerin birlikte hareketi dahil sade cümleli bulgular; her hisse için bir yıllık fiyat grafiği (200 günlük ortalamayla), getiri ve risk ölçüleri ve tarama sinyali.
-- **Doğrulama:** portföydeki üç hissenin haziran zirvesinden %58–67 düşüşü sunucudaki veride kontrol edildi (bir hissede kasımdaki bölünme düzeltilmiş fiyatta doğru). Sorgu aracına `abd_aylik SYM` eklendi.
+- **Doğrulama:** zirveden sert düşüşler ve bir bölünme düzeltmesi sunucudaki veride kontrol edildi. Sorgu aracına `abd_aylik SYM` eklendi.
 - **Bekleyen:** GitHub Actions hesap faturalama kilidinde (işler başlamıyor). Coolify çalıştırıcısının anahtarları (Databricks tam yetkili erişim anahtarı, EVDS, Tiingo, Massive, TÜİK, SEC iletişim adresi) girilene kadar veri 17 Aralık'ta kalır.
 - 222 test, ruff temiz.
 

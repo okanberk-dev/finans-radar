@@ -166,7 +166,11 @@ def explain(key: str, row: dict[str, Any] | None) -> str:
     if key == "rsi" and sc is not None:
         return f"RSI {sc:.0f}"
     if key == "haber_llm" and sc is not None:
-        return f"haber puanı {sc:+.2f}".replace(".", ",")
+        text = f"haber puanı {sc:+.2f}".replace(".", ",")
+        if xd:
+            text += f" (ilk işlem günü {xd:%d.%m.%Y})"
+        reason = str(row.get("reason") or "").strip()
+        return f"{text}: {reason}" if reason else text
     return ""
 
 
@@ -214,11 +218,12 @@ def _card(market: str, symbol: str) -> dict[str, Any]:
     karne = _index("strat_karne", ("strategy", "market", "h", "side", "period"))
     stock = _index("strat_stock", ("strategy", "market", "symbol", "period"))
     live = _index("strat_paper_karne", ("strategy", "market", "freq", "h", "side"))
+    news = _index(B.NEWS, ("strategy", "market", "symbol"))  # haber_llm (app.news_llm)
     in_uni = None
     for key, st in R.STRATEGIES.items():
         if market not in st.markets:
             continue
-        sig = latest.get((key, market, symbol))
+        sig = (news if key == "haber_llm" else latest).get((key, market, symbol))
         if key == "haber_llm" and not sig:
             continue
         status = status_of(key, market)
@@ -268,16 +273,23 @@ def _portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any]:
     if not out["ready"] or not holdings:
         return out
     latest = _index("strat_latest", ("strategy", "market", "symbol"))
+    news = _index(B.NEWS, ("strategy", "market", "symbol"))
     keys = [
         k for k, s in R.STRATEGIES.items() if s.backtest and (not s.fundamentals or R.FUNDAMENTALS)
     ]
+    # Haber puanı geçmişte test edilmez; puanlayıcı açıkken ya da geçerli bir haber sinyali varken
+    # sütun olarak eklenir (durumu "Yalnızca ileriye dönük", kanıtlı oy sayısına girmez)
+    if "haber_llm" in R.STRATEGIES and (
+        config.NEWS_LLM_ENABLED or any(("haber_llm", m, s) in news for m, s in holdings)
+    ):
+        keys.append("haber_llm")
     out["strategies"] = [
         {"key": k, "short": R.STRATEGIES[k].short, "name": R.STRATEGIES[k].name} for k in keys
     ]
     for market, symbol in holdings:
         cells = []
         for k in keys:
-            sig = latest.get((k, market, symbol))
+            sig = (news if k == "haber_llm" else latest).get((k, market, symbol))
             ok = market in R.STRATEGIES[k].markets
             st = status_of(k, market) if ok else None
             cells.append(
@@ -369,7 +381,7 @@ def compare(
     }
     karne = _index("strat_karne", ("strategy", "market", "h", "side", "period"))
     live = _index("strat_paper_karne", ("strategy", "market", "freq", "h", "side"))
-    latest = _table("strat_latest")
+    latest = _table("strat_latest") + _table(B.NEWS)
     periods = _index("strat_curve_periods", ("strategy", "market", "period"))
     logged = {
         (r["strategy"], r["market"]): {
@@ -397,7 +409,7 @@ def compare(
         both = karne.get((key, market, h, "ALL", period))
         sel = karne.get((key, market, R.PRIMARY_H, "ALL", "secim"))
         # Bugünkü AL'lar: kesitsel stratejide puan sırasıyla, diğerlerinde sembol sırasıyla
-        hi = key in ("momentum", "karlilik", "bilanco_kaymasi", "tsmom", "trend")
+        hi = key in ("momentum", "karlilik", "bilanco_kaymasi", "tsmom", "trend", "haber_llm")
         best = sorted(
             picks.get(key, []),
             key=lambda r: -(r.get("score") or 0) if hi else (r.get("score") or 0),

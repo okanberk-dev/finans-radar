@@ -7,6 +7,7 @@ gönderilir (URL'de görünmez, log'lara sızmaz).
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from datetime import date, timedelta
 
@@ -17,6 +18,10 @@ from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext, bu
 from finans_radar.ingest.registry import register
 
 API = "https://api.massive.com"
+# Bir uçta en çok bu kadar sayfa (1000 satırlık): bir ayın temettüleri ~35 sayfa
+MAX_PAGES = 120
+
+log = logging.getLogger(__name__)
 
 DAILY_SCHEMA = {
     "date": "date",
@@ -80,7 +85,7 @@ class Massive(Connector):
             requires=("massive_api_key",),
         ),
         # Günlük: bölünme fiyatı aynı gün düşürür ve hisse başı temel verileri değiştirir; haftalık
-        # çekimde SNDK (8:1, 20.11.2026) gibi bir bölünme bir haftaya kadar eksik kalabiliyordu.
+        # çekimde bir 8:1 bölünme (20.11.2026) gibi bir olay bir haftaya kadar eksik kalabiliyordu.
         # Son 30 günün bölünmeleri tek sayfadır (ADR-041).
         "us_splits": Dataset(
             "us_splits",
@@ -130,13 +135,59 @@ class Massive(Connector):
             except Exception as exc:
                 yield Batch(None, key, error=f"{type(exc).__name__}: {str(exc)[:200]}")
 
-    def _paginate(self, path: str, params: dict) -> Iterator[dict]:
+    def _paginate(
+        self,
+        path: str,
+        params: dict,
+        date_field: str | None = None,
+        max_pages: int = MAX_PAGES,
+    ) -> Iterator[dict]:
+        """`next_url` ile sayfalar; sonsuz döngüye karşı üç koruma (2026-12-21).
+
+        21 Aralık'ta iki yıllık bölünme geri doldurması saatlerce aynı uca istek attı (dakikada 5
+        istek sınırında ~12 sn arayla, binlerce sayfa): iki yılın bölünmeleri birkaç sayfadır.
+        Bu yüzden (1) daha önce görülen `next_url` tekrar gelirse, (2) `date_field` verildiyse
+        sayfadaki hiçbir satır istenen tarih aralığında değilse (süzgeç uygulanmıyor demektir),
+        (3) `max_pages` aşılırsa sayfalama durur ve uyarı yazılır.
+        """
+        lo = params.get(f"{date_field}.gte") if date_field else None
+        hi = params.get(f"{date_field}.lte") if date_field else None
         url: str | None = f"{API}{path}"
+        seen: set[str] = set()
+        pages = 0
         while url:
             resp = self.http.get(url, params=params, headers=self._headers())
             payload = resp.json()
-            yield from payload.get("results") or []
-            url = payload.get("next_url")
+            rows = payload.get("results") or []
+            pages += 1
+            if date_field and rows and (lo or hi):
+                inside = [
+                    r
+                    for r in rows
+                    if (v := str(r.get(date_field) or ""))
+                    and (not lo or v >= lo)
+                    and (not hi or v <= hi)
+                ]
+                if not inside:
+                    log.warning(
+                        "massive %s: sayfada aralıkta satır yok, durdu (%d. sayfa)", path, pages
+                    )
+                    return
+                rows = inside
+            yield from rows
+            nxt = payload.get("next_url")
+            if not nxt:
+                return
+            if nxt in seen:
+                log.warning(
+                    "massive %s: aynı next_url tekrar geldi, durdu (%d. sayfa)", path, pages
+                )
+                return
+            if pages >= max_pages:
+                log.warning("massive %s: %d sayfa sınırı, durdu", path, max_pages)
+                return
+            seen.add(nxt)
+            url = nxt
             params = {}  # next_url sorgu parametrelerini zaten içerir
 
     def _fetch_us_splits(self, ctx: FetchContext) -> Iterator[Batch]:
@@ -148,6 +199,7 @@ class Massive(Connector):
                     "execution_date.lte": ctx.end.isoformat(),
                     "limit": 1000,
                 },
+                date_field="execution_date",
             )
         )
         yield Batch(
@@ -180,6 +232,7 @@ class Massive(Connector):
                             "ex_dividend_date.lte": hi.isoformat(),
                             "limit": 1000,
                         },
+                        date_field="ex_dividend_date",
                     )
                 )
             except Exception as exc:

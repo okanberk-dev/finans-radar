@@ -170,6 +170,70 @@ def test_profitability_uses_only_published_reports(site, tmp_path, monkeypatch):
     con.close()
 
 
+def _with_sec_pit(folder: Path) -> Path:
+    """SEC kalemleri, her biri verildiği başvurunun günüyle (point-in-time); U000 ölçülür."""
+    rows = [
+        # (concept, start, end, value, filed)
+        ("GrossProfit", "2019-01-01", "2019-12-31", 100.0, "2020-02-20"),
+        ("Assets", None, "2019-12-31", 1000.0, "2020-02-20"),
+        ("GrossProfit", "2019-01-01", "2019-12-31", 50.0, "2020-06-01"),  # 10-K/A düzeltmesi
+        # Brüt kâr yok: satış − satışların maliyeti; aynı başvuruda önceki yıl karşılaştırması
+        ("Revenues", "2020-01-01", "2020-12-31", 300.0, "2021-02-19"),
+        ("CostOfRevenue", "2020-01-01", "2020-12-31", 100.0, "2021-02-19"),
+        ("Assets", None, "2020-12-31", 2000.0, "2021-02-19"),
+        ("GrossProfit", "2019-01-01", "2019-12-31", 50.0, "2021-02-19"),
+        # Daha yeni yıl bilinirken gelen eski yıl düzeltmesi sinyali geriye çekmez
+        ("GrossProfit", "2019-01-01", "2019-12-31", 70.0, "2021-05-03"),
+    ]
+    con = duckdb.connect()
+    con.execute(
+        'CREATE TABLE t (ticker VARCHAR, concept VARCHAR, start DATE, "end" DATE, '
+        "value DOUBLE, filed DATE, form VARCHAR)"
+    )
+    # Kesitsel eşik için evrende en az CROSS_MIN puan gerekir: diğer hisseler aynı takvimle,
+    # brüt kâr ölçeklenmiş
+    for i in range(40):
+        for c, st, e, v, f in rows:
+            v = v if c == "Assets" or i == 0 else v * (0.2 + i / 20)
+            con.execute(
+                "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, '10-K')", [f"U{i:03d}", c, st, e, v, f]
+            )
+    con.execute(f"COPY t TO '{(folder / 'sec_pit.parquet').as_posix()}' (FORMAT parquet)")
+    con.close()
+    return folder
+
+
+def test_us_profitability_point_in_time(site, tmp_path, monkeypatch):
+    """ABD kârlılık: bir günde yalnızca o güne kadar SEC'e verilmiş değerler kullanılır."""
+    monkeypatch.setattr(R, "FUNDAMENTALS", True)
+    folder = _with_sec_pit(_copy(site, tmp_path / "us"))
+    con = engine.connect(folder, "256MB", 1)
+    engine.run_all(con, 1, RF, ["abd"])
+    got = dict(
+        con.execute(
+            "SELECT d, score FROM sig WHERE s = 'karlilik' AND k = 'U000' ORDER BY d"
+        ).fetchall()
+    )
+    assert got, "ABD kârlılık sinyali üretilmedi"
+
+    def at(d: date):  # type: ignore[no-untyped-def]
+        prior = [k for k in got if k <= d]
+        return got[max(prior)] if prior else None
+
+    assert at(date(2020, 2, 20)) is None  # başvuru günü kullanılmaz (saati bilinmiyor)
+    assert at(date(2020, 2, 21)) == pytest.approx(0.1)
+    assert at(date(2020, 5, 29)) == pytest.approx(0.1)
+    assert at(date(2020, 6, 2)) == pytest.approx(0.05)  # düzeltme ertesi günden
+    assert at(date(2021, 2, 22)) == pytest.approx(0.1)  # (300 − 100) / 2000
+    assert at(date(2021, 6, 1)) == pytest.approx(0.1)  # eski yılın geç düzeltmesi yok sayılır
+    # 460 günden eski rapor kullanılmaz
+    assert at(date(2022, 6, 1)) is None or max(got) <= date(2022, 5, 26)
+    assert {"karlilik"} <= set(
+        r[0] for r in con.execute("SELECT DISTINCT s FROM sig WHERE market = 'abd'").fetchall()
+    )
+    con.close()
+
+
 # ----------------------------------------------------------------- haber zamanlaması
 def _events_folder(folder: Path) -> Path:
     """Küçük ABD ve BIST verisi: 2024 başından iş günleri, beş hisse."""
@@ -519,6 +583,46 @@ def test_paper_record_and_score(site, tmp_path):
     con.close()
 
 
+def test_paper_entry_due_without_next_day_in_data():
+    """İşlem günü veride yokken son tarih takvimden tahmin edilir (17.12 kaydı 21.12'de)."""
+    # Perşembe 17.12 sinyali: işlem cuma 18.12 kapanışı (BIST 18:00 TSİ = 15:00 UTC)
+    assert paper.entry_due("bist", date(2026, 12, 17), None) == datetime(
+        2026, 12, 18, 15, tzinfo=UTC
+    )
+    # Cuma 18.12 sinyali: işlem pazartesi 21.12 kapanışı (New York 16:00 = 21:00 UTC)
+    assert paper.entry_due("abd", date(2026, 12, 18), None) == datetime(
+        2026, 12, 21, 21, tzinfo=UTC
+    )
+    # NYSE tatili atlanır (24.12 perşembe -> 25.12 Noel kapalı -> 28.12 pazartesi)
+    assert paper.entry_due("abd", date(2026, 12, 24), None).date() == date(2026, 12, 28)
+    # BIST sabit tatili (29 Ekim) atlanır
+    assert paper.entry_due("bist", date(2026, 10, 28), None).date() == date(2026, 10, 30)
+    # Veride gün varsa o kullanılır
+    assert paper.entry_due("bist", date(2026, 12, 17), date(2026, 12, 21)).date() == date(
+        2026, 12, 21
+    )
+
+
+def test_paper_late_record_flagged_before_entry_day_arrives(site, tmp_path):
+    """Son veri gününün kaydı işlem günü kapanışından sonra yazılırsa, o gün veriye gelmeden
+    de 'geç' sayılır ve karneye girmez; zamanında yazılan kayıt 'bekliyor' olur."""
+    for when, late in ((None, False), ("late", True)):
+        folder = _copy(site, tmp_path / f"p{late}")
+        con = engine.connect(folder, "256MB", 1)
+        engine.run_all(con, 15, RF)
+        last = con.execute("SELECT max(d) FROM sig WHERE market = 'bist'").fetchone()[0]
+        now = datetime(last.year, last.month, last.day, 16, tzinfo=UTC)  # aynı gün 19:00 TSİ
+        if when == "late":
+            now += timedelta(days=10)
+        paper.record(con, folder, now=now)
+        sc = paper.score(con, folder)
+        rows = [r for r in sc["logged"] if r["market"] == "bist"]
+        assert rows and all(r["waiting"] == r["logged"] for r in rows)
+        assert all((r["late"] == r["logged"]) is late for r in rows)
+        assert all(r["late"] == 0 for r in rows) is not late
+        con.close()
+
+
 # ----------------------------------------------------------------- derleyici ve sayfalar
 def test_build_writes_tables_and_skips_unchanged(built):
     for t in B.TABLES:
@@ -564,7 +668,10 @@ def test_card_matches_tables(built):
     pf = view.portfolio_card([("bist", "AAA01"), ("abd", "U000")])
     assert [r["symbol"] for r in pf["rows"]] == ["AAA01", "U000"]
     cell = {c["key"]: c for c in pf["rows"][1]["cells"]}
-    assert cell["karlilik"]["na"]  # kârlılık yalnızca BIST'te
+    # Kârlılık ABD'de de açık (SEC point-in-time, ADR-042 Değişiklik 2); sentetik sitede
+    # sec_pit tablosu yok, bu yüzden sinyal yok ve durum "Veri yok"
+    assert not cell["karlilik"]["na"] and cell["karlilik"]["signal"] is None
+    assert cell["karlilik"]["status"] == "veri_yok"
 
 
 def test_card_hidden_when_not_built(tmp_path, monkeypatch):

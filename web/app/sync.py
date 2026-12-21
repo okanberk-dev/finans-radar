@@ -28,6 +28,7 @@ SPLIT_KEYS = {
     "bist_prices": "symbol",
     "us_prices": "ticker",
     "sec_annual": "ticker",
+    "sec_pit": "ticker",
     "kap_news": "symbol",
     "sec_filings": "ticker",
     "kasko_models": "brand",
@@ -64,13 +65,26 @@ TABLES: dict[str, str] = {
         "'NetCashProvidedByUsedInOperatingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment', "
         "'StockholdersEquity', 'Assets', 'LongTermDebtNoncurrent', "
         "'CashAndCashEquivalentsAtCarryingValue', "
-        # IFRS ile raporlayan 20-F şirketleri (NBIS vb., ADR-041)
+        # IFRS ile raporlayan 20-F şirketleri (ADR-041)
         "'Revenue', 'RevenueFromContractsWithCustomers', 'ProfitLossFromOperatingActivities', "
         "'ProfitLossAttributableToOwnersOfParent', 'ProfitLoss', "
         "'CashFlowsFromUsedInOperatingActivities', "
         "'PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities', "
         "'EquityAttributableToOwnersOfParent', 'Equity', 'CashAndCashEquivalents', "
         "'NoncurrentPortionOfNoncurrentBorrowings') GROUP BY 1, 2, 3"
+    ),
+    # SEC: her değer verildiği başvurunun `filed` günüyle (point-in-time). Aynı dönemin sonradan
+    # düzeltilmiş değeri ayrı satırdır; strateji testi bir günde yalnızca o güne kadar verilmiş
+    # değerleri kullanır (ADR-042 Değişiklik 2, `karlilik` ABD). Yıllık akışlar (340-390 gün) ve
+    # dönem sonu varlıklar.
+    "sec_pit": (
+        f"SELECT ticker, concept, `start`, `end`, max(value) AS value, filed, "
+        f"max(form) AS form FROM {C}.silver.sec_facts "
+        "WHERE unit = 'USD' AND ticker IS NOT NULL AND filed IS NOT NULL AND ("
+        "(concept = 'Assets' AND `start` IS NULL) OR (duration_days BETWEEN 340 AND 390 AND "
+        "concept IN ('GrossProfit', 'Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', "
+        "'SalesRevenueNet', 'CostOfRevenue', 'Revenue', 'RevenueFromContractsWithCustomers'))) "
+        "GROUP BY ticker, concept, `start`, `end`, filed"
     ),
     "cpi": f"SELECT date, index_level FROM {C}.silver.cpi_monthly WHERE index_type = 'tufe'",
     "usdtry": f"SELECT date, mid FROM {C}.silver.fx_daily WHERE currency = 'USD'",

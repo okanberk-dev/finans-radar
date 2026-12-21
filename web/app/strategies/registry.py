@@ -176,7 +176,6 @@ STRATEGIES: dict[str, Strategy] = {
             "Novy-Marx 2013",
             "Kalite etkisinin en sade ölçüsü; değerle birlikte güçlü.",
             fundamentals=True,
-            markets=("bist",),
         ),
         Strategy(
             "bilanco_kaymasi",

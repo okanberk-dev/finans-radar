@@ -263,12 +263,12 @@ def test_sec_companyfacts_and_latest_filing():
 
 
 def test_sec_companyfacts_reads_ifrs_filers():
-    """20-F veren IFRS şirketinin (NBIS benzeri) kalemleri ifrs-full'den okunur."""
+    """20-F veren IFRS şirketinin (örnek) kalemleri ifrs-full'den okunur."""
     item = {"start": "2025-01-01", "end": "2025-12-31", "accn": "b1", "fy": 2025, "fp": "FY",
             "form": "20-F", "filed": "2026-04-01"}  # fmt: skip
     payload = {
-        "cik": 1513845,
-        "entityName": "Nebius Group N.V.",
+        "cik": 1234567,
+        "entityName": "Örnek IFRS Şirketi N.V.",
         "facts": {
             "ifrs-full": {
                 "Revenue": {"units": {"USD": [{**item, "val": 500.0}]}},
@@ -279,7 +279,7 @@ def test_sec_companyfacts_reads_ifrs_filers():
             }
         },
     }
-    df = sec.parse_companyfacts(payload, "NBIS")
+    df = sec.parse_companyfacts(payload, "STUV")
     assert set(df["taxonomy"]) == {"ifrs-full"}
     assert set(df["concept"]) == {"Revenue", "ProfitLossAttributableToOwnersOfParent"}
     assert df.loc[df["concept"] == "Revenue", "value"].iloc[0] == 500.0
@@ -326,6 +326,51 @@ def test_massive_dividends_skip_completed_months(monkeypatch):
     assert asked[:2] == ["2026-12-01", "2026-11-01"] and "2026-02-01" in asked
     assert "2025-12-01" not in asked  # eski window= dosyası ayı kapsıyor
     assert batches[0].key == "month=2026-12/to=2026-12-21" and batches[1].key == "month=2026-11"
+
+
+def test_massive_paginate_stops_on_loops(monkeypatch):
+    """21.12: bölünme geri doldurması saatlerce sayfaladı; tekrar eden next_url, aralık dışı
+    sayfa ve sayfa sınırı sayfalamayı durdurur."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    calls = {"n": 0}
+    mode = {"v": "loop"}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if mode["v"] == "loop":  # her sayfa aynı imleci döndürür
+            rows = [
+                {"ticker": "AAA", "execution_date": "2026-12-01", "split_from": 1, "split_to": 2}
+            ]
+            return httpx.Response(200, json={"results": rows, "next_url": "https://x/next?c=1"})
+        if mode["v"] == "outside":  # süzgeç uygulanmıyor: sayfa 1 aralıkta, sonrası 1990'lar
+            n = calls["n"]
+            d = "2026-12-01" if n == 1 else "1995-01-01"
+            rows = [{"ticker": f"T{n}", "execution_date": d, "split_from": 1, "split_to": 2}]
+            return httpx.Response(200, json={"results": rows, "next_url": f"https://x/next?c={n}"})
+        n = calls["n"]  # sonsuz ama farklı imleçler
+        rows = [{"ticker": f"T{n}", "execution_date": "2026-12-01", "split_from": 1, "split_to": 2}]
+        return httpx.Response(200, json={"results": rows, "next_url": f"https://x/next?c={n}"})
+
+    monkeypatch.setenv("MASSIVE_API_KEY", "test-anahtar")
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = massive.Massive(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2026, 11, 21), end=date(2026, 12, 21), keys=lambda: set())
+
+    (b,) = list(conn.fetch("us_splits", ctx))
+    assert calls["n"] == 2 and len(b.df) == 2  # ikinci sayfada aynı imleç: durdu
+
+    mode["v"], calls["n"] = "outside", 0
+    (b,) = list(conn.fetch("us_splits", ctx))
+    assert calls["n"] == 2 and list(b.df["ticker"]) == ["T1"]
+
+    mode["v"], calls["n"] = "endless", 0
+    monkeypatch.setattr(massive, "MAX_PAGES", 7)
+    rows = list(conn._paginate("/v3/reference/splits", {}, max_pages=massive.MAX_PAGES))
+    assert calls["n"] == 7 and len(rows) == 7
 
 
 def test_massive_grouped():
@@ -540,21 +585,21 @@ def test_tiingo_plan_respects_monthly_symbol_budget():
     universe = pd.DataFrame(
         {
             "index_code": ["WATCH", "WATCH", "NDX100", "NDX100", "SP500", "SP500", "SP500"],
-            "symbol": ["IONQ", "ANT", "AAPL", "MSFT", "BRK.B", "JPM", "KO"],
+            "symbol": ["KLMN", "FGHI", "AAPL", "MSFT", "BRK.B", "JPM", "KO"],
         }
     )
     keys = {
         "symbol=AAPL/month=2026-10",  # endeks hissesi, eskiden indirilmiş
         "symbol=MSFT/month=2026-11",
-        "symbol=IONQ/month=2026-12",  # bu ay indirildi: bütçeye sayılır, tekrar istenmez
+        "symbol=KLMN/month=2026-12",  # bu ay indirildi: bütçeye sayılır, tekrar istenmez
     }
     # izleme listesi, sonra hiç indirilmemişler (NDX, SP500 sırası), sonra en eski yenileme
     assert plan_symbols(universe, keys, "2026-12", budget=10) == [
-        "ANT", "BRK-B", "JPM", "KO", "AAPL", "MSFT"
+        "FGHI", "BRK-B", "JPM", "KO", "AAPL", "MSFT"
     ]  # fmt: skip
-    assert plan_symbols(universe, keys, "2026-12", budget=3) == ["ANT", "BRK-B"]
+    assert plan_symbols(universe, keys, "2026-12", budget=3) == ["FGHI", "BRK-B"]
     assert plan_symbols(universe, keys, "2026-12", budget=1) == []
-    assert plan_symbols(universe, keys, "2026-12", budget=1, force=True) == ["IONQ"]
+    assert plan_symbols(universe, keys, "2026-12", budget=1, force=True) == ["KLMN"]
 
 
 def test_tiingo_history_yields_to_us_session():
@@ -585,7 +630,7 @@ def test_tiingo_fetch_stops_when_session_opens(monkeypatch):
         def now(cls, tz=None):  # noqa: ARG003
             return next(clock)
 
-    universe = pd.DataFrame({"index_code": ["WATCH", "WATCH"], "symbol": ["IONQ", "ANT"]})
+    universe = pd.DataFrame({"index_code": ["WATCH", "WATCH"], "symbol": ["KLMN", "FGHI"]})
     monkeypatch.setattr(tiingo, "datetime", FakeDatetime)
     monkeypatch.setattr(tiingo, "fetch_us_universe", lambda http, watch: universe)
     monkeypatch.setenv("TIINGO_API_KEY", "test-anahtar")
@@ -599,7 +644,7 @@ def test_tiingo_fetch_stops_when_session_opens(monkeypatch):
     http._min_interval = {}
     conn = tiingo.Tiingo(http, Settings(_env_file=None))
     list(conn.fetch("us_history", FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 22))))
-    assert asked == ["/tiingo/daily/ANT/prices"]  # 13:01 UTC: IONQ istenmeden durdu
+    assert asked == ["/tiingo/daily/FGHI/prices"]  # 13:01 UTC: KLMN istenmeden durdu
 
 
 def _wiki_table(n: int, col: str = "Symbol") -> str:
@@ -620,7 +665,7 @@ def test_us_universe_is_all_or_nothing():
 
     http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
     http._min_interval = {}
-    df = wikipedia.fetch_us_universe(http, "IONQ ANT")
+    df = wikipedia.fetch_us_universe(http, "KLMN FGHI")
     assert df.groupby("index_code").size().to_dict() == {"NDX100": 101, "SP500": 503, "WATCH": 2}
     pages["NASDAQ-100"] = _wiki_table(60, "Ticker")  # düzenleme ortasında yarım tablo
     with pytest.raises(ValueError, match="NDX100: 60 üye"):
@@ -764,7 +809,7 @@ def test_sec_filings_parse():
                     "0000320193-26-000009",
                     "0000320193-08-000001",
                 ],
-                "filingDate": ["2026-11-01", "2026-10-30", "2008-01-01"],
+                "filingDate": ["2026-11-01", "2026-10-30", "2003-01-01"],
                 "reportDate": ["2026-09-27", "2026-10-30", ""],
                 "acceptanceDateTime": ["2026-11-01T16:05:00.000Z", "2026-10-30T16:30:00.000Z", ""],
                 "form": ["10-K", "8-K", "8-K"],
@@ -775,12 +820,60 @@ def test_sec_filings_parse():
         },
     }
     df = parse_filings(subs, "AAPL")
-    assert list(df["form"]) == ["10-K", "8-K"]  # 2010 öncesi elendi
+    assert list(df["form"]) == ["10-K", "8-K"]  # madde 2.02 öncesi (2004-08) elendi
     assert df.iloc[1]["items"] == "2.02,9.01"
     assert df.iloc[0]["url"] == (
         "https://www.sec.gov/Archives/edgar/data/320193/000032019326000010/aapl-20260927.htm"
     )
     assert str(df.iloc[0]["filing_date"]) == "2026-11-01"
+
+
+def test_sec_filings_history_pages():
+    """`recent` son 1.000 başvuru: eski 8-K 2.02 zamanları için ek sayfalar bir kez okunur."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+    from finans_radar.ingest.connectors import sec as S
+
+    page = {
+        "accessionNumber": ["0000320193-15-000001", "0000320193-15-000002"],
+        "filingDate": ["2015-07-21", "2015-07-01"],
+        "reportDate": ["2015-07-21", ""],
+        "acceptanceDateTime": ["2015-07-21T20:30:58.000Z", "2015-07-01T10:00:00.000Z"],
+        "form": ["8-K", "4"],
+        "items": ["2.02,9.01", ""],
+        "primaryDocument": ["a.htm", "b.xml"],
+        "primaryDocDescription": ["8-K", "4"],
+    }
+    subs = {
+        "cik": "320193",
+        "filings": {
+            "recent": {k: [] for k in page},
+            "files": [
+                {"name": "CIK0000320193-submissions-001.json", "filingTo": "2015-10-22"},
+                {"name": "CIK0000320193-submissions-002.json", "filingTo": "1999-12-31"},
+            ],
+        },
+    }
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.path)
+        return httpx.Response(200, json=page)
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = S.SEC(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 21), keys=lambda: set())
+    (b,) = list(conn._filing_history(subs, "0000320193", "AAPL", ctx))
+    assert asked == ["/submissions/CIK0000320193-submissions-001.json"]  # 1999 sayfası atlandı
+    assert b.key == "cik=0000320193/history=CIK0000320193-submissions-001"
+    assert list(b.df["form"]) == ["8-K"] and b.df.iloc[0]["cik"] == "0000320193"
+    assert str(b.df.iloc[0]["accepted_ts"]).startswith("2015-07-21 20:30:58")
+    ctx2 = FetchContext(
+        start=date(2026, 12, 1), end=date(2026, 12, 21), exists=lambda k: k == b.key
+    )
+    assert list(conn._filing_history(subs, "0000320193", "AAPL", ctx2)) == []
 
 
 def test_kap_disclosure_list():

@@ -1,8 +1,8 @@
 """Portföy ve izleme listesindeki ABD hisselerinin yedek fiyat geçmişi: Tiingo günlük (ADR-041).
 
 Pipeline'ın ABD fiyat tablosu (us_prices) endeks üyelerini, ingest'teki WATCHLIST_US'i ve Nasdaq
-sembol dizinindeki adi hisseleri kapsar. Portföydeki bir hisse bu evrende yoksa (2026-12: IONQ ve
-yeni listelenen ANT, evren genişletmesi canlıya alınmadan önce) fiyat geçmişi, "Son işlem günü"
+sembol dizinindeki adi hisseleri kapsar. Portföydeki bir hisse bu evrende yoksa (ör. yeni listelenen
+bir hisse, evren genişletmesi canlıya alınmadan önce) fiyat geçmişi, "Son işlem günü"
 kartı ve günlük değişim boş kalıyordu; detay sayfası 404 veriyordu.
 
 - us_prices'ta hiç satırı olmayan portföy / WATCHLIST_US hisseleri için Tiingo meta
