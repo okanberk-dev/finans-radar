@@ -628,7 +628,7 @@ COL_TERMS = {
     "revenue_growth_real": "reel",
     "f_score": "fscore",
 }
-templates.env.globals.update(COL_TERMS=COL_TERMS)
+templates.env.globals.update(COL_TERMS=COL_TERMS, MISSING_NOTES=sync.MISSING_NOTES)
 
 BIST_COLS = [
     ("rank", "Sıra", "int"),

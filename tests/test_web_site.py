@@ -974,3 +974,19 @@ def test_query_checks_run(site, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["query", "DROP", "TABLE", "x"])
     with pytest.raises(SystemExit):
         query.main()
+
+
+def test_missing_tables_are_rechecked_hourly():
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 21, 15, 0, tzinfo=UTC)
+    meta = {
+        "finished_at": (now - timedelta(minutes=30)).isoformat(),
+        "tables": {"kap_news": {"missing": True}, "us_prices": {"rows": 5}},
+    }
+    assert sync.missing_due(meta, now) == []  # son denemeden bir saat geçmedi
+    assert sync.missing_due(meta, now + timedelta(hours=1)) == ["kap_news"]
+    meta["missing_checked_at"] = (now + timedelta(minutes=50)).isoformat()
+    assert sync.missing_due(meta, now + timedelta(hours=1)) == []
+    assert sync.missing_due({"tables": {"us_prices": {"rows": 1}}}, now) == []
+    assert "SEC_USER_AGENT" in sync.MISSING_NOTES["sec_filings"]

@@ -89,6 +89,22 @@ TABLES: dict[str, str] = {
     ),
 }
 
+# Databricks'te henüz olmayan tablo için Veri durumu sayfasındaki açıklama (ADR-041)
+MISSING_NOTES: dict[str, str] = {
+    "kap_news": (
+        "KAP bildirimleri (kap.disclosures) volume'a ilk kez yüklendikten sonraki pipeline "
+        "çalışmasında üretilir. 18-21 Aralık'ta veri çekme durduğu için hiç yüklenmemişti; "
+        "çalıştırıcı 21 Aralık'ta ilk ayı yükledi, 2019'dan geçmiş istek dosyasıyla doluyor."
+    ),
+    "sec_filings": (
+        "SEC başvuruları çalıştırıcıda SEC_USER_AGENT (ad ve e-posta) tanımlıyken günlük işte "
+        "çekilir; değer boşken sec.filings atlanıyordu."
+    ),
+    "sp500_daily": "FRED SP500 serisi için çalıştırıcıda FRED_API_KEY gerekir (ADR-041).",
+}
+# Eksik tablolar yalnızca kendileri için bu aralıkla yeniden denenir (tam senkron beklenmez)
+MISSING_RETRY_HOURS = 1.0
+
 META_FILE = "_sync.json"
 _lock = threading.Lock()
 
@@ -168,8 +184,8 @@ def build_local() -> None:
             log.exception("türetilmiş tablolar: %s", step.__module__)
 
 
-def sync_all() -> dict:
-    """Tüm tabloları indirir; hata veren tablo eski kopyasıyla kalır."""
+def sync_all(names: list[str] | None = None) -> dict:
+    """Tüm tabloları (ya da yalnızca `names`) indirir; hata veren tablo eski kopyasıyla kalır."""
     if not config.databricks_configured():
         return {"error": "Databricks bağlantısı tanımlı değil"}
     if not _lock.acquire(blocking=False):
@@ -178,8 +194,14 @@ def sync_all() -> dict:
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
         meta = read_meta()
         tables = meta.setdefault("tables", {})
-        meta["started_at"] = datetime.now(UTC).isoformat()
+        partial = names is not None
+        if partial:
+            meta["missing_checked_at"] = datetime.now(UTC).isoformat()
+        else:
+            meta["started_at"] = datetime.now(UTC).isoformat()
         for name, sql in TABLES.items():
+            if partial and name not in names:
+                continue
             t0 = time.monotonic()
             try:
                 rows = _download(name, sql)
@@ -192,13 +214,21 @@ def sync_all() -> dict:
                 log.info("senkron %s: %d satır", name, rows)
             except Exception as exc:
                 if is_missing_table(exc):
-                    # Tablo pipeline'da henüz üretilmedi: hata sayılmaz, kısa aralıkla yeniden denenmez
+                    # Tablo pipeline'da henüz üretilmedi: hata sayılmaz; missing_due saatte bir yalnızca
+                    # eksik tabloları yeniden dener
                     tables[name] = {**tables.get(name, {}), "error": None, "missing": True}
                     log.info("senkron %s: tablo henüz yok", name)
                     continue
                 log.warning("senkron %s başarısız: %s", name, exc)
                 prev = tables.get(name, {})
                 tables[name] = {**prev, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        if partial:
+            # Eksik tablo denemesi: yalnızca bir tablo geldiyse yeniden yüklenir; türetilmiş
+            # tablolar (strateji testi) bir sonraki tam senkronu bekler
+            if any(not tables[n].get("missing") for n in names if n in tables):
+                db.reload()
+            _write_meta(meta)
+            return meta
         db.reload()
         build_local()
         failed = sorted(n for n, t in tables.items() if t.get("error"))
@@ -228,6 +258,21 @@ def retry_hours(meta: dict) -> float:
     return float(config.SYNC_INTERVAL_HOURS)
 
 
+def missing_due(meta: dict, now: datetime | None = None) -> list[str]:
+    """Databricks'te henüz olmayan tablolar, son denemeden MISSING_RETRY_HOURS geçtiyse.
+
+    Tam senkron SYNC_INTERVAL_HOURS'ta bir; pipeline yeni bir tablo üretince (ör. kap_news)
+    sitenin onu görmesi saatler sürmesin. Yalnızca eksik tablolar sorgulanır."""
+    names = [n for n, t in meta.get("tables", {}).items() if t.get("missing") and n in TABLES]
+    if not names:
+        return []
+    now = now or datetime.now(UTC)
+    last = meta.get("missing_checked_at") or meta.get("finished_at")
+    if last and (now - datetime.fromisoformat(last)).total_seconds() < MISSING_RETRY_HOURS * 3600:
+        return []
+    return names
+
+
 def _due() -> bool:
     meta = read_meta()
     finished = meta.get("finished_at")
@@ -250,6 +295,8 @@ def start_background() -> None:
                 # Açılışta önceki senkron hatalıysa (ör. ortam değişkeni düzeltildi) hemen dene
                 if _due() or (first and failed):
                     sync_all()
+                elif names := missing_due(meta):
+                    sync_all(names)
             except Exception:
                 log.exception("senkron döngüsü")
             first = False
