@@ -1,5 +1,29 @@
 # İlerleme
 
+## 2026-12-21
+
+### Investa tasarım dili (ADR-039)
+
+- Site, Investa fintech kitinin ölçüleriyle yeniden giydirildi:
+  - koyu zemin ve kart katmanları, limon yeşili vurgu, Satoshi yazı ailesi;
+  - hap biçimli ikonlu menü, ikon düğmeleri (arama, uyarılar, hesap);
+  - 12/24/16 piksellik köşeler.
+- **Ana sayfa:** "Radar" başlığı altında dört KPI kartı: portföy, uyarılar, yıllık enflasyon, son işlem günü.
+- **Portföyüm:**
+  - KPI kartları: toplam değer, son gün, kâr/zarar, 12 ayda en iyi ve en zayıf hisse;
+  - BIST/ABD sekmeli, açılır satırlı pozisyon listesi;
+  - halka dağılım grafiği;
+  - analiz kartlarında risk çubuğu;
+  - numaralı uyarılar ve "Bulgu" kartları.
+- **Giriş sayfası** aynı dile taşındı.
+- **Grafikler:** nominal limon, reel turuncu, dolar mavi; kesikli ızgara, degrade alanlar.
+- **Kitten bilinçli sapmalar:**
+  - soluk metin kontrast için açıldı;
+  - kategorik renk sırası renk körlüğü denetimine göre değişti;
+  - Investa adı ve logosu kullanılmadı.
+- **Denetim:** bütün sayfalar 1440, 390 ve 320 piksel genişlikte ekran görüntüsüyle kontrol edildi; yatay taşma yok.
+- 230 test, ruff temiz.
+
 ## 2026-12-20 (dördüncü tur)
 
 ### Portföyün geçmişi, kriz testi, dengeleme

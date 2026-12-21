@@ -241,6 +241,7 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 **Bağlam:** Koyu üst bant, 14 öğeli menü, 15 piksellik sık tablolar sayfaları kalabalık gösteriyordu; site sahibi aracı kurum uygulamasındaki gibi sade ve ferah bir görünüm istedi.
 **Karar:** Açık üst bant ve tek satırda yedi ana bölüm (Portföyüm, Radar, Çıkarımlar, BIST, ABD, Haberler) ile "Diğer" açılır menüsü (Araçlar, Piyasalar, Bilgi). Gövde 16 piksel / 1,6 satır aralığı, bölümler arası 64 piksel, tablolarda 11-14 piksel hücre boşluğu, 14 piksel köşe yarıçaplı kartlar, serin açık zemin. Üç mercek renkleri (nominal mürekkep, reel kehribar, dolar çelik mavisi) korunur. Portföy dağılımında doğrulanmış kategorik palet kullanılır; renk hisseye giriş sırasıyla bağlanır (ağırlık sırası değişince renk değişmez). Karanlık mod aynı tonların koyu zemin adımlarıyla.
 **Sonuçlar:** Sayfa şablonları değişmedi; değişiklik stil dosyası, üst bant ve yeni portföy bileşenleriyle sınırlı.
+**Durum:** Görsel dil ADR-039 ile değişti (koyu tema). Menü düzeni ve rengin hisseye giriş sırasıyla bağlanması geçerli.
 
 ## ADR-035: Telefona bildirim, Web Push ile (2026-12-20)
 
@@ -282,3 +283,18 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - Silver'da bir hisseyi Tiingo kapsıyorsa o hissede Massive fiyatları ve bölünmeleri yalnızca son Tiingo gününden sonra kullanılır. Bu, temettüdeki kuralın (ADR-026) aynısıdır; Tiingo hisseyi şirket olarak izlediği için sembol devirlerinden etkilenmez.
 - Çalıştırıcı ayda bir (`abd-bolunme-gecmisi`) Massive bölünme ve temettülerini ücretsiz planın tam 2 yıllık penceresiyle yeniden çeker. Haftalık 60 günlük iş kesintiye uğrasa da olaylar eksik kalmaz; tekrarlar silver'da ayıklanır. Anahtarlar girilince ilk açılışta da bir kez çalışır (`ops/ingest_request.txt`).
 **Sonuçlar:** Massive'in Tiingo ile çakışan günlerdeki satırları artık kullanılmaz; iki kaynak da düzeltilmemiş kapanış verdiği için fiyat bazı değişmez. Tiingo geçmişi olmayan hisselerde sembol devri riski sürer; tarama sorgusu bu yüzden sitede kalır. 2000 öncesindeki birkaç sıçrama (eski Tiingo bölünme günleri) ayrıca incelenecek.
+
+## ADR-039: Investa tabanlı koyu tasarım dili (2026-12-21)
+
+**Bağlam:** Site sahibi, Behance'teki "Investa" fintech tasarım kitinin (ekran görüntüleri ve kitin ölçü sayfası) siteye birebir uygulanmasını istedi. Behance sayfası otomatik isteklere bot doğrulamasıyla kapalı olduğu için kit, sahibinin yüklediği dosyalardan okundu.
+**Karar:** ADR-034'ün açık temasının yerini alır.
+- **Yalnızca koyu tema.** Zemin #0A0A0A; kartlar #141414, iç kutular #1C1C1C ve #262626, çizgi #2A2A2A. Metin #FFF ve #A0A0A0. Vurgu, etkin menü ve ana düğme rengi limon yeşili #D9FD05 (üzerine gelince #C8E804, pasifken #4A5A02). Durum renkleri: iyi #34D399, dikkat #F5A623, risk #EF4444.
+- **Yazı:** Satoshi (500 ve 700), Fontshare'den, ITF Free Font License. Türkçe harfler ve tablo rakamları (`tnum`) yazıtipinde var; ₺ yok, TL yazılır. Ölçek kitteki gibi: başlık 32/700, bölüm 24/500, kart başlığı 18/700, gövde 14, küçük metin 12.
+- **Bileşenler:** kartlarda 12, düğmelerde 24, menüde 16 piksel köşe; hap biçimli üst menü ve ikonlu bölümler; arama, uyarılar ve hesap için yuvarlak ikon düğmeleri; ikonlu KPI kartları; açılır satırlı pozisyon listesi; halka dağılım grafiği; risk çubuğu (sayı, renkli etiket, 8 piksel çubuk); çerçeveli ve %15 tonlu rozetler; 44×24 anahtar düğmeler; numaralı uyarılar ve "Bulgu 01" kartları. İkonlar Lucide çizim diliyle (ISC lisansı) satır içi SVG.
+- **Kitten bilinçli sapmalar:**
+  - Investa adı, logosu ve ✦ işareti alınmadı; Finans Radarı adı ve radar işareti kalır (radarın tarama kolu limon yeşili).
+  - Soluk metin #666 yerine #8A8A8A: küçük metinde WCAG AA kontrastı için. #666 yalnızca pasif öğelerde.
+  - Kitin kategorik sırası (limon, mavi, mor, turuncu) renk körlüğü denetiminden geçmedi (mavi ile mor yan yana, döteranopide ΔE 1,3). Sıra limon, mavi, turuncu, mor, pembe, camgöbeği, kehribar, yeşil olarak değişti; bitişik çiftler renk körlüğünde en az ΔE 8,5.
+  - Üç mercek: nominal limon, reel turuncu, dolar mavi; piyasa kıyası gri ya da mavi.
+  - Arama kutusu üst bantta ikon düğmesinin açtığı pencerede; tema düğmesi yok.
+**Sonuçlar:** Sayfa şablonlarının çoğu değişmedi: bölümler kendiliğinden kart olur. Ana sayfa, portföy ve giriş sayfası yeni bileşenlerle yeniden düzenlendi. Grafikler aynı değişkenleri okur: kesikli ızgara, degrade alanlar, koyu araç ipucu. Yazıtipi dış kaynaktan yüklenir; yüklenmezse Inter ve sistem yazıtipine düşer.
