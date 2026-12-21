@@ -1,10 +1,10 @@
 # Claude ile ABD hisse analizi: plan ve devam talimatı
 
-Durum (2026-12-21): **kod yazıldı ve test edildi, hiçbir şey çalışmıyor.** Yapılacaklar 1-7 tamam (ayrıntı ADR-040 "Uygulama"). Çalışması için sırayla: veri anahtarları (Engeller 1), pipeline'ın yeni evrenle çalışması, sitede `TIINGO_API_KEY` ve `AI_DAILY_BUDGET_USD`, sitenin yeniden dağıtımı, `ops/web_tasks.yml`'deki iki görevin Coolify'a eklenmesi. İlk ücretli çağrıdan önce `python -m app.ai_signals --kuru` (ücretsiz) planı ve en kötü maliyeti gösterir.
+Durum (2026-12-21 akşam): **kod yazıldı ve test edildi, hiçbir şey çalışmıyor.** Yapılacaklar 1-7 tamam (ayrıntı ADR-040 "Uygulama"). Kullanıcı kararıyla günlük tavan 3 USD (`AI_DAILY_BUDGET_USD=3` Coolify'da tanımlandı) ve bütçe kalırsa BIST 100 eklendi (ADR-040 "Değişiklik"). Çalışması için sırayla: veri anahtarları (Engeller 1), pipeline'ın yeni evrenle çalışması, dalın `main`'e alınması ve sitenin yeniden dağıtımı, sitede `TIINGO_API_KEY`, `ops/web_tasks.yml`'deki iki görevin Coolify'a eklenmesi. İlk ücretli çağrıdan önce `python -m app.ai_signals --kuru` (ücretsiz) planı ve en kötü maliyeti gösterir.
 
 ## İstenen
 
-- Yalnızca ABD hisseleri.
+- Önce portföy ve ABD hisseleri; günlük bütçe (3 USD) kalırsa BIST 100 (2026-12-21 akşam eklendi).
 - Portföydeki her ABD hissesi için her gün AL / TUT / SAT tarama sinyali.
 - Bütün ABD hisseleri (Nasdaq listesinde ~5.700 adi hisse; evrende şu an S&P 500 + Nasdaq-100, ~520) geçmiş veriyle evrene girer; aralarından "AL adayı" çıkar.
 - Seans içinde anlık fiyat ve uyarılar.

@@ -22,7 +22,9 @@ tasks:
     cron: "20 6-18 * * *"        # her gün 09:20-21:20 TSİ saat başı
     command: python -m app.ai_signals
     timeout: 1800                # Pazar portföy özeti (Opus 5.5 xhigh, akışla) uzun sürebilir
-    # Her çalıştırma biten Batch sonuçlarını toplar. Sitedeki ABD verisi yeni bir işlem gününe
-    # geçince günlük işi bir kez gönderir (Massive 08:30 TSİ, ardından pipeline ve site senkronu);
-    # Pazar günü haftalık derin analizi, sonuçları gelince portföy özetini yazdırır. Yapacak iş
-    # yoksa API'ye yalnızca ücretsiz durum sorguları gider. Veri eskiyse sinyal üretmez.
+    # Her çalıştırma biten Batch sonuçlarını toplar. Sitedeki ABD ya da BIST verisi yeni bir
+    # işlem gününe geçince o pazarın işini kuyruğa ekler (Massive 08:30 TSİ, ardından pipeline ve
+    # site senkronu); Pazar günü haftalık derin analizi, portföy sonuçları gelince özeti ekler.
+    # Kuyruktan günlük tavana (AI_DAILY_BUDGET_USD) sığanları gönderir: önce portföy ve ABD,
+    # bütçe kalırsa BIST 100; sonuç gelince açılan bütçeyle sıra bir sonraki saatte sürer. Yapacak
+    # iş yoksa API'ye yalnızca ücretsiz durum sorguları gider. Veri eskiyse sinyal üretmez.

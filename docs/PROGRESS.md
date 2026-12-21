@@ -1,5 +1,17 @@
 # İlerleme
 
+## 2026-12-21 (dördüncü tur)
+
+### Claude sinyali: 3 USD günlük tavan, öncelik kuyruğu, BIST 100 (ADR-040 değişikliği)
+
+- `AI_DAILY_BUDGET_USD=3` Coolify'da `finans-radar-web`'e eklendi; kod yayına alınana kadar etkisiz.
+- **Kuyruk:** işler öncelik sırasıyla bekler (ABD portföyü, BIST portföyü, izleme, haftalık özet, ABD adayları, BIST 100). Tavana sığan kısım gönderilir, sonuç gelince açılan bütçeyle sıradakiler bir sonraki saatlik çalıştırmada gider.
+- **BIST:** portföydeki BIST hisseleri her gün, BIST 100 üyeleri en uzun süredir incelenmeyenden başlayarak (7 gün içinde incelenen hariç). Ayrı sistem istemi; veri dosyası TL, reel TL ve USD bazında; KAP bildirimi ve bilanço yayım zamanına göre (as_of günü 18.00'den öncekiler); TÜFE yayımlandıktan sonra kullanılır.
+- **Site:** BIST satırlarında sinyal kartı; Strateji sayfasında isabet pazar başına (BIST: eşit ağırlıklı sepete göre, getiri üç bazda). Ekran görüntüsüyle denetlendi.
+- `--kuru` artık kuyruğun tamamını türlere göre en kötü maliyetiyle ve bugünkü bütçeyle gidecek ilk işi gösterir.
+- Testler: 267 geçti (yeni: kuyruk sırası ve bekleme, BIST veri dosyası, TÜFE yayım günü, BIST tazeliği, BIST 100 sırası, iki pazarlı kart ve isabet); ruff temiz.
+- **Ücretli çağrı yapılmadı, hiçbir şey çalışmıyor.** Bekleyen: veri anahtarları (Engeller 1), dalın `main`'e alınması ve yeniden dağıtım, sitede `TIINGO_API_KEY`, Coolify'da `seans-ici-fiyat` ve `claude-sinyal` görevleri.
+
 ## 2026-12-21 (üçüncü tur)
 
 ### Claude ile ABD analizi: kod (ADR-040, plan 1-7)
