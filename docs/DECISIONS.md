@@ -391,3 +391,11 @@ Diğer durumlarda BEKLE. Kuralın gerektirdiği geçmiş yoksa sinyal üretilmez
 **İleriye dönük kayıt:** her yeni veri gününde bütün stratejilerin evrendeki (ve portföydeki) hisseler için sinyali `strategy_paper/{pazar}/{gün}.parquet` dosyasına kayıt zamanıyla bir kez yazılır, sonradan değiştirilmez. Kayıt, işlemin yapılacağı günün kapanışından (BIST 18:00, ABD 16:00 New York) önce yazılmamışsa canlı karneye girmez. Ufuk (5/15/21 işlem günü) dolunca aynı yöntemle puanlanır. Canlı karne sitede geçmiş testten ayrı gösterilir; gerçek dış-örneklem testi budur.
 
 **Sınırlar (sayfada yazar):** kapanış fiyatından işlem, tavan/taban ve likidite etkisi yok, vergi ve stopaj yok, ABD'de hayatta kalma yanlılığı, BIST ölçütü resmî endeks değil. Sinyaller mekanik kural çıktısıdır: tarama sinyalidir, yatırım tavsiyesi değildir; geçmiş performans geleceği göstermez.
+
+**Değişiklik 1 (2026-12-21 gece, #6 birleştikten sonra; gerçek veride sonuç görülmeden):**
+
+- ADR numarası 041'den 042'ye kaydı (#6 ADR-041'i kullandı). İçerik ve parametreler aynı.
+- `STRATEGY_FUNDAMENTALS` varsayılanı açık: #6'daki bölünme ve SEC/KAP temel veri düzeltmeleri birleşti. `karlilik` yalnızca BIST'te çalışır: ABD'de yayım tarihine göre brüt kâr yok (`sec_annual` her kalemin son `filed` değerini tutar, bu da geleceği görür). ABD'de kart "Veri yok" yazar.
+- Motor, ABD fiyat geçmişi olmayan portföy hisseleri için #6'nın yedek günlük geçmişini (`pf_prices`) sitenin kullandığı yolla ekler; yalnızca `us_prices`'ta olmayan hisseler, `us_prices`'ın son gününe kadar.
+- `haber_llm` puanlayıcısı bu sürümde yazılmadı: strateji ön kayıtlıdır ama kapalıdır, Claude'a istek gitmez, hisse kartında gösterilmez. Açılırsa Batch API ve ADR-040 günlük tavanı içinde çalışacak, ayrı bir değişiklik olarak buraya yazılacak.
+- Hiçbir parametre değişmedi; deneme sayısı N aynı.

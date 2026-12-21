@@ -1,5 +1,16 @@
 # İlerleme
 
+## 2026-12-21 (yedinci tur)
+
+### Strateji sinyalleri ve ileriye kayan test (ADR-042)
+
+- Literatür notu `docs/STRATEJI_ARASTIRMA.md`; 8 strateji ve parametreleri sonuç görülmeden ADR-042'de sabitlendi.
+- `web/app/strategies/`: motor (DuckDB, 15 işlem gününde bir, 5/15/21 gün ufuk, maliyet ve spread, TL / reel TL / USD), istatistikler (Newey-West t, Sharpe, en büyük düşüş, Deflated Sharpe, PBO), son yıllar ayrı test dönemi (2024+), ileriye dönük kayıt ve otomatik puanlama.
+- Hesaplar web isteğinde yapılmaz: senkron sonrası ayrı süreç `python -m app.strategies calistir` hazır tabloları yazar. `/strateji` artık Claude isabetini önbellekten okur.
+- Site: hisse ve portföy sayfalarında "Strateji sinyalleri" kartı, `/sinyaller` karşılaştırma sayfası.
+- Testler: ileriye bakma (gelecekteki veri değişince/kesilince geçmiş sinyaller aynı), haber zamanlaması, istatistikler, maliyet, arındırma, ileriye dönük kayıt, sayfalar.
+- Kapalı: `haber_llm` (puanlayıcı yazılmadı); ABD `karlilik` (yayım tarihli brüt kâr yok).
+
 ## 2026-12-21 (altıncı tur)
 
 ### Canlı ortam düzeltmeleri (ADR-041)

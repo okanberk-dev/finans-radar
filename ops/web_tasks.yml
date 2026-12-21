@@ -34,3 +34,11 @@ tasks:
     # Nasdaq'taki ABD adayları (AI_MARKETS=abd: BIST kapalı, AI_CANDIDATE_EXCHANGE=NASDAQ);
     # sonuç gelince açılan bütçeyle sıra bir sonraki saatte sürer. Yapacak
     # iş yoksa API'ye yalnızca ücretsiz durum sorguları gider. Veri eskiyse sinyal üretmez.
+
+  - name: strateji
+    cron: "40 3,9,15,21 * * *"   # günde dört kez; veri değişmediyse hemen çıkar (parmak izi)
+    command: python -m app.strategies calistir
+    timeout: 1800
+    # Strateji sinyalleri ve karne (ADR-042). Senkron bitince site de başlatır; bu görev yedektir.
+    # Kilit dosyası iki çalıştırmanın üst üste binmesini önler. Bellek: STRATEGY_DUCKDB_MEMORY
+    # (320MB), tek iş parçacığı. İleriye dönük kayıt her yeni veri gününde bir kez yazılır.
