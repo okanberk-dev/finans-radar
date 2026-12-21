@@ -1,6 +1,6 @@
 # Claude ile ABD hisse analizi: plan ve devam talimatı
 
-Durum (2026-12-21): **karar verildi, kod yazılmadı, hiçbir şey çalışmıyor.** Bkz. ADR-040.
+Durum (2026-12-21): **kod yazıldı ve test edildi, hiçbir şey çalışmıyor.** Yapılacaklar 1-7 tamam (ayrıntı ADR-040 "Uygulama"). Çalışması için sırayla: veri anahtarları (Engeller 1), pipeline'ın yeni evrenle çalışması, sitede `TIINGO_API_KEY` ve `AI_DAILY_BUDGET_USD`, sitenin yeniden dağıtımı, `ops/web_tasks.yml`'deki iki görevin Coolify'a eklenmesi. İlk ücretli çağrıdan önce `python -m app.ai_signals --kuru` (ücretsiz) planı ve en kötü maliyeti gösterir.
 
 ## İstenen
 
@@ -54,13 +54,13 @@ Fiyatlar (USD/MTok, giriş/çıktı): Opus 5.5 4/20, Sonnet 5.5 2/10, Haiku 5.5 
 
 ## Yapılacaklar (sırayla)
 
-1. Silver'da ABD evrenini `us_listings`'ten adi hisselere genişlet (ETF, test, varant, rüçhan, imtiyazlı hariç); S&P 500/Nasdaq-100 etiketi korunur. `tests/test_transforms.py`'ye test.
-2. `us_screen`'i tüm evrende çalıştır; likidite süzgeci (ör. 20 günlük ortalama işlem hacmi) ekle.
-3. `web/app/realtime.py`: Tiingo `/iex` çekimi, önbellek, kurallı uyarılara bağlama; seans saatleri dışında çekme yok.
-4. `web/app/ai_signals.py`: istem (sistem önbellekli), structured output şeması (sinyal, güven, gerekçeler, tetik seviyeleri, veri notları), Batch API gönder/al, sinyal kaydı (`/data` altında), bütçe sınırı (günlük USD tavanı ortam değişkeniyle).
-5. Zamanlama: sitenin mevcut görev düzeni (bildirim görevi gibi) ya da `ops/schedule.yml`.
-6. Portföy sayfasında sinyal kartı; Strateji sayfasında ileriye dönük isabet.
-7. ADR-040'ı güncelle, `docs/PROGRESS.md`, testler ve ruff yeşil.
+1. ✅ Silver'da ABD evrenini `us_listings`'ten adi hisselere genişlet (ETF, test, varant, rüçhan, imtiyazlı hariç); S&P 500/Nasdaq-100 etiketi korunur. `tests/test_transforms.py`'ye test.
+2. ✅ `us_screen`'i tüm evrende çalıştır; likidite süzgeci (ör. 20 günlük ortalama işlem hacmi) ekle.
+3. ✅ `web/app/realtime.py`: Tiingo `/iex` çekimi, önbellek, kurallı uyarılara bağlama; seans saatleri dışında çekme yok.
+4. ✅ `web/app/ai_signals.py`: istem (sistem önbellekli), structured output şeması (sinyal, güven, gerekçeler, tetik seviyeleri, veri notları), Batch API gönder/al, sinyal kaydı (`/data` altında), bütçe sınırı (günlük USD tavanı ortam değişkeniyle).
+5. ✅ Zamanlama: sitenin mevcut görev düzeni (bildirim görevi gibi) ya da `ops/schedule.yml`: `ops/web_tasks.yml` (Coolify'a henüz eklenmedi).
+6. ✅ Portföy sayfasında sinyal kartı; Strateji sayfasında ileriye dönük isabet.
+7. ✅ ADR-040'ı güncelle, `docs/PROGRESS.md`, testler ve ruff yeşil.
 
 ## Başka bir Claude hesabında devam için prompt
 

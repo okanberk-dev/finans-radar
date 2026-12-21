@@ -1,5 +1,18 @@
 # İlerleme
 
+## 2026-12-21 (üçüncü tur)
+
+### Claude ile ABD analizi: kod (ADR-040, plan 1-7)
+
+- **Evren:** silver ABD evreni Nasdaq dizinindeki adi hisselerle genişledi (`LISTED`, sitede "Diğer ABD"); Aralık dizininde 5.576 adi hisse. Endeks etiketleri korunur.
+- **Tarama:** `us_screen` tüm evrende; likidite süzgeci (20 günlük ortalama işlem hacmi en az 5 milyon USD, fiyat en az 1 USD), sıra ve yüzdelikler yalnızca likitlerde. `ticker` artık fiyat sembolü, SEC sembolü `sec_ticker`. `/abd` ilk 1.000 hisseyi gösterir, arama tüm listede.
+- **Seans içi fiyat:** `web/app/realtime.py` (Tiingo `/iex`, NYSE takvimi, aylık bayt sınırı); portföy fiyatı ve uyarılar buna göre. Ortadan kalkan uyarı 12 saat hatırlanır (ADR-035 değişti).
+- **Claude tarama sinyali:** `web/app/ai_signals.py`; günlük Sonnet 5.5 Batch (portföy + yeni AL adayları), Pazar Opus 5.5 Batch (portföy + ilk 20) ve portföy özeti, tetik geçilince yeniden bakış. Önbellekli sistem istemi, JSON şeması, günlük USD tavanı (`AI_DAILY_BUDGET_USD`, varsayılan 0 = istek yok), veri eskiyse istek yok. `--durum`, `--kuru`, `--yeniden SEMBOL`.
+- **Site:** portföyde sinyal kartı, izleme listesinde Claude sütunu, haftalık özet; sinyal değişince ve tetik geçilince uyarı. Strateji sayfasında ileriye dönük isabet (21 ve 63 işlem günü, S&P 500'e göre; FRED `SP500` `sp500_daily` olarak senkronlanır).
+- **Zamanlama:** `ops/web_tasks.yml` (sitenin Coolify görevleri: bildirim, seans içi fiyat, Claude).
+- Testler: 260 geçti (yeni: `test_web_ai_signals.py`, `test_web_realtime.py`, evren ve likidite testleri); ruff temiz.
+- **Hiçbir ücretli çağrı yapılmadı, hiçbir şey çalışmıyor.** Bekleyen: `finans-radar-ingest` veri anahtarları (plan Engeller 1); sitede `TIINGO_API_KEY` ve `AI_DAILY_BUDGET_USD`; yeniden dağıtım; Coolify'a `seans-ici-fiyat` ve `claude-sinyal` görevleri; Tiingo `/iex` yanıt boyutunun sunucuda ölçülmesi.
+
 ## 2026-12-21 (ikinci tur)
 
 ### Claude ile ABD analizi: plan (ADR-040)
