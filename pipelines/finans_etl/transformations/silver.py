@@ -109,6 +109,17 @@ if has(("wikipedia", "us_universe")):
         return L.us_universe(read)
 
 
+if has(("wikipedia", "sp500_changes"), ("wikipedia", "us_universe")):
+
+    @mv(
+        "sp500_membership",
+        "S&P 500 üyelik aralıkları [start_date, end_date); 2011'den sonrası güvenilir (ADR-040)",
+    )
+    def sp500_membership():
+        changes = L.latest_snapshot(read("bronze.wikipedia_sp500_changes"))
+        return L.sp500_membership(changes, read("silver.us_universe"))
+
+
 if has(("sec", "companyfacts")):
 
     @mv("sec_facts", "SEC XBRL kalemleri (filed tarihli)")

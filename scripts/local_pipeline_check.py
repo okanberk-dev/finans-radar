@@ -88,6 +88,9 @@ if has("bronze.tsb_kasko_values"):
     put("gold.kasko_brand_retention", L.kasko_brand_retention(read("gold.kasko_models")))
 if has("bronze.wikipedia_us_universe"):
     put("silver.us_universe", L.us_universe(read))
+    if has("bronze.wikipedia_sp500_changes"):
+        changes = L.latest_snapshot(read("bronze.wikipedia_sp500_changes"))
+        put("silver.sp500_membership", L.sp500_membership(changes, read("silver.us_universe")))
 
 if has("silver.bist_equity_daily"):
     feats = put(

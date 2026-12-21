@@ -539,6 +539,48 @@ def test_de_constituents_and_dax_annual():
     assert list(annual["close"]) == [19909.14, 24490.41]
 
 
+def test_sp500_changes():
+    # Wikipedia "Historical components of the S&P 500" değişiklik tablosunun yapısı
+    # (id="changes", iki satırlı başlık; ADR-040); satırlar sahte
+    from finans_radar.ingest.connectors.wikipedia import parse_sp500_changes
+
+    html = """
+    <table class="wikitable"><tr><th>Başka</th></tr><tr><td>x</td></tr></table>
+    <table class="wikitable sortable" id="changes"><tbody>
+    <tr><th rowspan="2">Effective Date</th><th colspan="2">Added</th>
+        <th colspan="2">Removed</th><th rowspan="2">Reason</th><th rowspan="2">Refs</th></tr>
+    <tr><th>Ticker</th><th>Security</th><th>Ticker</th><th>Security</th></tr>
+    <tr><td>December 21, 2026</td><td>LNG</td><td><a href="#">Cheniere Energy</a></td>
+        <td>ARE</td><td>Alexandria Real Estate Equities</td><td>Market cap.</td><td>[2]</td></tr>
+    <tr><td>October 6, 2026</td><td></td><td></td>
+        <td>CTVA</td><td>Corteva</td><td>Market cap.</td><td>[6]</td></tr>
+    <tr><td>October 1, 2026</td><td>VYLR</td><td>Vylor</td>
+        <td></td><td></td><td>Spin-off</td><td>[6]</td></tr>
+    <tr><td>October 31, 2011</td><td>XYL</td><td>Xylem</td>
+        <td>ITT |</td><td>ITT Corp.</td><td>Spin-off</td><td>[9]</td></tr>
+    <tr><td>February 9, 2024</td><td>BRK.B</td><td>Berkshire</td>
+        <td>OLD</td><td>Old Co</td><td></td><td></td></tr>
+    </tbody></table>"""
+    df = parse_sp500_changes(html)
+    assert list(df.columns) == [
+        "effective_date",
+        "added_symbol",
+        "added_name",
+        "removed_symbol",
+        "removed_name",
+        "reason",
+    ]
+    assert len(df) == 5
+    first = df.iloc[0]
+    assert first["effective_date"] == date(2026, 12, 21)
+    assert (first["added_symbol"], first["removed_symbol"]) == ("LNG", "ARE")
+    assert first["added_name"] == "Cheniere Energy"
+    assert pd.isna(df.iloc[1]["added_symbol"]) and df.iloc[1]["removed_symbol"] == "CTVA"
+    assert pd.isna(df.iloc[2]["removed_symbol"])
+    assert df.iloc[3]["removed_symbol"] == "ITT"  # "ITT |" gibi artıklar temizlenir
+    assert df.iloc[4]["added_symbol"] == "BRK.B"
+
+
 def test_tuik_dataflows_and_csv():
     from finans_radar.ingest.connectors.tuik import flow_group, parse_dataflows, parse_sdmx_csv
 

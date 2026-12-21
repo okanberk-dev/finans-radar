@@ -1,5 +1,20 @@
 # İlerleme
 
+## 2026-12-21
+
+### S&P 500'ün tarih aralıklı üyeliği (ADR-040)
+
+- Wikipedia'daki değişiklik tablosu ana sayfadan "Historical components of the S&P 500" sayfasına taşınmış (sayfa geçmişinden bulundu). Yeni veri seti `wikipedia.sp500_changes` bu tabloyu okuyor (gerçek sayfada 418 değişiklik, 1976-2026).
+- `silver.sp500_membership`: üyelik aralıkları. Gerçek veriyle yerel PySpark'ta sınandı: 2011'den bu yana her ay sonunda 493-505 üye (gerçek endeks 500-505).
+- `us_universe`'e "Date added" sütunu; sembolü değişen üyeler (FB -> META) doğru başlangıç alıyor.
+- Sitede `sp500_membership` tablosu ve `python -m app.query sp500_kapsam` (her yıl o günkü üyelerin fiyat kapsamı, hayatta kalma açığının büyüklüğü).
+- 237 test, ruff temiz.
+
+**Bekleyen**
+
+- Sonradan çıkarılan hisselerin fiyatları: Tiingo'nun ücretsiz planda borsadan çıkmış sembolleri verip vermediği belgelerde yok; anahtar girilince tek sembolle denenecek (ADR-040). ABD strateji testi bundan sonra.
+- Önceki turun bekleyenleri sürüyor: PR'ın 1 Ocak'tan önce birleşmesi (TSB), çalıştırıcı anahtarları, Actions faturalama kilidi, Behance tasarımının ekran görüntüleri.
+
 ## 2026-12-20 (beşinci tur)
 
 ### TSB arşivi 1 Ocak'tan önce güvenceye (ADR-039)

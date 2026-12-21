@@ -116,6 +116,27 @@ def build(folder: Path, *, fundamentals: bool = True) -> Path:
                 }
             )
     _write(folder, "us_prices", us)
+    members = [
+        {"symbol": t, "name": t, "start_date": None, "end_date": None, "reason": None}
+        for t in us_tickers()[:40]
+    ]
+    members += [
+        {
+            "symbol": "OLD1",
+            "name": "Old 1",
+            "start_date": None,
+            "end_date": date(2021, 3, 1),
+            "reason": "Satın alma",
+        },
+        {
+            "symbol": us_tickers()[45],
+            "name": "Yeni",
+            "start_date": date(2020, 9, 21),
+            "end_date": None,
+            "reason": None,
+        },
+    ]
+    _write(folder, "sp500_membership", members)
 
     # Aylık varlık serileri (ay başı satırı, ay sonu değeri)
     assets = {

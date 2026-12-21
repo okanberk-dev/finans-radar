@@ -962,3 +962,16 @@ def test_query_checks_run(site, monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["query", "DROP", "TABLE", "x"])
     with pytest.raises(SystemExit):
         query.main()
+
+
+def test_sp500_kapsam_eski_uyelerin_fiyat_acigini_gosterir(site):
+    # ADR-040: o günkü üyelerden sonradan çıkarılanların fiyatı yoksa kapsam düşer
+    from app import db, query
+
+    db.reload()
+    rows = {str(r["day"]): r for r in db.rows(query.CHECKS["sp500_kapsam"])}
+    y2019 = rows["2019-06-30"]
+    assert (y2019["uye"], y2019["fiyatli"], y2019["sonradan_cikan"]) == (41, 40, 1)
+    assert y2019["cikan_fiyatli"] == 0
+    y2021 = rows["2021-06-30"]  # OLD1 çıktı, U045 girdi
+    assert (y2021["uye"], y2021["fiyatli"], y2021["kapsam"]) == (41, 41, 1.0)
