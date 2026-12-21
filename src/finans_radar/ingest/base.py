@@ -56,6 +56,9 @@ class FetchContext:
     # Bu anahtar daha önce yazıldıysa True (gün bazlı dosyaları tekrar indirmemek için)
     exists: Callable[[str], bool] = field(default=lambda key: False)
     force: bool = False
+    # Veri setinde daha önce yazılmış tüm anahtarlar (uzantısız); aylık sembol bütçesi gibi
+    # "bu ay neler indirildi" hesapları için
+    keys: Callable[[], set[str]] = field(default=lambda: set())
 
     def should_skip(self, key: str) -> bool:
         return not self.force and self.exists(key)

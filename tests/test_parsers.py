@@ -490,6 +490,75 @@ def test_watchlist_extends_us_universe():
     assert with_watchlist(universe, "") is universe
 
 
+def test_tiingo_plan_respects_monthly_symbol_budget():
+    """Tiingo anahtarı siteyle paylaşılır: ayda en fazla `budget` farklı sembol (ADR-041)."""
+    from finans_radar.ingest.connectors.tiingo import plan_symbols
+
+    universe = pd.DataFrame(
+        {
+            "index_code": ["WATCH", "WATCH", "NDX100", "NDX100", "SP500", "SP500", "SP500"],
+            "symbol": ["IONQ", "ANT", "AAPL", "MSFT", "BRK.B", "JPM", "KO"],
+        }
+    )
+    keys = {
+        "symbol=AAPL/month=2026-10",  # endeks hissesi, eskiden indirilmiş
+        "symbol=MSFT/month=2026-11",
+        "symbol=IONQ/month=2026-12",  # bu ay indirildi: bütçeye sayılır, tekrar istenmez
+    }
+    # izleme listesi, sonra hiç indirilmemişler (NDX, SP500 sırası), sonra en eski yenileme
+    assert plan_symbols(universe, keys, "2026-12", budget=10) == [
+        "ANT", "BRK-B", "JPM", "KO", "AAPL", "MSFT"
+    ]  # fmt: skip
+    assert plan_symbols(universe, keys, "2026-12", budget=3) == ["ANT", "BRK-B"]
+    assert plan_symbols(universe, keys, "2026-12", budget=1) == []
+    assert plan_symbols(universe, keys, "2026-12", budget=1, force=True) == ["IONQ"]
+
+
+def test_tiingo_history_yields_to_us_session():
+    from datetime import UTC, datetime
+
+    from finans_radar.ingest.connectors.tiingo import us_session_reserved
+
+    assert us_session_reserved(datetime(2026, 12, 21, 14, 45, tzinfo=UTC))  # pazartesi seans
+    assert us_session_reserved(datetime(2026, 7, 20, 13, 35, tzinfo=UTC))  # yaz saati açılış
+    assert not us_session_reserved(datetime(2026, 12, 21, 22, 30, tzinfo=UTC))  # gece işi
+    assert not us_session_reserved(datetime(2026, 12, 20, 15, 0, tzinfo=UTC))  # pazar
+
+
+def test_tiingo_fetch_stops_when_session_opens(monkeypatch):
+    from datetime import UTC, datetime
+
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+    from finans_radar.ingest.connectors import tiingo
+
+    clock = iter(
+        [datetime(2026, 12, 22, 12, 58, tzinfo=UTC), datetime(2026, 12, 22, 13, 1, tzinfo=UTC)]
+    )
+
+    class FakeDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):  # noqa: ARG003
+            return next(clock)
+
+    universe = pd.DataFrame({"index_code": ["WATCH", "WATCH"], "symbol": ["IONQ", "ANT"]})
+    monkeypatch.setattr(tiingo, "datetime", FakeDatetime)
+    monkeypatch.setattr(tiingo, "fetch_us_universe", lambda http, watch: universe)
+    monkeypatch.setenv("TIINGO_API_KEY", "test-anahtar")
+    asked: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url.path)
+        return httpx.Response(200, json=[])
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = tiingo.Tiingo(http, Settings(_env_file=None))
+    list(conn.fetch("us_history", FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 22))))
+    assert asked == ["/tiingo/daily/ANT/prices"]  # 13:01 UTC: IONQ istenmeden durdu
+
+
 def test_de_constituents_and_dax_annual():
     from finans_radar.ingest.connectors.wikipedia import parse_dax_annual, parse_de_constituents
 

@@ -48,7 +48,9 @@ HOST_MIN_INTERVAL: dict[str, float] = {
     "api.stlouisfed.org": 0.6,  # FRED API: dakikada 120 istek
     "api.massive.com": 12.5,  # Ücretsiz plan: dakikada 5 istek
     "api.polygon.io": 12.5,
-    "api.tiingo.com": 75.0,  # Ücretsiz plan: saatte 50 istek
+    # Ücretsiz plan saatte 50 istek; anahtar sitenin anlık fiyat göreviyle paylaşılır: geçmiş işi
+    # saatte en fazla 40 istek atar, 10'u siteye kalır (ADR-041)
+    "api.tiingo.com": 90.0,
     "www.tsb.org.tr": 2.0,
     "en.wikipedia.org": 1.0,
     "eodhd.com": 0.2,
