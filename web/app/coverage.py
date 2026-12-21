@@ -21,6 +21,7 @@ KNOWN: dict[str, tuple[str, str | None, str | None]] = {
     "policy_rates": ("TCMB faizleri", "date", "rate_type"),
     "kap_fundamentals": ("BIST bilançoları (KAP)", "report_end", "symbol"),
     "kap_news": ("KAP bildirimleri", "publish_ts", "symbol"),
+    "kap_report_dates": ("KAP bilanço takvimi", "publish_ts", "symbol"),
     "sec_filings": ("SEC başvuruları", "filing_date", "ticker"),
     "sec_annual": ("SEC yıllık kalemler", None, "ticker"),
     "us_fundamentals": ("ABD temel veriler (son)", None, "ticker"),

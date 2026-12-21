@@ -112,6 +112,13 @@ TABLES: dict[str, str] = {
         f"disclosure_class, disclosure_type, disclosure_category, is_late, url "
         f"FROM {C}.silver.kap_disclosures"
     ),
+    # Finansal rapor takvimi: hisse ve dönem başına ilk yayım zamanı, içerik indirilmeden bütün
+    # şirketler (bilanço sonrası kayma stratejisi, ADR-043)
+    "kap_report_dates": (
+        f"SELECT symbol, year, period, min(first_publish_ts) AS publish_ts, "
+        f"count(DISTINCT disclosure_index) AS filings "
+        f"FROM {C}.silver.kap_report_dates GROUP BY symbol, year, period"
+    ),
     "sec_filings": (
         f"SELECT ticker, form, filing_date, report_date, accepted_ts, items, description, url "
         f"FROM {C}.silver.sec_filings"
@@ -124,6 +131,11 @@ MISSING_NOTES: dict[str, str] = {
         "KAP bildirimleri (kap.disclosures) volume'a ilk kez yüklendikten sonraki pipeline "
         "çalışmasında üretilir. 18-21 Aralık'ta veri çekme durduğu için hiç yüklenmemişti; "
         "çalıştırıcı 21 Aralık'ta ilk ayı yükledi, 2019'dan geçmiş istek dosyasıyla doluyor."
+    ),
+    "kap_report_dates": (
+        "KAP finansal rapor takvimi (kap.report_dates, ADR-043) istek dosyasıyla 2009'dan "
+        "indirilir; ilk pipeline çalışmasından sonra gelir. Gelene kadar BIST bilanço sonrası "
+        "kayma stratejisi yalnızca içeriği indirilmiş raporları görür."
     ),
     "sec_filings": (
         "SEC başvuruları çalıştırıcıda SEC_USER_AGENT (ad ve e-posta) tanımlıyken günlük işte "
@@ -271,11 +283,14 @@ def sync_all(names: list[str] | None = None) -> dict:
                 prev = tables.get(name, {})
                 tables[name] = {**prev, "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
         if partial:
-            # Eksik tablo denemesi: yalnızca bir tablo geldiyse yeniden yüklenir; türetilmiş
-            # tablolar (strateji testi) bir sonraki tam senkronu bekler
-            if any(not tables[n].get("missing") for n in names if n in tables):
+            # Eksik tablo denemesi: bir tablo geldiyse yeniden yüklenir ve stratejiler yeniden
+            # derlenir (ör. karlilik ABD için sec_pit); piyasa sepetleri tam senkronu bekler
+            arrived = [n for n in names if (t := tables.get(n)) and _present(t)]
+            if arrived:
                 db.reload()
             _write_meta(meta)
+            if arrived:
+                spawn_strategies(only_stale=True)
             return meta
         db.reload()
         build_local()
@@ -306,12 +321,24 @@ def retry_hours(meta: dict) -> float:
     return float(config.SYNC_INTERVAL_HOURS)
 
 
+def _present(entry: dict) -> bool:
+    return not entry.get("missing") and not entry.get("error")
+
+
 def missing_due(meta: dict, now: datetime | None = None) -> list[str]:
     """Databricks'te henüz olmayan tablolar, son denemeden MISSING_RETRY_HOURS geçtiyse.
 
     Tam senkron SYNC_INTERVAL_HOURS'ta bir; pipeline yeni bir tablo üretince (ör. kap_news)
-    sitenin onu görmesi saatler sürmesin. Yalnızca eksik tablolar sorgulanır."""
-    names = [n for n, t in meta.get("tables", {}).items() if t.get("missing") and n in TABLES]
+    sitenin onu görmesi saatler sürmesin. Yalnızca eksik tablolar sorgulanır. Yeni sürümün
+    eklediği ve hiç denenmemiş tablo beklemeden istenir (21.12.2026: sec_pit sonraki tam
+    senkronu saatlerce bekledi, ADR-043)."""
+    tables = meta.get("tables", {})
+    if not tables:
+        return []  # ilk tam senkron henüz yapılmadı
+    new = [n for n in TABLES if n not in tables]
+    if new:
+        return new
+    names = [n for n, t in tables.items() if t.get("missing") and n in TABLES]
     if not names:
         return []
     now = now or datetime.now(UTC)
