@@ -10,6 +10,10 @@
 
 Tarama sinyalidir, yatırım tavsiyesi değildir; geçmiş performans geleceği göstermez.
 
+> **Bu tablolar ADR-042 Değişiklik 2'den (#8) öncesine aittir.** O değişiklikle ABD bilanço sonrası kayma ve ABD kârlılık açıldı, `haber_llm` yazıldı. Yeni açılan stratejiler ve artan deneme sayısı N burada yoktur; güncel karne `/sinyaller` sayfasındadır.
+>
+> **Düzeltme (2026-12-21):** ilk sürümde "Kanıt var" eşiği yanlışlıkla t ≥ 2,5 yazılmıştı (doğrusu t ≥ 2,0) ve 17 Aralık kayıtlarının puanlanacağı söylenmişti (geç yazıldıkları için puanlanmazlar). Tablolardaki sayılar ve durumlar değişmedi.
+
 ## Birincil ufuk (15 gün), AL ve SAT birlikte
 
 | Strateji | Pazar | Durum | Seçim: n / isabet / ort. net / t / DSR | Test: n / isabet / ort. net / t |
@@ -61,7 +65,7 @@ Tam tablo (tüm stratejiler, AL ve SAT ayrımı): `python -m app.strategies rapo
 
 ## Sonuç: açıkça
 
-1. **Hiçbir strateji "Kanıt var" eşiğine ulaşmadı** (seçim döneminde t ≥ 2,5, DSR ≥ 0,95 ve test döneminde pozitif). 32 deneme sonrası Deflated Sharpe en iyi durumda 0,07. Görülen en iyi sonuç bile şansla açıklanabilir.
+1. **Hiçbir strateji "Kanıt var" eşiğine ulaşmadı** (seçim döneminde t ≥ 2,0, DSR ≥ 0,95 ve test döneminde pozitif). En yakını BIST düşük oynaklık: t ve test koşulunu geçti, DSR koşulunda kaldı (0,07). Görülen en iyi sonuç bile şansla açıklanabilir.
 2. **BIST düşük oynaklık** en umut verici olanı: seçimde +0,40%/15 gün (t 2,27), testte +1,14%, isabet %54. Ancak test döneminde anlamlı değil (t 0,83), DSR 0,07. Kazancın çoğu SAT tarafından geliyor: yüksek oynaklıklı hisseler ölçütün gerisinde kalıyor (SAT seçim +0,59%, test +1,29%). Bu sonuç, Türkiye literatüründeki pozitif IVOL bulgusuyla çelişiyor (bkz. araştırma notu); ileriye dönük kayıtta izlenmeli.
 3. **BIST trend** zayıf (t 1,34). Test döneminde AL sepeti ölçütün gerisinde kaldı (yıllık TL −6,5% ve −2,4%).
 4. **Momentum (12-1 ve 12 ay) BIST'te çalışmıyor.** Bu, Türkiye'de momentum bulunamayan önceki çalışmalarla uyumlu. Test döneminde BIST momentum AL sepeti yılda %28 kaybettirdi.
@@ -70,5 +74,5 @@ Tam tablo (tüm stratejiler, AL ve SAT ayrımı): `python -m app.strategies rapo
 7. **Temel veriye dayalı iki strateji ölçülemedi.**
    - Kârlılık: evrende hiçbir tarihte, son 460 günde yayımlanmış raporu olan 20 hisse yok.
    - Bilanço sonrası kayma: seçim döneminde olay yok, testte yalnızca 4 olay.
-   - İkisinin de nedeni sitedeki KAP finansal rapor geçmişinin kısa olması. KAP geri doldurma ilerledikçe bu iki strateji kendiliğinden ölçülür; eşikler değiştirilmedi.
-8. **Gerçek dış-örneklem testi ileriye dönük kayıttır.** 2026-12-17 itibarıyla sinyaller kaydedilmeye başlandı (BIST 463, ABD 2.464). Bunlar 5/15/21 gün sonra kendiliğinden puanlanır.
+   - Muhtemel neden, sitedeki KAP finansal rapor geçmişinin kısa olması. Bu, kuralın çıktısından çıkarıldı; tablodaki rapor sayısı ayrıca doğrulanmadı. Eşikler değiştirilmedi.
+8. **Gerçek dış-örneklem testi ileriye dönük kayıttır.** İlk kayıtlar (2026-12-17 sinyalleri; BIST 463, ABD 2.464) 21 Aralık'ta, yani işlem günü olan 18 Aralık'ın kapanışından sonra yazıldı. Bu yüzden geç sayılır ve canlı karneye girmez. Karne, zamanında yazılan sonraki kayıtlarla başlar.
