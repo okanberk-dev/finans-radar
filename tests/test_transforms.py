@@ -1438,7 +1438,7 @@ def test_sec_facts_sums_share_classes(spark):
 def _split_facts(spark):
     d = date
     rows = [
-        # SNDK benzeri: 8:1 bölünme 20.11.2026; rapor 05.11.2026'da (bölünmeden önce) verildi
+        # Örnek: 8:1 bölünme 20.11.2026; rapor 05.11.2026'da (bölünmeden önce) verildi
         _sec_flow("9", "EarningsPerShareDiluted", d(2025, 7, 1), d(2026, 6, 30), 40.0, "10-K",
                   d(2026, 8, 20)),
         _sec_flow("9", "NetIncomeLoss", d(2025, 7, 1), d(2026, 6, 30), 6000.0, "10-K",
@@ -1535,7 +1535,7 @@ def test_us_screen_blanks_inconsistent_sec_values(spark):
 def test_us_fundamentals_ifrs_and_units(spark):
     d = date
     rows = [
-        # 20-F veren IFRS şirketi (NBIS benzeri): ifrs-full kavramları
+        # 20-F veren IFRS şirketi: ifrs-full kavramları
         _sec_flow("5", "Revenue", d(2025, 1, 1), d(2025, 12, 31), 500.0, "20-F", d(2026, 4, 1)),
         _sec_flow("5", "ProfitLossAttributableToOwnersOfParent", d(2025, 1, 1), d(2025, 12, 31),
                   -50.0, "20-F", d(2026, 4, 1)),

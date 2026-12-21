@@ -184,7 +184,7 @@ class Wikipedia(Connector):
     name = "wikipedia"
     description = "Endeks bileşenleri: S&P 500, Nasdaq-100, DAX, MDAX, SDAX"
     datasets = {
-        # Günlük: endeks değişiklikleri (ör. Nasdaq-100, 21.12.2026: ANT, GM, HLT, KMB, MDLN girdi)
+        # Günlük: endeks değişiklikleri (ör. Nasdaq-100'e yeni giren hisseler)
         # Wikipedia güncellenince ertesi sabah evrene yansır; eskiden Pazar'ı bekliyordu
         "us_universe": Dataset("us_universe", "S&P 500 ve Nasdaq-100 bileşenleri", "daily"),
         "de_universe": Dataset("de_universe", "DAX, MDAX ve SDAX bileşenleri", "weekly"),

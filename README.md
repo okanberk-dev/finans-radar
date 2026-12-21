@@ -84,7 +84,7 @@ LOCAL_RAW_DIR=data/raw python scripts/local_pipeline_check.py   # pipeline mant�
 
 ## Web sitesi
 
-`web/` klasörü kişisel kullanım için parola korumalı bir site içerir (FastAPI + DuckDB, Coolify'da `finans.okanberk.com`). Ortam değişkenleri: `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_WAREHOUSE_ID`, `SITE_USER`, `SITE_PASSWORD`, `SESSION_SECRET`, `SYNC_INTERVAL_HOURS`, `DUCKDB_MEMORY`.
+`web/` klasörü kişisel kullanım için parola korumalı bir site içerir (FastAPI + DuckDB, Coolify'da kişisel bir alan adında). Ortam değişkenleri: `DATABRICKS_HOST`, `DATABRICKS_TOKEN`, `DATABRICKS_WAREHOUSE_ID`, `SITE_USER`, `SITE_PASSWORD`, `SESSION_SECRET`, `SYNC_INTERVAL_HOURS`, `DUCKDB_MEMORY`.
 
 | Sayfa | Ne gösterir |
 |---|---|

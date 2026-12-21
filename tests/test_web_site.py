@@ -993,8 +993,8 @@ def test_missing_tables_are_rechecked_hourly():
 
 
 def test_detail_page_survives_missing_fundamental_fields(client, scratch_site, site):
-    """/abd/NBIS 500 veriyordu: SEC kaydında net_income yoktu ve şablon f.net_income ile işlem
-    yapıyordu. Eksik alan '–' olur; IFRS kavramları us-gaap gibi okunur."""
+    """Bir IFRS şirketinin detay sayfası 500 veriyordu: SEC kaydında net_income yoktu ve şablon
+    f.net_income ile işlem yapıyordu. Eksik alan '–' olur; IFRS kavramları us-gaap gibi okunur."""
     for name in ("bist_prices", "us_prices", "cpi", "usdtry", "bist_screen", "us_screen"):
         shutil.copy(site / f"{name}.parquet", scratch_site / f"{name}.parquet")
     us = webdata.us_tickers()

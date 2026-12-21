@@ -1253,7 +1253,7 @@ def sec_facts(read: Reader) -> DataFrame:
     return df.withColumn("duration_days", F.datediff("end", "start"))
 
 
-# us-gaap kavramları önce; 20-F ile IFRS raporlayan şirketler (ör. NBIS) için ifrs-full
+# us-gaap kavramları önce; 20-F ile IFRS raporlayan şirketler için ifrs-full
 # karşılıkları sonra gelir (ADR-041). İki taksonomide aynı adlı kavram (Assets) tek satırdır.
 US_FLOW_CONCEPTS = {
     "revenue": [
@@ -1299,7 +1299,7 @@ def split_adjust_facts(facts: DataFrame, splits: DataFrame | None) -> DataFrame:
     kalemler (EPS) bölünür, hisse sayıları çarpılır. Bölünmeden sonra verilmiş raporlar zaten yeni
     bazdadır (önceki dönemleri yeniden yazılmış olsa bile `filed` bölünmeden sonradır), bu yüzden
     iki kez düzeltilmez. Fiyat tarafı da aynı olaylarla düzeltildiği için (us_prices) F/K, piyasa
-    değeri ve PD/DD bölünme gününde sıçramaz. Örnek: SNDK 20.11.2026 8:1; Kasım başındaki 10-Q
+    değeri ve PD/DD bölünme gününde sıçramaz. Örnek: 20.11.2026'da 8:1 bölünen bir hisse; Kasım başındaki 10-Q
     EPS'i 8'e bölünür, kapaktaki hisse sayısı 8 ile çarpılır.
     """
     if splits is None:

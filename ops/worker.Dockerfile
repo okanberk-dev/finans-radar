@@ -1,6 +1,6 @@
 # Coolify veri çekme çalıştırıcısı (ADR-027). Derleme bağlamı repo kökü:
 #   Coolify: base directory "/", Dockerfile "/ops/worker.Dockerfile", port 8080
-# Gizli değerler (DATABRICKS_TOKEN, API anahtarları) yalnızca Coolify ortam değişkenlerindedir.
+# Gizli değerler (DATABRICKS_TOKEN, API anahtarları) ve DATABRICKS_HOST yalnızca Coolify ortam değişkenlerindedir.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -9,7 +9,6 @@ ENV PYTHONUNBUFFERED=1 \
     WORKER_STATE_DIR=/state \
     INGEST_SINK=volume \
     RAW_VOLUME_PATH=/Volumes/finans/bronze/raw \
-    DATABRICKS_HOST=https://dbc-4bc93b36-5be8.cloud.databricks.com \
     DATABRICKS_CLI_DISABLE_AGENT_FEATURES=1
 
 RUN apt-get update \

@@ -34,7 +34,7 @@ concurrency:
 env:
   INGEST_SINK: volume
   RAW_VOLUME_PATH: /Volumes/finans/bronze/raw
-  DATABRICKS_HOST: https://dbc-4bc93b36-5be8.cloud.databricks.com
+  DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
   DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
   EVDS_API_KEY: ${{ secrets.EVDS_API_KEY }}
   MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}

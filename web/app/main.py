@@ -918,7 +918,7 @@ class FactRow(dict):
     """Temel veri satırı: kayıtta olmayan alan None döner.
 
     Şablon `f.net_income / f.revenue` gibi işlemler yapar; düz sözlükte eksik anahtar Jinja'da
-    Undefined olur ve işlemde UndefinedError ile sayfa 500 verir (/abd/NBIS: IFRS şirketinde
+    Undefined olur ve işlemde UndefinedError ile sayfa 500 verir (/abd/<sembol>: bir IFRS şirketinde
     net_income hiç yoktu). Eksik alan '–' olarak görünür.
     """
 
