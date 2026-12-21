@@ -1,58 +1,33 @@
-{# Hisse sayfası: "Strateji sinyalleri" kartı (ADR-042). base.html'den, strat_card varsa eklenir. #}
+{# Hisse sayfası: "Strateji sinyalleri" kartı (ADR-042). base.html'den, strat_card varsa eklenir.
+   Yalnızca kanıtı olan kurallar açıkta; ötekiler kapalı listede, eksik verinin nedeni görev çıktısında. #}
 {% import "_strateji_parca.html" as st with context %}
 {% set c = strat_card %}
 <section id="strateji" class="strat-card">
   <div class="sec-head"><div><h2>Strateji sinyalleri</h2>
-    <p>Bilinen yatırım kuralları {{ c.symbol }} için {% if c.data_day %}{{ c.data_day|tarih }} kapanışında {% endif %}ne diyor, son 5 yılda ne kadar haklı çıktılar?</p></div>
+    <p>{% if c.ready %}{{ c.summary }}{% else %}Henüz hesaplanmadı.{% endif %}</p></div>
     <a href="/sinyaller?pazar={{ c.market }}">Kuralları karşılaştır</a></div>
-  {% if not c.ready %}
-  <p class="empty">Strateji sinyalleri henüz hesaplanmadı. Hesap, veri senkronundan sonra ayrı bir işte kendiliğinden yapılır.</p>
-  {% elif not c.rows %}
-  <p class="empty">Bu hisse için strateji sinyali yok.</p>
-  {% else %}
-  <div class="st-sum">
-    <div class="st-tally">
-      <span class="pf-verdict pos">AL {{ c.counts.AL }}</span>
-      <span class="pf-verdict neg">SAT {{ c.counts.SAT }}</span>
-      <span class="pf-verdict">BEKLE {{ c.counts.BEKLE }}</span>
-    </div>
-    <p>{{ c.summary }}</p>
-  </div>
-  {% if c.active %}
+  {% if c.ready %}
+  {% if c.backed %}
   <div class="st-list st-stock">
-    <div class="st-grid st-h" aria-hidden="true"><span>Bugün</span><span>Kural</span><span>Haklı çıkma</span><span>Piyasaya göre fark</span><span>Geçmiş kanıtı</span><span></span></div>
-    {% for r in c.active %}
-    <details class="st-row">
-      <summary class="st-grid">
-        <span class="st-sig"><span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span></span>
-        <span class="st-name"><b>{{ r.name }}</b><small>{{ r.why }}</small></span>
-        {% if r.k and r.k.n %}
-        <span class="st-num" data-l="Haklı çıkma">{{ r.k.hit|pct(0) }}</span>
-        <span class="st-num" data-l="Piyasaya göre fark">{{ st.fark(r.k.avg, r.bar) }}</span>
-        {% else %}<span class="st-none">Geçmiş karnesi yok</span>{% endif %}
-        <span class="st-num" data-l="Geçmiş kanıtı">{{ st.durum(r.status_label, r.status_tone) }}</span>
-        <span class="st-chev" aria-hidden="true"></span>
-      </summary>
-      <div class="st-more">
-        <p><b>Kural.</b> {{ r.rule }}</p>
-        <p><b>Karne.</b> {{ r.record }}</p>
-        {% if r.own and r.own.follow_cagr is not none %}<p><b>Bu hissede, son 5 yıl.</b> Sinyali izlemek yılda <span class="{{ r.own.follow_cagr|sign }}">{{ r.own.follow_cagr|pct }}</span>, hisseyi tutmak <span class="{{ r.own.hold_cagr|sign }}">{{ r.own.hold_cagr|pct }}</span> getirdi ({{ r.own.switches or 0 }} geçiş).</p>{% endif %}
-        <p><b>Canlı kayıt.</b> {% if r.live and r.live.n %}Sonucu belli olan {{ r.live.n }} sinyalin {{ r.live.hit|pct(0) }} kadarı haklı, ortalama fark <span class="{{ r.live.avg|sign }}">{{ r.live.avg|pct(2) }}</span>.{% elif r.live and r.live.pending %}{{ r.live.pending }} sinyal {{ c.h }} işlem gününün dolmasını bekliyor.{% else %}Yeni başladı, henüz sonuç yok.{% endif %}</p>
-      </div>
-    </details>
+    <div class="st-grid st-h" aria-hidden="true"><span>Bugün</span><span>Kural</span><span>Son 5 yılda haklı</span><span>Piyasaya göre fark</span></div>
+    {% for r in c.backed %}
+    <div class="st-row st-grid">
+      <span class="st-sig"><span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span></span>
+      <span class="st-name"><b>{{ r.short }}</b><small>{{ r.why }}</small></span>
+      {% if r.k and r.k.n %}
+      <span class="st-num" data-l="Son 5 yılda haklı" title="{{ r.record }}">{{ r.k.hit|pct(0) }}<small>{{ r.k.n|num(0) }} sinyal</small></span>
+      <span class="st-num" data-l="Piyasaya göre fark">{{ st.fark(r.k.avg, r.bar) }}<small>{{ c.h }} işlem gününde</small></span>
+      {% else %}<span class="st-none">Geçmiş sonucu yok</span>{% endif %}
+    </div>
     {% endfor %}
   </div>
   {% endif %}
-  {% if c.silent %}
-  <div class="st-silent"><h3>Bugün sinyal vermeyenler</h3>
-    <ul>{% for r in c.silent %}<li><b>{{ r.name }}</b><span>{{ r.why }}</span></li>{% endfor %}</ul></div>
+  {% if c.other %}
+  <details class="st-other"><summary>İşe yaradığı gösterilemeyen {{ c.other|length }} kural<span class="st-chev" aria-hidden="true"></span></summary>
+    <ul>{% for r in c.other %}<li title="{{ r.record }}"><b>{{ r.short }}</b><span class="{{ 'st-faint ' ~ r.tone if r.tone else 'st-wait' }}">{{ r.signal if r.tone else 'Bekle' }}</span>{{ st.durum(r.status_label, r.status_tone) }}</li>{% endfor %}</ul></details>
   {% endif %}
-  {% if c.in_universe == false %}<p class="small warn st-gap">Bu hisse karnelerin hesaplandığı {{ 'en likit 100 BIST' if c.market == 'bist' else 'en likit 500 ABD' }} hissesi arasında değil. Sinyal aynı kuralla verildi, ama geçmiş karne başka hisselerden geliyor.</p>{% endif %}
-  <details class="explain"><summary>Bu sayılar ne demek?</summary><div class="body">
-    <p><b>Haklı çıkma:</b> son 5 yılda bu yöndeki sinyallerin {{ c.h }} işlem günü sonra doğru çıkma oranı. %50 yazı turaya eşittir.</p>
-    <p><b>Piyasaya göre fark:</b> sinyal başına, maliyet düşüldükten sonra {{ c.bench }} ölçütüne göre ortalama kazanç. SAT sinyalinde artı değer, hissenin piyasanın gerisinde kaldığını gösterir.</p>
-    <p><b>Geçmiş kanıtı:</b> önceden yazılmış kurala göre verilir (ADR-042). 2005–2023'te ortalama fark artı, Newey-West t ≥ 2 ve Deflated Sharpe ≥ 0,95 ise, 2024 ve sonrasında da artı kaldıysa “Kanıt var” yazar.</p>
-    <p>Kurallar birbirine benzer; AL ve SAT sayılarını oy gibi toplamayın.</p></div></details>
-  <p class="small muted st-gap">{{ c.note }}{% if c.built_at %} Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %}</p>
+  {{ st.haber(c.news) }}
+  {% if c.in_universe == false %}<p class="small warn st-gap">Bu hisse testteki {{ 'en likit 100 BIST' if c.market == 'bist' else 'en likit 500 ABD' }} hissesi arasında değil; geçmiş sonuçlar başka hisselerden geliyor.</p>{% endif %}
+  {{ st.alt(c) }}
   {% endif %}
 </section>

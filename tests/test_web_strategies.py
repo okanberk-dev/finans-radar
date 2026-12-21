@@ -737,10 +737,12 @@ def test_pages_read_prebuilt_tables_only(built, client, monkeypatch):
     monkeypatch.setattr(engine, "run_all", boom)
     monkeypatch.setattr(report, "evaluate", boom)
     page = client.get("/sinyaller").text
-    assert "Strateji sinyalleri" in page and "Trend (200 gün + 3 ay)" in page
+    assert "Strateji sinyalleri" in page and "Fiyat 200 günlük ortalamanın üstünde" in page
     assert "yatırım tavsiyesi değildir" in page and "Geçmiş performans geleceği göstermez" in page
-    assert "Test dönemi" in page and "Deflated Sharpe" in page
-    for q in ("?pazar=abd&ufuk=5&donem=test&siklik=haftalik", "?pazar=x&ufuk=x&donem=x"):
+    assert "2024'ten beri" in page and "Canlı sınav" in page
+    # Teknik ölçüler ekranda değil, tablolarda ve docs/STRATEJI_SONUCLAR.md'de
+    assert "Deflated Sharpe" not in page and "p değeri" not in page
+    for q in ("?pazar=abd", "?pazar=x", "?pazar=abd&ufuk=5&donem=test"):
         assert client.get("/sinyaller" + q).status_code == 200
     assert "hayatta kalma yanlılığı" in client.get("/sinyaller?pazar=abd").text
     detail = client.get("/bist/AAA01").text
@@ -759,17 +761,31 @@ def test_card_matches_tables(built):
     trend = next(r for r in c["rows"] if r["key"] == "trend")
     assert trend["signal"] in R.SIGNALS and trend["record"].startswith("Son 5 yılda")
     assert view.card("bist", "YOK99")["rows"]  # bilinmeyen hisse: satırlar sinyalsiz
-    pf = view.portfolio_card([("bist", "AAA01"), ("abd", "U000")])
-    assert [r["symbol"] for r in pf["rows"]] == ["AAA01", "U000"]
-    cell = {c["key"]: c for c in pf["rows"][1]["cells"]}
-    # Kârlılık ABD'de de açık (SEC point-in-time, ADR-042 Değişiklik 2); sentetik sitede
-    # sec_pit tablosu yok, bu yüzden sinyal yok ve durum "Veri yok"
-    assert not cell["karlilik"]["na"] and cell["karlilik"]["signal"] is None
-    assert cell["karlilik"]["status"] == "veri_yok"
+    shown = c["backed"] + c["other"]
+    assert all(r["signal"] for r in shown)
+    assert all(r["status"] in view.BACKED for r in c["backed"])
+    assert not any(r["status"] in view.BACKED for r in c["other"])
 
 
-def test_missing_signals_say_why(built, client, capsys):
-    """Sinyal üretmeyen strateji nedenini söyler: sayfada, kartta ve görev çıktısında."""
+def test_portfolio_card_shows_only_backed_rules(built, monkeypatch):
+    """Portföyde yalnızca kanıtı olan kurallar; kanıtsız pazar tek cümleyle söylenir."""
+    held = [("bist", "AAA01"), ("abd", "U000")]
+    status = {("trend", "bist"): "zayif", ("momentum", "bist"): "yaramadi"}
+    monkeypatch.setattr(view, "status_of", lambda k, m: status.get((k, m), "yetersiz"))
+    pf = view.portfolio_card(held)
+    assert [t["label"] for t in pf["tables"]] == ["BIST"] and pf["without"] == ["ABD"]
+    table = pf["tables"][0]
+    assert [r["key"] for r in table["rules"]] == ["trend"]
+    assert [r["symbol"] for r in table["rows"]] == ["AAA01"]
+    assert table["rows"][0]["cells"][0]["signal"] in R.SIGNALS
+
+    monkeypatch.setattr(view, "status_of", lambda k, m: "yaramadi")
+    pf = view.portfolio_card(held)
+    assert not pf["tables"] and pf["without"] == ["BIST", "ABD"]
+
+
+def test_missing_signals_say_why(built, capsys):
+    """Sinyal üretmeyen stratejinin nedeni kayıtta ve görev çıktısında; ekranı kalabalıklaştırmaz."""
     from app.strategies import __main__ as cli
     from app.strategies import diagnose
 
@@ -782,7 +798,6 @@ def test_missing_signals_say_why(built, client, capsys):
     ):
         assert cov["karlilik", m]["reason"] == f"Kaynak veri henüz gelmedi: {table}."
         assert table in view.why_none("karlilik", m)
-        assert table in client.get(f"/sinyaller?pazar={m}").text
     kar = next(r for r in view.card("bist", "AAA01")["rows"] if r["key"] == "karlilik")
     assert kar["signal"] is None and "KAP bilanço içerikleri" in kar["why"]
     # Strateji üretiyor, yalnızca bu hissede yok: hisseye özgü olağan neden
@@ -802,27 +817,28 @@ def test_missing_signals_say_why(built, client, capsys):
 
 
 def test_verdict_and_summary_are_plain_and_honest():
-    """Sayfanın başındaki cümle, durumların söylediğinden iyimser olamaz."""
+    """Baştaki cümle, durumların söylediğinden iyimser olamaz."""
 
-    def row(name: str, status: str, signal: str = "AL") -> dict:
-        return {"name": name, "status": status, "signal": signal}
+    def row(short: str, status: str, signal: str = "AL") -> dict:
+        return {"short": short, "status": status, "signal": signal}
 
-    none = view.verdict("bist", [row("A", "zayif"), row("B", "zayif"), row("C", "yaramadi")])
-    assert none["title"] == "BIST'te hiçbir kural kanıt eşiğini geçemedi"
-    assert "A ve B" in none["text"] and "şansla" in none["text"]
-    assert [(c["key"], c["n"]) for c in none["counts"]] == [("zayif", 2), ("yaramadi", 1)]
-    assert "hiçbir kural işe" in view.verdict("abd", [row("C", "yaramadi")])["title"]
+    weak = view.verdict("bist", [row("A", "zayif"), row("B", "zayif"), row("C", "yaramadi")])
+    assert weak["title"] == "BIST'te işe yaradığı kesin olan kural yok"
+    assert "A ve B" in weak["text"] and "şansla" in weak["text"]
+    assert "hiçbir kural işe yaramadı" in view.verdict("abd", [row("C", "yaramadi")])["title"]
     assert "yeterli veri yok" in view.verdict("abd", [row("C", "veri_yok")])["title"]
     assert "1 kural" in view.verdict("bist", [row("A", "kanit"), row("B", "zayif")])["title"]
 
-    assert "Bugün AL ya da SAT diyen kural yok" in view.card_summary([row("A", "kanit", "BEKLE")])
-    assert "gösteremedi" in view.card_summary([row("A", "yaramadi", "SAT")])
-    assert "güçlü değil" in view.card_summary([row("A", "zayif"), row("B", "kanit", "BEKLE")])
-    assert "güçlü olan: B" in view.card_summary([row("A", "zayif"), row("B", "kanit")])
+    # Kanıtı olmayan kuralın sinyali özet cümlesine girmez
+    assert "kural yok" in view.card_summary([row("A", "yaramadi", "SAT")])
+    text = view.card_summary([row("A", "zayif"), row("C", "yaramadi", "SAT")])
+    assert text.startswith("A AL diyor") and "zayıf" in text and "C" not in text
+    assert view.card_summary([row("B", "kanit", "SAT")]) == "B SAT diyor."
+    assert "demiyor" in view.card_summary([row("A", "kanit", "BEKLE")])
 
 
 def test_compare_rows_sorted_and_bars_scaled(built):
-    ctx = view.compare("bist", 15, "secim", "gunluk")
+    ctx = view.compare("bist")
     keys = [
         (view.STATUS_ORDER.index(r["status"]), -((r["all"] or {}).get("avg") or 0.0))
         for r in ctx["rows"]
