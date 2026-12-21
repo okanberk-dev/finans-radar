@@ -1007,6 +1007,7 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         actions=[],
         news=news,
         currency="$",
+        live=realtime.fresh([ticker], None).get(ticker),
         tv_symbol=tv_symbol(ticker, screen),
     )
 

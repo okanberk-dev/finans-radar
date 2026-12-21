@@ -183,6 +183,10 @@ def test_live_prices_show_on_radar_and_us_list(pf_site, client):
         json.dumps({"fetched_at": ts, "prices": {sym: {"last": 1.0, "ts": old}}})
     )
     assert "14:20 NY" not in client.get("/abd").text
+    (pf_site / realtime.CACHE).write_text(
+        json.dumps({"fetched_at": ts, "prices": {sym: {"last": 123.0, "ts": ts}}})
+    )
+    assert "Seans içi 123,00 $ · 21.12 14:20 New York" in client.get(f"/abd/{sym}").text
 
 
 def test_watch_symbols_order_and_quota(pf_site, monkeypatch):

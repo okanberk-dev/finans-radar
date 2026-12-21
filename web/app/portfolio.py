@@ -822,6 +822,34 @@ def leaders(held: list[dict[str, Any]]) -> dict[str, Any]:
     return {"best": pick(rs[-1]), "worst": pick(rs[0]) if len(rs) > 1 else None}
 
 
+def apply_weights(held: list[dict[str, Any]]) -> bool:
+    """Ağırlık tüm portföy değeri üzerinden (tek pazarda kendi para birimi, çok pazarda USD).
+
+    Fiyatı yalnızca elle girilen pozisyon da paydaya girer; hiç fiyatı olmayan girmez.
+    Döndürür: tek pazar mı.
+    """
+    one_market = len({p["market"] for p in held}) <= 1
+    basis = "value" if one_market else "value_usd"
+    total = sum(p[basis] or 0 for p in held)
+    for p in held:
+        p["weight"] = (p[basis] / total) if total and p[basis] is not None else None
+    return one_market
+
+
+def current_weights() -> dict[tuple[str, str], float | None]:
+    """Portföy sayfasındaki ağırlıklar: (pazar, sembol) -> pay.
+
+    Claude sinyali bağlamı bunu kullanır (ADR-041): eskiden ağırlık yalnızca aynı pazarda ve
+    günlük kapanışı olan hisseler arasında hesaplanıyordu; fiyat geçmişi olmayan IONQ ve ANT
+    paydadan düşünce SNDK %26,5 yerine %58,2 görünüyordu.
+    """
+    pf = load()
+    fx, fx_now = _fx()
+    held = [position(h, fx, fx_now, None) for h in pf.holdings if h.qty > 0]
+    apply_weights(held)
+    return {(p["market"], p["symbol"]): p["weight"] for p in held}
+
+
 def view(
     pf: Portfolio | None = None, today: date | None = None, deep: bool = False
 ) -> dict[str, Any]:
@@ -843,11 +871,7 @@ def view(
     # sekizden sonrası "diğer" (0) olur
     for i, p in enumerate(held, start=1):
         p["slot"] = i if i <= SLOTS else 0
-    one_market = len({p["market"] for p in held}) <= 1
-    basis = "value" if one_market else "value_usd"
-    total = sum(p[basis] or 0 for p in held)
-    for p in held:
-        p["weight"] = (p[basis] / total) if total and p[basis] is not None else None
+    one_market = apply_weights(held)
     held.sort(key=lambda p: -(p.get("weight") or 0))
     total_usd = _sum(p["value_usd"] for p in held)
     total_try = _sum(p["value_try"] for p in held)

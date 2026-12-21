@@ -221,7 +221,7 @@ dist_ma200 200 günlük ortalamaya uzaklık; max_dd_1y son bir yılın en derin 
 SEC başvurularından gelir, son 12 ay (TTM), USD: pe, pb, earnings_yield, fcf_yield, roe, \
 op_margin, debt_to_equity (net borç / özkaynak), revenue_growth ve net_income_growth (TTM'nin \
 bir yıl öncesine göre değişimi), dividend_yield (son 12 ayın temettü verimi). reasons ve \
-warnings taramanın kendi kural notlarıdır.
+warnings taramanın kendi kural notlarıdır. in_screen false ise hisse tarama evreninde değildir (portföydeki bir hisse): skor ve temel oran yoktur, yalnızca fiyattan türetilen getiri ve oynaklık vardır; bunu güvenine yansıt.
 - prices: son 30 işlem gününün kapanışı (close, düzeltilmemiş) ve işlem hacmi (value, USD).
 - monthly: son 24 ayın ay sonu düzeltilmiş kapanışları.
 - market: S&P 500 fiyat endeksinin ve ABD'nin en likit 500 hissesinden oluşan eşit ağırlıklı \
@@ -232,8 +232,9 @@ maliyeti, 2.06 değer düşüklüğü, 3.01 borsa kotundan çıkarma uyarısı, 
 4.02 önceki tablolara artık güvenilmemesi, 5.02 yönetici değişikliği, 7.01 ve 8.01 diğer \
 duyurular, 9.01 ekler.
 - annual: son yılların yıllık SEC kalemleri (CY yıllık akış, CYxxxxQ4I yıl sonu bilanço).
-- context: hissenin portföyde mi (ağırlığıyla), izleme listesinde mi yoksa tarama adayı mı \
-olduğu, varsa önceki Claude sinyali ve likit evrenin büyüklüğü.
+- context: hissenin portföyde mi (tüm portföy değeri içindeki ağırlığıyla, 0,25 = yüzde 25), \
+izleme listesinde mi yoksa tarama adayı mı olduğu, varsa önceki Claude sinyali ve likit evrenin \
+büyüklüğü.
 - live (yalnızca seans içi yeniden değerlendirmede): son IEX fiyatı, New York saati, önceki \
 kapanış ve geçilen tetik seviyesi.
 """
@@ -321,7 +322,7 @@ tür, kısa özet, geç bildirim işareti.
 yayım zamanı ve TL kalemler (satışlar, faaliyet kârı, ana ortaklık net kârı yılbaşından bu yana \
 ve yıllıklandırılmış, nakit akışı, yatırım harcaması, özkaynak, toplam varlık, nakit, borçlar, \
 F-skoru).
-- context: hissenin portföyde mi (BIST pozisyonları içindeki ağırlığıyla), izleme listesinde mi \
+- context: hissenin portföyde mi (tüm portföyün USD değeri içindeki ağırlığıyla), izleme listesinde mi \
 yoksa BIST 100'den sırayla incelenen bir hisse mi (role "BIST 100") olduğu, varsa önceki Claude \
 sinyali ve likit evrenin büyüklüğü.
 """
@@ -512,6 +513,22 @@ def spent(day: str, jobs: list[dict[str, Any]] | None = None) -> float:
             continue
         total += j["cost"] if j.get("cost") is not None else j.get("reserved") or 0.0
     return total
+
+
+def spend_breakdown(day: str, jobs: list[dict[str, Any]] | None = None) -> dict[str, float]:
+    """spent_today'in iki parçası: biten işlerin gerçek maliyeti ve sonucu beklenen işlerin
+    en kötü durum rezervi. Kayıt kalıcı birimde (/data/ai_jobs.json) durur, yeniden başlatmada
+    sıfırlanmaz; rezerv sonuç toplanınca gerçek maliyetle yer değiştirir (21.12.2026: 11:50'de
+    2,9708 rezerv, toplanınca 0,172 gerçek)."""
+    actual = reserved = 0.0
+    for j in jobs if jobs is not None else _jobs():
+        if j.get("day") != day:
+            continue
+        if j.get("cost") is not None:
+            actual += j["cost"]
+        else:
+            reserved += j.get("reserved") or 0.0
+    return {"actual_usd": round(actual, 4), "reserved_open_usd": round(reserved, 4)}
 
 
 def remaining(day: str, jobs: list[dict[str, Any]] | None = None) -> float:
@@ -726,6 +743,43 @@ SCREENS = {"abd": ("us_screen", "ticker", "date"), "bist": ("bist_screen", "symb
 PRICE_TABLES = {"abd": ("us_prices", "ticker"), "bist": ("bist_prices", "symbol")}
 
 
+# Taramada olmasa da sinyal istenen roller: kullanıcının kendi hisseleri
+OWN_ROLES = ("portföy", "izleme")
+
+
+def _price_only_screen(symbol: str, market: str, as_of: date) -> dict[str, Any] | None:
+    """Tarama evreninde olmayan portföy hissesi için fiyattan türetilen asgari tarama satırı.
+
+    Skorlar ve temel oranlar yoktur (in_screen false); fiyat da yoksa None (sinyal üretilmez).
+    """
+    from . import portfolio
+
+    table, col = PRICE_TABLES[market]
+    if not db.has(table):
+        return None
+    rows = db.rows(
+        f"SELECT date::DATE AS d, close AS c, adj_close AS a FROM {table} "
+        f"WHERE {col} = ? AND date <= ? AND close > 0 ORDER BY date DESC LIMIT 460",
+        [symbol, as_of],
+    )
+    rows = [r for r in reversed(rows) if r["a"] and r["a"] > 0]
+    if not rows:
+        return None
+    tech = portfolio.technicals([r["a"] for r in rows])
+    keep = ("ret_1m", "ret_3m", "ret_12m", "vol_3m", "dist_ma200", "from_high")
+    return _clean(
+        {
+            "in_screen": False,
+            "note": "Tarama evreninde değil: skorlar ve temel oranlar yok; yalnızca fiyat verisi.",
+            "name": portfolio.company_name(market, symbol),
+            "date": rows[-1]["d"],
+            "close": rows[-1]["c"],
+            "history_days": len(rows),
+            **{k: tech.get(k) for k in keep},
+        }
+    )
+
+
 def screen_row(symbol: str, market: str = "abd") -> dict[str, Any] | None:
     table, key, _ = SCREENS[market]
     if not db.has(table):
@@ -889,7 +943,11 @@ def _bist_dossier(
     """BIST hissesinin veri dosyası: fiyatlar üç bazda; KAP bildirimi ve bilanço yayım zamanına
     göre (as_of günü 18.00'den önce yayımlananlar)."""
     s = screen_row(symbol, "bist")
-    if not s:
+    if s:
+        screen = _clean({k: s.get(k) for k in BIST_SCREEN_FIELDS})
+    elif role in OWN_ROLES and (fallback := _price_only_screen(symbol, "bist", as_of)):
+        screen = fallback
+    else:
         return None
     prices = []
     for r in reversed(
@@ -967,7 +1025,7 @@ def _bist_dossier(
     return {
         "symbol": symbol,
         "as_of": as_of.isoformat(),
-        "screen": _clean({k: s.get(k) for k in BIST_SCREEN_FIELDS}),
+        "screen": screen,
         "prices": prices,
         "monthly": monthly,
         "returns": _returns3(adj, as_of, cpi_pts),
@@ -1002,9 +1060,12 @@ def dossier(
             liquid_n=liquid_n,
         )
     s = screen_row(symbol)
-    if not s:
+    if s:
+        screen = _clean({k: s.get(k) for k in SCREEN_FIELDS})
+    elif role in OWN_ROLES and (fallback := _price_only_screen(symbol, "abd", as_of)):
+        screen = fallback
+    else:
         return None
-    screen = _clean({k: s.get(k) for k in SCREEN_FIELDS})
     prices = [
         {"date": _num(r["date"]), "close": _num(r["close"]), "value": _num(r["value_traded"])}
         for r in reversed(
@@ -1025,7 +1086,7 @@ def dossier(
             )
         )
     ]
-    sec = s.get("sec_ticker") or symbol.replace(".", "-")
+    sec = (s or {}).get("sec_ticker") or symbol.replace(".", "-")
     filings = []
     if db.has("sec_filings"):
         filings = [
@@ -1436,32 +1497,21 @@ def accuracy(horizons: tuple[int, ...] = (21, HORIZON_DAYS)) -> dict[str, Any]:
 
 # ------------------------------------------------------------------ planlama
 def _portfolio_items(as_of: date, market: str = "abd") -> list[dict[str, Any]]:
-    """Portföydeki bir pazarın hisseleri: önce eldekiler (o pazardaki ağırlık sırasıyla), sonra
-    izlenenler."""
+    """Portföydeki bir pazarın hisseleri: önce eldekiler (ağırlık sırasıyla), sonra izlenenler.
+
+    Ağırlık portföy sayfasıyla aynıdır: tüm portföyün değeri üzerinden (çok pazarda USD), fiyatı
+    elle girilen ya da taramada olmayan pozisyonlar dahil (ADR-041).
+    """
     from . import portfolio
 
     hs = [h for h in portfolio.load().holdings if h.market == market]
-    table, col = PRICE_TABLES[market]
-    closes = {}
-    for h in hs:
-        r = screen_row(h.symbol, market)
-        c = r.get("close") if r else None
-        if not c and db.has(table):  # tarama satırında fiyat yoksa son kapanış
-            last = db.one(
-                f"SELECT close FROM {table} WHERE {col} = ? AND date <= ? "
-                "ORDER BY date DESC LIMIT 1",
-                [h.symbol, as_of],
-            )
-            c = last["close"] if last else None
-        if isinstance(c, int | float) and c > 0:
-            closes[h.symbol] = float(c)
-    total = sum(h.qty * closes.get(h.symbol, 0.0) for h in hs if h.qty > 0)
+    weights = portfolio.current_weights() if any(h.qty > 0 for h in hs) else {}
     held, watch = [], []
     for h in hs:
         base = {"symbol": h.symbol, "market": market}
         if h.qty > 0:
-            w = h.qty * closes.get(h.symbol, 0.0) / total if total else None
-            held.append({**base, "role": "portföy", "weight": w})
+            w = weights.get((market, h.symbol))
+            held.append({**base, "role": "portföy", "weight": _num(w) if w is not None else None})
         else:
             watch.append({**base, "role": "izleme", "weight": None})
     held.sort(key=lambda x: -(x["weight"] or 0))
@@ -1645,7 +1695,8 @@ def pick(
             liquid_n=liquid[m],
         )
         if d is None:
-            skipped.append(f"{item['symbol']}: taramada yok")
+            why = "fiyat verisi yok" if item["role"] in OWN_ROLES else "taramada yok"
+            skipped.append(f"{item['symbol']}: {why}")
             continue
         cfg = KINDS[k]
         text = message_text(k, d)
@@ -1804,10 +1855,20 @@ def relook(
         )
         if trigger:
             live["trigger"] = trigger
-    role = next((i["role"] for i in _portfolio_items(as_of) if i["symbol"] == symbol), "aday")
-    d = dossier(symbol, role, as_of, previous=latest(symbol), live=live, liquid_n=_liquid_n())
+    item = next((i for i in _portfolio_items(as_of) if i["symbol"] == symbol), None)
+    role = item["role"] if item else "aday"
+    d = dossier(
+        symbol,
+        role,
+        as_of,
+        weight=item.get("weight") if item else None,
+        previous=latest(symbol),
+        live=live,
+        liquid_n=_liquid_n(),
+    )
     if d is None:
-        return {"status": "taramada yok", "symbol": symbol}
+        why = "fiyat verisi yok" if role in OWN_ROLES else "taramada yok"
+        return {"status": why, "symbol": symbol}
     text = message_text("yeniden", d)
     cfg = KINDS["yeniden"]
     reserve = worst_case(cfg["model"], cfg["max_tokens"], SYSTEM, text, batch=False)
@@ -2148,6 +2209,7 @@ def run(
         _write(STATE, state)
         out["queued"] = len(rest)
         out["spent_today"] = round(spent(day), 4)
+        out["spent_detail"] = spend_breakdown(day)
         return {**out, "status": "tamam"}
 
 
@@ -2192,6 +2254,7 @@ def status(now: datetime | None = None) -> dict[str, Any]:
         "markets": list(markets()),
         "candidate_exchange": config.AI_CANDIDATE_EXCHANGE or None,
         "spent_today": round(spent(day, jobs), 4),
+        "spent_detail": spend_breakdown(day, jobs),
         "pending": [j["id"] for j in jobs if j.get("status") == "gönderildi"],
         "queue": by_kind,
         "data": {m: _fmt(data_status(now, m)) for m in MARKETS},

@@ -21,6 +21,7 @@
     <div class="px">{{ last.close|num }}<small>{{ cur }}</small></div>
     {% if a.day_change is not none %}<div class="chg {{ a.day_change|sign }}">{{ '+' if a.day_change > 0 }}{{ a.day_change|pct(2) }} son işlem gününde</div>{% endif %}
     <div class="asof">{{ last.date.strftime('%d.%m.%Y') }} kapanışı</div>
+    {% if live and live.date > last.date %}<div class="asof live" title="Tiingo IEX">Seans içi {{ live.last|num }} {{ cur }} · {{ live.date.strftime('%d.%m') }} {{ live.time_ny }} New York{% if live.chg is not none %} <span class="{{ live.chg|sign }}">{{ live.chg|pct }}</span>{% endif %}</div>{% endif %}
   </div>
   {% endif %}
 </section>
