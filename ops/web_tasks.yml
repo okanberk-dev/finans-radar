@@ -8,8 +8,9 @@ tasks:
     command: python -m app.notify
     timeout: 120
 
-  # Aşağıdakiler henüz Coolify'da yok: anahtar (TIINGO_API_KEY) ve bütçe (AI_DAILY_BUDGET_USD)
-  # girilip site yeniden dağıtılınca eklenir. Bütçe 0 ya da boşken Claude'a istek gitmez.
+  # Aşağıdaki ikisi 2026-12-21'de Coolify'a eklendi. TIINGO_API_KEY sitede tanımlı değilken
+  # seans-ici-fiyat istek atmaz ("anahtar yok"). Bütçe (AI_DAILY_BUDGET_USD, şu an 2) 0 ya da
+  # boşken Claude'a istek gitmez.
   - name: seans-ici-fiyat
     cron: "*/10 13-21 * * 1-5"   # New York seansı (kış 14:30-21:00, yaz 13:30-20:00 UTC)
     command: python -m app.realtime
@@ -25,6 +26,7 @@ tasks:
     # Her çalıştırma biten Batch sonuçlarını toplar. Sitedeki ABD ya da BIST verisi yeni bir
     # işlem gününe geçince o pazarın işini kuyruğa ekler (Massive 08:30 TSİ, ardından pipeline ve
     # site senkronu); Pazar günü haftalık derin analizi, portföy sonuçları gelince özeti ekler.
-    # Kuyruktan günlük tavana (AI_DAILY_BUDGET_USD) sığanları gönderir: önce portföy ve ABD,
-    # bütçe kalırsa BIST 100; sonuç gelince açılan bütçeyle sıra bir sonraki saatte sürer. Yapacak
+    # Kuyruktan günlük tavana (AI_DAILY_BUDGET_USD) sığanları gönderir: önce portföy, sonra
+    # Nasdaq'taki ABD adayları (AI_MARKETS=abd: BIST kapalı, AI_CANDIDATE_EXCHANGE=NASDAQ);
+    # sonuç gelince açılan bütçeyle sıra bir sonraki saatte sürer. Yapacak
     # iş yoksa API'ye yalnızca ücretsiz durum sorguları gider. Veri eskiyse sinyal üretmez.
