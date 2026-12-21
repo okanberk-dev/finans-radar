@@ -8,11 +8,17 @@
   const trDate = (t) => new Date(t).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const DAY = 864e5;
   const charts = {};
-  const font = 'Archivo, system-ui, sans-serif';
+  const font = 'Satoshi, Inter, system-ui, sans-serif';
 
+  // Kategorik sıra sabit (renk körlüğü denetiminden geçti): mercekler önce, sonra ek tonlar
   function palette() {
-    return [css('--nom'), css('--real'), css('--usd'), '#6b8f3a', '#8a4f9e', '#c25b3a', '#3a8f8a', css('--bench'), '#b08a2e', '#4f6fb0'];
+    return [css('--nom'), css('--real'), css('--usd'), css('--s4'), css('--s5'), css('--s6'), css('--s7'), css('--s8'), css('--bench')];
   }
+  // Investa çizgisi: rengin altında yukarıdan aşağı sönen alan
+  const fade = (color, top = 0.22) => (/^#[0-9a-f]{6}$/i.test(color) && window.echarts
+    ? new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+      { offset: 0, color: color + Math.round(top * 255).toString(16).padStart(2, '0') }, { offset: 1, color: color + '00' }])
+    : color);
 
   let localeReady = false;
   function base(id) {
@@ -34,13 +40,13 @@
   const axis = () => ({
     axisLine: { lineStyle: { color: css('--rule') } },
     axisTick: { show: false },
-    axisLabel: { color: css('--muted'), fontFamily: font, fontSize: 12 },
-    splitLine: { lineStyle: { color: css('--rule-soft') } },
+    axisLabel: { color: css('--muted'), fontFamily: font, fontSize: 11 },
+    splitLine: { lineStyle: { color: css('--rule-soft'), type: [4, 4] } },
   });
   const tip = () => ({
-    backgroundColor: css('--panel'), borderColor: css('--rule'),
-    textStyle: { color: css('--ink'), fontFamily: font, fontSize: 13 },
-    extraCssText: 'box-shadow:none;border-radius:4px;',
+    backgroundColor: css('--surface-2'), borderColor: css('--rule'), padding: [8, 12],
+    textStyle: { color: css('--ink'), fontFamily: font, fontSize: 12 },
+    extraCssText: 'box-shadow:0 16px 32px -12px rgba(0,0,0,.6);border-radius:10px;',
   });
 
   // ---------------------------------------------------------------- tablolar
@@ -182,22 +188,24 @@
         const i0 = indexAt(state.t0);
         const bv = benchValues();
         const s0 = v[firstValid(v, i0)], b0 = bv[firstValid(bv, i0)];
+        // Piyasa mavi (Portfolio vs Market); dolar merceği zaten maviyse gri
+        const benchColor = lensColor === css('--usd') ? css('--bench') : css('--market');
         out.push({ name: lensMeta[state.lens].label, type: 'line', showSymbol: false, sampling: 'lttb',
-          lineStyle: { width: 1.8, color: lensColor }, itemStyle: { color: lensColor },
+          lineStyle: { width: 2, color: lensColor }, itemStyle: { color: lensColor }, areaStyle: { color: fade(lensColor, 0.14) },
           data: v.map((x, i) => [T[i], isNum(x) && s0 ? 100 * x / s0 : null]), markArea,
           markPoint: markPoint((i) => (isNum(v[i]) && s0 ? 100 * v[i] / s0 : null)) });
         out.push({ name: opt.benchLabel || 'Piyasa', type: 'line', showSymbol: false, sampling: 'lttb',
-          lineStyle: { width: 1.4, color: css('--bench'), type: [5, 3] }, itemStyle: { color: css('--bench') },
+          lineStyle: { width: 2, color: benchColor }, itemStyle: { color: benchColor }, areaStyle: { color: fade(benchColor, 0.12) },
           data: bv.map((x, i) => [T[i], isNum(x) && b0 ? 100 * x / b0 : null]) });
       } else {
         out.push({ name: lensMeta[state.lens].label, type: 'line', showSymbol: false, sampling: 'lttb',
-          lineStyle: { width: 1.8, color: lensColor }, itemStyle: { color: lensColor },
-          areaStyle: { color: lensColor, opacity: 0.05 },
+          lineStyle: { width: 2, color: lensColor }, itemStyle: { color: lensColor },
+          areaStyle: { color: fade(lensColor) },
           data: v.map((x, i) => [T[i], x]), markArea, markPoint: markPoint((i) => v[i]) });
       }
       out.push({ name: 'Zirveden uzaklık', type: 'line', xAxisIndex: 1, yAxisIndex: 1, showSymbol: false,
         sampling: 'lttb', lineStyle: { width: 1, color: css('--loss') }, itemStyle: { color: css('--loss') },
-        areaStyle: { color: css('--loss'), opacity: 0.16 }, data: drawdown(v) });
+        areaStyle: { color: fade(css('--loss'), 0.3) }, data: drawdown(v) });
       return out;
     }
 
@@ -212,7 +220,7 @@
       params.forEach((p) => {
         const val = p.value[1];
         const txt = p.seriesName === 'Zirveden uzaklık' ? trPct(val) : (state.compare ? trNum(val, 1) : trNum(val, 2));
-        html += `<br><span style="display:inline-block;width:10px;height:3px;background:${p.color};margin:0 6px 3px 0"></span>${p.seriesName}: <b>${txt}</b>`;
+        html += `<br><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color};margin:0 6px 1px 0"></span>${p.seriesName}: <b>${txt}</b>`;
       });
       if (k) html += `<br><span style="color:${css('--loss')}">${k.name}</span>`;
       const pin = state.pins && pinAt.get(t);
@@ -240,7 +248,8 @@
           { type: 'inside', xAxisIndex: [0, 1], startValue: state.t0, endValue: state.t1,
             zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false, moveOnMouseMove: true },
           { type: 'slider', xAxisIndex: [0, 1], bottom: 6, height: 18, startValue: state.t0, endValue: state.t1,
-            borderColor: css('--rule'), fillerColor: 'rgba(128,128,128,0.10)', handleSize: '90%',
+            borderColor: css('--rule'), fillerColor: 'rgba(217,253,5,0.08)', handleSize: '90%',
+            handleStyle: { color: css('--surface-3'), borderColor: css('--muted') }, moveHandleStyle: { color: css('--surface-3') },
             dataBackground: { lineStyle: { color: css('--rule') }, areaStyle: { color: css('--rule-soft') } },
             textStyle: { color: css('--muted'), fontFamily: font }, labelFormatter: (v) => trDate(v) },
         ],
@@ -345,18 +354,19 @@
     c.setOption({
       animation: false,
       textStyle: { fontFamily: font },
-      color: [css('--rule'), css('--gain')],
+      color: [css('--text-off'), css('--gain')],
       grid: { left: 210, right: 70, top: 26, bottom: 24 },
       legend: { top: 0, left: 210, textStyle: { color: css('--muted'), fontFamily: font }, itemWidth: 14, itemHeight: 8,
-        data: ['Reel (enflasyondan arındırılmış)', 'Nominal TL'] },
+        data: [{ name: 'Reel (enflasyondan arındırılmış)', itemStyle: { color: css('--gain') } },
+          { name: 'Nominal TL', itemStyle: { color: css('--text-off') } }] },
       tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => trPct(v), ...tip() },
       xAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
       yAxis: { type: 'category', data: data.map((r) => r.asset), ...axis(), axisLabel: { color: css('--ink'), fontFamily: font, fontSize: 13 } },
       series: [
         { name: 'Nominal TL', type: 'bar', barGap: '-100%', barWidth: 16, z: 1,
-          itemStyle: { color: css('--rule'), borderRadius: 2 }, data: data.map((r) => r.nominal_try) },
+          itemStyle: { color: css('--text-off'), borderRadius: 4 }, data: data.map((r) => r.nominal_try) },
         { name: 'Reel (enflasyondan arındırılmış)', type: 'bar', barWidth: 8, z: 2,
-          itemStyle: { borderRadius: 2, color: (p) => (p.value >= 0 ? css('--gain') : css('--loss')) },
+          itemStyle: { borderRadius: 4, color: (p) => (p.value >= 0 ? css('--gain') : css('--loss')) },
           label: { show: true, position: 'right', fontFamily: font, fontWeight: 650, color: css('--ink'), formatter: (p) => trPct(p.value) },
           data: data.map((r) => r.real_try),
           markLine: { silent: true, symbol: 'none', lineStyle: { color: css('--ink'), width: 1 }, label: { show: false }, data: [{ xAxis: 0 }] } },
@@ -371,7 +381,7 @@
     const t = rows.map((r) => Date.parse(r.date));
     const line = (key, name, color, yi) => ({
       name, type: 'line', yAxisIndex: yi, showSymbol: true, symbolSize: 5, connectNulls: true,
-      lineStyle: { width: 1.8, color }, itemStyle: { color },
+      lineStyle: { width: 2, color }, itemStyle: { color },
       data: rows.map((r, i) => [t[i], r[key]]),
       markLine: isNum(med[key]) ? { silent: true, symbol: 'none', lineStyle: { type: 'dashed', color },
         label: { formatter: `${name} ortancası ${trNum(med[key], 1)}`, position: yi ? 'insideEndTop' : 'insideStartTop', color, fontFamily: font, fontSize: 11 }, data: [{ yAxis: med[key] }] } : undefined,
@@ -501,7 +511,7 @@
         const color = p.main ? lensColor[state.lens] : others[k++ % others.length];
         out.push({ name: p.label, type: 'line', showSymbol: false, sampling: 'lttb', connectNulls: false,
           z: p.main ? 5 : 2, lineStyle: { width: p.main ? 2.6 : 1.3, color }, itemStyle: { color },
-          areaStyle: p.main ? { color, opacity: 0.06 } : undefined, data: line(p.v) });
+          areaStyle: p.main ? { color: fade(color, 0.16) } : undefined, data: line(p.v) });
       });
       if (P.inv) {
         const inv = state.lens === 'r' ? P.invr : state.lens === 'u' ? P.invu : P.inv;
@@ -534,7 +544,7 @@
         yAxis: { type: state.log ? 'log' : 'value', scale: true, ...axis(),
           axisLabel: { ...axis().axisLabel, formatter: (v) => trNum(v, 0) } },
         dataZoom: [{ type: 'inside', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false },
-          { type: 'slider', height: 18, bottom: 8, borderColor: css('--rule'), fillerColor: 'rgba(128,128,128,0.10)',
+          { type: 'slider', height: 18, bottom: 8, borderColor: css('--rule'), fillerColor: 'rgba(217,253,5,0.08)',
             textStyle: { color: css('--muted'), fontFamily: font }, labelFormatter: (v) => trDate(v) }],
         series: series(),
       }, full ? { notMerge: true } : { replaceMerge: ['series'] });
@@ -614,13 +624,12 @@
   function tv(containerId, file, config) {
     const box = document.getElementById(containerId);
     if (!box) return;
-    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
     box.classList.add('tradingview-widget-container');
     box.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
     const s = document.createElement('script');
     s.src = `https://s3.tradingview.com/external-embedding/${file}`;
     s.async = true;
-    s.text = JSON.stringify({ locale: 'tr', colorTheme: dark ? 'dark' : 'light', isTransparent: true, ...config });
+    s.text = JSON.stringify({ locale: 'tr', colorTheme: 'dark', isTransparent: true, ...config });
     box.appendChild(s);
   }
 
