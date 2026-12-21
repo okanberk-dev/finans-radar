@@ -28,6 +28,7 @@ from markupsafe import Markup
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
+    ai_signals,
     analytics,
     auth,
     backtest,
@@ -217,7 +218,12 @@ STATIC_VER = hashlib.sha256(
     b"".join(p.read_bytes() for p in sorted((HERE / "static").glob("*.[jc]s*")))
 ).hexdigest()[:10]
 templates.env.globals.update(
-    DISCLAIMER=config.DISCLAIMER, TERMS=glossary.TERMS, term=glossary.short, STATIC_VER=STATIC_VER
+    DISCLAIMER=config.DISCLAIMER,
+    TERMS=glossary.TERMS,
+    term=glossary.short,
+    STATIC_VER=STATIC_VER,
+    MODEL_NAMES=ai_signals.MODEL_NAMES,
+    AI_TONES=ai_signals.TONES,
 )
 
 
@@ -1168,7 +1174,9 @@ def strategy_page(request: Request, maliyet: str = "0.2", yil: str = "") -> HTML
         year = int(yil) if yil.strip() else None
     except ValueError:
         year = None
-    return render(request, "strateji.html", **backtest.page(cost, year))
+    return render(
+        request, "strateji.html", **backtest.page(cost, year), ai_acc=ai_signals.accuracy()
+    )
 
 
 @app.get("/senaryo", response_class=HTMLResponse)

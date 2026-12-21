@@ -70,3 +70,22 @@
 } -%}
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ P[name]|safe }}</svg>
 {%- endmacro %}
+
+{# Claude tarama sinyali kutusu (ADR-040): portföy kartında #}
+{% macro ai_box(c, market, money, pct) -%}
+<div class="pf-ai">
+  <p class="pf-verdict {{ c.tone }}"><span class="muted">Claude tarama sinyali:</span> {{ c.signal }} <span class="muted">· güven {{ c.confidence }}</span></p>
+  {% if c.changed %}<p class="pf-ai-meta">Önceki sinyal {{ c.previous }}.</p>{% endif %}
+  {% if c.summary %}<p class="pf-signal-text">{{ c.summary }}</p>{% endif %}
+  {% if c.triggers %}<p class="pf-rules pf-ai-trig">{% for t in c.triggers %}<span>{{ 'Altına inerse' if t.direction == 'altına' else 'Üstüne çıkarsa' }} {{ money(t.price, market) }}: <b>{{ t.action }}</b></span>{% endfor %}</p>{% endif %}
+  {% if c.reasons or c.risks or c.data_notes %}
+  <details class="explain"><summary>Gerekçeler ve riskler</summary><div class="body">
+    {% if c.reasons %}<p><b>Gerekçeler:</b> {{ c.reasons|join('; ') }}</p>{% endif %}
+    {% if c.risks %}<p><b>Riskler:</b> {{ c.risks|join('; ') }}</p>{% endif %}
+    {% for t in c.triggers if t.note %}<p>{{ money(t.price, market) }}: {{ t.note }}</p>{% endfor %}
+    {% if c.data_notes %}<p class="muted">Veri notları: {{ c.data_notes|join('; ') }}</p>{% endif %}
+  </div></details>
+  {% endif %}
+  <p class="pf-ai-meta">{{ c.label }} · {% if c.as_of_date %}{{ c.as_of_date|tarih }} {% endif %}{% if c.price_source == 'anlık' %}{{ c.price_time }} New York fiyatı{% else %}kapanışı{% endif %} {{ money(c.price, market) }} · {{ c.model_name }} · {{ c.note }}</p>
+</div>
+{%- endmacro %}

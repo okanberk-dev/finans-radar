@@ -491,3 +491,110 @@ def test_realtime_task_asks_for_relook_and_survives_errors(ai_dir, monkeypatch, 
     realtime.main()
     out = capsys.readouterr().out
     assert "'ai': 'hata'" in out and "test-anahtar" not in out
+
+
+# ----------------------------------------------------------------- sayfalar
+def _sig(symbol: str, signal: str, as_of: str, **kw: Any) -> dict[str, Any]:
+    return {
+        "id": f"t:{symbol}:{as_of}",
+        "symbol": symbol,
+        "kind": "gunluk",
+        "status": "ok",
+        "as_of": as_of,
+        "collected_at": f"{as_of}T23:00:00+00:00",
+        "model": "claude-sonnet-5-5",
+        "price": 30.0,
+        "price_source": "kapanış",
+        "note": ai.NOTE,
+        **answer(signal, price=kw.pop("trigger", 10.0)),
+        **kw,
+    }
+
+
+def test_portfolio_shows_signal_card_and_alerts(ai_dir, client):
+    ai._append(
+        [
+            _sig("U001", "TUT", "2026-12-17"),
+            _sig("U001", "SAT", "2026-12-18", trigger=25.0),
+            _sig("U030", "AL", "2026-12-18"),
+        ]
+    )
+    v = portfolio.view(today=date(2026, 12, 19))
+    u001 = next(p for p in v["held"] if p["symbol"] == "U001")
+    assert u001["ai"]["signal"] == "SAT" and u001["ai"]["changed"]
+    assert u001["ai"]["previous"] == "TUT" and u001["ai"]["model_name"] == "Claude Sonnet 5.5"
+    assert next(p for p in v["held"] if p["symbol"] == "U010")["ai"] is None
+    change = [a for a in v["alerts"] if a["rule"] == "Claude sinyali"]
+    assert [a["title"] for a in change] == ["U001: Claude tarama sinyali TUT → SAT"]
+    assert change[0]["tone"] == "neg" and "yatırım tavsiyesi değildir" in change[0]["text"]
+    # bir hafta sonra değişiklik artık uyarı değil
+    later = portfolio.view(today=date(2026, 12, 30))
+    assert not [a for a in later["alerts"] if a["rule"] == "Claude sinyali"]
+    # seans içi fiyat sinyalin tetiğini (25 $ altı) geçince uyarı
+    assert not [a for a in v["alerts"] if a["rule"] == "Claude tetik seviyesi"]
+    _live("U001", 24.0)
+    trig = [
+        a
+        for a in portfolio.view(today=date(2026, 12, 21))["alerts"]
+        if a["rule"] == "Claude tetik seviyesi"
+    ]
+    assert len(trig) == 1 and "altına indi" in trig[0]["title"] and "SAT" in trig[0]["text"]
+
+    ai._write(
+        ai.WEEKLY,
+        [
+            {
+                "week": "2026-W51",
+                "as_of": "2026-12-18",
+                "status": "ok",
+                "model": "claude-opus-5-5",
+                "summary": "Portföy sağlık sektöründe yoğun.",
+                "positions": [{"symbol": "U001", "signal": "SAT", "note": "zayıf momentum"}],
+                "risks": ["yoğunlaşma"],
+                "data_notes": [],
+                "note": ai.NOTE,
+            }
+        ],
+    )
+    page = client.get("/portfoy").text
+    assert "Claude tarama sinyali:</span> SAT" in page and "Önceki sinyal TUT" in page
+    assert "Altına inerse" in page and "Claude Sonnet 5.5" in page
+    assert "Claude haftalık özeti" in page and "Portföy sağlık sektöründe yoğun." in page
+    assert "18 Aralık 2026 verisiyle" in page
+    assert "Claude Opus 5.5" in page and "yatırım tavsiyesi değildir" in page
+
+
+def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
+    assert "Henüz kayıtlı Claude sinyali yok" in client.get("/strateji").text
+    ai._append(
+        [
+            _sig("U000", "AL", "2025-06-02"),
+            _sig("U001", "SAT", "2025-06-02"),
+            _sig("U001", "AL", "2025-06-02", collected_at="2025-06-03T08:00:00+00:00"),
+            _sig("U002", "TUT", "2026-12-10"),
+        ]
+    )
+    acc = ai.accuracy()
+    assert acc["bench"] == "S&P 500" and acc["n"] == 3  # aynı gün iki sinyalden sonuncusu
+    rows = {r["symbol"]: r for r in acc["rows"]}
+    assert rows["U001"]["signal"] == "AL"
+    # beklenen: düzeltilmiş kapanıştan 21 işlem günü, aynı tarihlerde S&P 500
+    from app import db
+
+    px = db.rows(
+        "SELECT date, adj_close FROM us_prices WHERE ticker = 'U000' AND date >= '2025-06-02' "
+        "ORDER BY date LIMIT 22"
+    )
+    spx = {r["date"]: r["close"] for r in db.rows("SELECT date, close FROM sp500_daily")}
+    ret = px[21]["adj_close"] / px[0]["adj_close"] - 1
+    bret = spx[px[21]["date"]] / spx[px[0]["date"]] - 1
+    assert rows["U000"]["ex_21"] == pytest.approx((1 + ret) / (1 + bret) - 1)
+    assert "ex_63" in rows["U000"] and "ex_21" not in rows["U002"]  # henüz olgunlaşmadı
+    al = next(s for s in acc["stats"] if s["signal"] == "AL")
+    assert al["n"] == 2 and al["n_21"] == 2
+    assert al["hit_21"] == sum(rows[s]["ex_21"] > 0 for s in ("U000", "U001")) / 2
+    tut = next(s for s in acc["stats"] if s["signal"] == "TUT")
+    assert tut["n"] == 1 and tut["n_21"] == 0 and "hit_21" not in tut
+    page = client.get("/strateji").text
+    assert "Claude sinyallerinin ileriye dönük isabeti" in page
+    assert 'href="/abd/U000"' in page and "tesadüften ayırt edilemez" in page

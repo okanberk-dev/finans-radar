@@ -122,4 +122,53 @@
   <p class="small muted" style="margin-top:10px">{{ DISCLAIMER }}</p>
 </section>
 {% endif %}
+
+{# ------------------------------------------------------------ Claude sinyalleri (ADR-040) #}
+{% set ai = ai_acc %}
+<section id="claude">
+  <div class="sec-head"><div><h2>Claude sinyallerinin ileriye dönük isabeti</h2>
+    <p>Claude'un ABD hisseleri için verdiği AL / TUT / SAT tarama sinyalleri geçmişe dönük test edilemez: model geçmişte ne olduğunu biliyor olabilir. Bu yüzden her sinyal üretildiği gün ve fiyatla kaydedilir, sonrası{% if ai.bench %} {{ ai.bench }} ile{% endif %} karşılaştırılır. Fazla getiri, hissenin getirisinin aynı dönemde ölçütün getirisine göre farkıdır; AL'da artı, SAT'ta eksi fazla getiri isabet sayılır.</p></div></div>
+  {% if ai.n %}
+  <div class="panel flush table-wrap">
+    <table class="data">
+      <thead><tr><th class="l">Sinyal</th><th>Sayı</th>
+        {% for h in ai.horizons %}<th>{{ h }} işlem günü: biten</th><th>Ort. fazla getiri</th><th>İsabet</th>{% endfor %}
+      </tr></thead>
+      <tbody>
+      {% for st in ai.stats %}
+        <tr><td class="l"><span class="pf-verdict {{ st.tone }}">{{ st.signal }}</span></td><td>{{ st.n }}</td>
+          {% for h in ai.horizons %}
+          <td>{{ st['n_' ~ h] }}</td>
+          <td class="{{ st['avg_' ~ h]|sign }}">{{ st['avg_' ~ h]|pct }}</td>
+          <td>{% if st['hit_' ~ h] is defined %}{{ st['hit_' ~ h]|pct(0) }}{% else %}<span class="muted">–</span>{% endif %}</td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="panel flush table-wrap tall" style="margin-top:12px">
+    <table class="data">
+      <thead><tr><th class="l">Hisse</th><th class="l">Sinyal</th><th>Veri günü</th><th>Geçen gün</th><th>Bugüne kadar getiri</th><th>Fazla getiri</th>{% for h in ai.horizons %}<th>{{ h }} gün fazla</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in ai.rows[:60] %}
+        <tr>
+          <td class="l"><a class="sym" href="/abd/{{ r.symbol }}">{{ r.symbol }}</a></td>
+          <td class="l"><span class="pf-verdict {{ AI_TONES.get(r.signal, 'info') }}">{{ r.signal }}</span> <small class="muted">{{ r.confidence }}</small></td>
+          <td>{{ r.as_of|tarih }}</td>
+          <td>{{ r.days }}</td>
+          <td class="{{ r.ret_now|sign }}">{{ r.ret_now|pct }}</td>
+          <td class="{{ r.ex_now|sign }}">{{ r.ex_now|pct }}</td>
+          {% for h in ai.horizons %}<td class="{{ r['ex_' ~ h]|sign }}">{{ r['ex_' ~ h]|pct }}</td>{% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if ai.n < 30 %}<p class="small muted" style="margin-top:6px">Sinyal sayısı az; bu kadar az örnekte isabet oranı tesadüften ayırt edilemez.</p>{% endif %}
+  {% else %}
+  <p class="empty">Henüz kayıtlı Claude sinyali yok. Sinyaller üretilmeye başlayınca isabetleri burada izlenir.</p>
+  {% endif %}
+  <p class="small muted" style="margin-top:10px">Hisse getirisi temettü ve bölünmeye göre düzeltilmiş kapanıştan; ölçüt {{ ai.bench or 'S&P 500' }}{% if ai.bench == 'S&P 500' %} fiyat endeksidir (temettüsüz, FRED){% endif %}. Aynı hisse ve gün için birden çok sinyal varsa en sonuncusu sayılır. Seans içi yeniden değerlendirmede başlangıç o günün kapanışıdır. Tarama sinyalidir, yatırım tavsiyesi değildir.</p>
+</section>
 {% endblock %}

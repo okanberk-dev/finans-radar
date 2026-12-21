@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon %}
+{% from "_macros.html" import icon, ai_box %}
 {% block title %}Portföyüm{% endblock %}
 {% block content %}
 <section class="pf-head">
@@ -302,6 +302,28 @@
   {% endif %}
 </section>
 
+{% set wk = v.ai_weekly %}
+{% if wk %}
+<section class="pf-ai-week" aria-labelledby="h-claude">
+  <div class="sec-head">
+    <div>
+      <h2 id="h-claude">Claude haftalık özeti</h2>
+      <p>{{ wk.as_of_date|tarih }} verisiyle, {{ MODEL_NAMES.get(wk.model, wk.model) }}. {{ wk.note }}</p>
+    </div>
+  </div>
+  <p class="pf-ai-summary">{{ wk.summary }}</p>
+  {% if wk.positions %}
+  <ul class="pf-ai-pos">
+    {% for x in wk.positions %}
+    <li><span class="pf-verdict {{ AI_TONES.get(x.signal, 'info') }}">{{ x.symbol }} · {{ x.signal }}</span> {{ x.note }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if wk.risks %}<p class="pf-ai-meta"><b>Riskler:</b> {{ wk.risks|join('; ') }}</p>{% endif %}
+  {% if wk.data_notes %}<p class="pf-ai-meta muted">Veri notları: {{ wk.data_notes|join('; ') }}</p>{% endif %}
+</section>
+{% endif %}
+
 {# ------------------------------------------------------------ hisse analizi #}
 <section aria-labelledby="h-hisse">
   <div class="sec-head">
@@ -368,6 +390,8 @@
       </div>
       {% endif %}
 
+      {% if p.ai %}{{ ai_box(p.ai, p.market, money, pct) }}{% endif %}
+
       <p class="pf-rules">
         {% if p.h.stop or p.h.target or p.h.buy %}
         {% if p.h.stop %}<span>Zarar-kes <b>{{ money(p.h.stop, p.market) }}</b></span>{% endif %}
@@ -382,7 +406,10 @@
   </div>
   <p class="pf-note muted">Tarama sinyali: fiyat 200 günlük ortalamanın üstünde ve son 3 ay artıdaysa
     "güçlü trend", ikisi de tersiyse "zayıf trend", karışıksa "kararsız". Oynaklık son 3 ayın günlük
-    hareketlerinden yıllığa çevrilmiştir. Bunlar geçmiş fiyatın özeti; geleceği söylemez.</p>
+    hareketlerinden yıllığa çevrilmiştir. Bunlar geçmiş fiyatın özeti; geleceği söylemez.
+    {% if v.ai_any %}Claude tarama sinyali önümüzdeki üç ay için S&P 500'e göre beklentidir;
+    yalnızca sitedeki veriyle üretilir, geçmişe dönük test edilemez, isabeti
+    <a href="/strateji#claude">Strateji sayfasında</a> ileriye dönük izlenir.{% endif %}</p>
 </section>
 
 <section aria-labelledby="h-baz">
@@ -426,7 +453,7 @@
   </div>
   <div class="table-wrap">
     <table class="pf-holdings">
-      <thead><tr><th class="l">Hisse</th><th>Fiyat</th><th class="opt">Son gün</th><th class="opt">Zirveden</th><th class="opt">200 gün ort.</th><th>Alım seviyesi</th></tr></thead>
+      <thead><tr><th class="l">Hisse</th><th>Fiyat</th><th class="opt">Son gün</th><th class="opt">Zirveden</th><th class="opt">200 gün ort.</th><th>Alım seviyesi</th>{% if v.ai_any %}<th class="opt">Claude</th>{% endif %}</tr></thead>
       <tbody>
         {% for p in v.watch %}
         <tr>
@@ -436,6 +463,7 @@
           <td class="opt">{{ pct(p.from_high, 0) }}</td>
           <td class="opt {{ p.dist_ma200|sign }}">{{ pct(p.dist_ma200, 0, sign=True) }}</td>
           <td>{{ money(p.h.buy, p.market) }}</td>
+          {% if v.ai_any %}<td class="opt">{% if p.ai %}<span class="pf-verdict {{ p.ai.tone }}" title="{{ p.ai.summary }}">{{ p.ai.signal }}</span>{% else %}<span class="muted">–</span>{% endif %}</td>{% endif %}
         </tr>
         {% endfor %}
       </tbody>
@@ -451,8 +479,8 @@
   <div class="sec-head">
     <div>
       <h2 id="h-bildirim">Telefon bildirimi</h2>
-      <p>Yeni bir uyarı oluşunca telefonuna bildirim gelir. Kontrol günde iki kez yapılır ve aynı
-        durum bir kez bildirilir. Bildirimin içeriği şifreli gider; ek bir uygulama ya da hesap gerekmez.</p>
+      <p>Yeni bir uyarı oluşunca telefonuna bildirim gelir. Kontrol günde iki kez (seans içi fiyat
+        açıksa seans boyunca on dakikada bir) yapılır ve aynı durum bir kez bildirilir. Bildirimin içeriği şifreli gider; ek bir uygulama ya da hesap gerekmez.</p>
     </div>
   </div>
   <div id="push" class="pf-push-box" data-key="{{ push.key }}">

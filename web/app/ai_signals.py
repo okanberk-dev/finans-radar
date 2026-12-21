@@ -776,6 +776,145 @@ def latest(symbol: str) -> dict[str, Any] | None:
     return latest_by_symbol().get(symbol)
 
 
+# ------------------------------------------------------------------ sayfa
+MODEL_NAMES = {"claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-opus-5-5": "Claude Opus 5.5"}
+TONES = {"AL": "pos", "TUT": "info", "SAT": "neg"}
+FRESH_DAYS = 5  # sinyal değişikliği bu kadar gün uyarı olarak gösterilir
+
+
+def by_symbol() -> dict[str, list[dict[str, Any]]]:
+    """Her hissenin geçerli sinyalleri, eskiden yeniye."""
+    out: dict[str, list[dict[str, Any]]] = {}
+    for r in signals():
+        out.setdefault(r["symbol"], []).append(r)
+    for recs in out.values():
+        recs.sort(key=_order)
+    return out
+
+
+def card(recs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Portföy sayfasındaki sinyal kartı: son sinyal ve bir öncekiyle karşılaştırma."""
+    if not recs:
+        return None
+    last, prev = recs[-1], (recs[-2] if len(recs) > 1 else None)
+    return {
+        **last,
+        "tone": TONES.get(last.get("signal"), "info"),
+        "model_name": MODEL_NAMES.get(last.get("model"), last.get("model")),
+        "label": KINDS.get(last.get("kind"), {}).get("label", ""),
+        "as_of_date": _as_date(last.get("as_of")),
+        "previous": prev.get("signal") if prev else None,
+        "changed": bool(prev and prev.get("signal") != last.get("signal")),
+    }
+
+
+def cards() -> dict[str, dict[str, Any]]:
+    return {s: c for s, recs in by_symbol().items() if (c := card(recs))}
+
+
+def latest_weekly() -> dict[str, Any] | None:
+    ok = [w for w in weekly() if w.get("status") == "ok"]
+    return {**ok[-1], "as_of_date": _as_date(ok[-1].get("as_of"))} if ok else None
+
+
+def _series(sql: str, params: list[Any]) -> list[tuple[date, float]]:
+    out = []
+    for r in db.rows(sql, params):
+        d, v = _as_date(r["d"]), r["v"]
+        if d and isinstance(v, int | float) and math.isfinite(v) and v > 0:
+            out.append((d, float(v)))
+    return out
+
+
+def _at(series: list[tuple[date, float]], d: date) -> tuple[date, float] | None:
+    """d gününe kadar olan son değer (seri tarihe göre sıralı)."""
+    found = None
+    for item in series:
+        if item[0] > d:
+            break
+        found = item
+    return found
+
+
+def accuracy(horizons: tuple[int, ...] = (21, HORIZON_DAYS)) -> dict[str, Any]:
+    """İleriye dönük isabet: sinyal günündeki kapanıştan N işlem günü sonrasına hissenin
+    getirisi, aynı dönemde ölçütün getirisiyle karşılaştırılır (fazla getiri).
+
+    Ölçüt S&P 500 fiyat endeksi (FRED, temettüsüz); senkronlanmadıysa ABD eşit ağırlıklı sepet.
+    Hisse getirisi düzeltilmiş kapanıştan (temettü dahil). AL'da fazla getiri artıysa, SAT'ta
+    eksiyse isabet sayılır; TUT için yalnızca ortalama fazla getiri gösterilir. Aynı hisse ve
+    gün için birden çok sinyal varsa (günlük ve haftalık) en son toplanan sayılır.
+    """
+    if db.has("sp500_daily"):
+        bench_name, bench = (
+            "S&P 500",
+            _series("SELECT date AS d, close AS v FROM sp500_daily ORDER BY 1", []),
+        )
+    elif db.has("us_ew"):
+        bench_name, bench = (
+            "ABD eşit ağırlıklı 500",
+            _series("SELECT date AS d, idx AS v FROM us_ew ORDER BY 1", []),
+        )
+    else:
+        return {"bench": None, "rows": [], "stats": [], "n": 0}
+    # aynı hisse ve veri günü için son sinyal
+    uniq: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in signals():
+        key = (r["symbol"], str(r.get("as_of")))
+        if key not in uniq or _order(r) >= _order(uniq[key]):
+            uniq[key] = r
+    rows = []
+    cache: dict[str, list[tuple[date, float]]] = {}
+    for r in sorted(uniq.values(), key=_order, reverse=True):
+        d0 = _as_date(r.get("as_of"))
+        if d0 is None or not db.has("us_prices"):
+            continue
+        if r["symbol"] not in cache:
+            cache[r["symbol"]] = _series(
+                "SELECT date AS d, adj_close AS v FROM us_prices WHERE ticker = ? ORDER BY 1",
+                [r["symbol"]],
+            )
+        px = cache[r["symbol"]]
+        start = _at(px, d0)
+        b0 = _at(bench, d0)
+        if not start or not b0:
+            continue
+        i0 = px.index(start)
+        row: dict[str, Any] = {
+            "symbol": r["symbol"],
+            "signal": r["signal"],
+            "confidence": r.get("confidence"),
+            "kind": r.get("kind"),
+            "as_of": d0,
+            "days": len(px) - 1 - i0,
+        }
+        for h in (*horizons, None):  # None: bugüne kadar
+            j = len(px) - 1 if h is None else i0 + h
+            if j >= len(px) or j <= i0:
+                continue
+            d1, v1 = px[j]
+            b1 = _at(bench, d1)
+            if not b1:
+                continue
+            ret, bret = v1 / start[1] - 1, b1[1] / b0[1] - 1
+            row[f"ex_{h or 'now'}"] = (1 + ret) / (1 + bret) - 1
+            row[f"ret_{h or 'now'}"] = ret
+        rows.append(row)
+    stats = []
+    for label in LABELS:
+        sub = [x for x in rows if x["signal"] == label]
+        st: dict[str, Any] = {"signal": label, "n": len(sub), "tone": TONES[label]}
+        for h in horizons:
+            done = [x[f"ex_{h}"] for x in sub if f"ex_{h}" in x]
+            st[f"n_{h}"] = len(done)
+            st[f"avg_{h}"] = sum(done) / len(done) if done else None
+            if label != "TUT" and done:
+                hits = sum((x > 0) if label == "AL" else (x < 0) for x in done)
+                st[f"hit_{h}"] = hits / len(done)
+        stats.append(st)
+    return {"bench": bench_name, "rows": rows, "stats": stats, "n": len(rows), "horizons": horizons}
+
+
 # ------------------------------------------------------------------ planlama
 def _portfolio_items(as_of: date) -> list[dict[str, Any]]:
     """Portföydeki ABD hisseleri: önce eldekiler (ağırlık sırasıyla), sonra izlenenler."""

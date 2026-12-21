@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import config, curves, db, pfrisk, realtime
+from . import ai_signals, config, curves, db, pfrisk, realtime
 from .turkce import ek
 
 log = logging.getLogger(__name__)
@@ -762,6 +762,9 @@ def view(
     fx, fx_now = _fx()
     cpi = curves.cpi()
     rows = [position(h, fx, fx_now, cpi) for h in pf.holdings]
+    ai_cards = ai_signals.cards()  # Claude tarama sinyalleri (ADR-040), yalnızca ABD
+    for p in rows:
+        p["ai"] = ai_cards.get(p["symbol"]) if p["market"] == "abd" else None
     held = [p for p in rows if p["h"].qty > 0]
     watch = [p for p in rows if p["h"].qty <= 0]
     # Renk, hisseye girildiği sırayla bağlanır (ağırlık sırası değişince renk değişmesin);
@@ -814,6 +817,8 @@ def view(
         "mix": mix,
         "leaders": leaders(held),
         "alerts": alerts(pf, held, watch, today),
+        "ai_weekly": ai_signals.latest_weekly(),
+        "ai_any": any(p.get("ai") for p in rows),
         "analysis": analysis(held, pf.rules),
         **(_deep(held, held[0]["market"] if held and one_market else None) if deep else {}),
         "rules": pf.rules,
@@ -1140,6 +1145,7 @@ def alerts(
                     "Veri",
                 )
             )
+    out += ai_alerts(held + watch, today)
     # Portföy geneli
     if held and all(p["market"] == "abd" for p in held):
         out.append(
@@ -1165,6 +1171,45 @@ def alerts(
             )
         )
     out.sort(key=lambda a: TONE_ORDER[a["tone"]])
+    return out
+
+
+def ai_alerts(rows: list[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    """Claude tarama sinyali (ADR-040): sinyal değişti ya da fiyat tetik seviyesini geçti."""
+    out = []
+    for p in rows:
+        c, price = p.get("ai"), p.get("price")
+        if not c or price is None:
+            continue
+        s, m, d0 = p["symbol"], p["market"], c.get("as_of_date")
+        if c["changed"] and d0 and (today - d0).days <= ai_signals.FRESH_DAYS:
+            out.append(
+                _alert(
+                    c["tone"],
+                    s,
+                    f"{s}: Claude tarama sinyali {c['previous']} → {c['signal']}",
+                    f"{c.get('summary') or ''} ({c['model_name']}, {_day(d0)} verisi; "
+                    f"{ai_signals.NOTE.lower()})",
+                    "Claude sinyali",
+                    event=str(c.get("as_of")),
+                )
+            )
+        # Tetik yalnızca sinyalden sonraki fiyatla değerlendirilir
+        if not d0 or not p.get("price_date") or p["price_date"] <= d0:
+            continue
+        for t in ai_signals.crossed(c, price):
+            yon = "altına indi" if t["direction"] == "altına" else "üstüne çıktı"
+            out.append(
+                _alert(
+                    "warn",
+                    s,
+                    f"{s} Claude tetik seviyesinin {yon} ({money(t['price'], m)})",
+                    f"Son fiyat {money(price, m)}. {_day(d0)} sinyalinde ({c['signal']}) bu "
+                    f"seviyede önerilen: {t['action']}. {t.get('note') or ''}".strip(),
+                    "Claude tetik seviyesi",
+                    event=f"{c.get('as_of')} {t['direction']} {t['price']}",
+                )
+            )
     return out
 
 
