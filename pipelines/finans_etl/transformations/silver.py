@@ -121,6 +121,20 @@ if has(("sec", "companyfacts")):
 
 
 HAS_US_PX = has(("massive", "us_daily")) or has(("tiingo", "us_history"))
+HAS_US_SPLITS = has(("massive", "us_splits")) or has(("tiingo", "us_history"))
+
+if HAS_US_SPLITS:
+
+    @mv(
+        "us_splits",
+        "ABD bölünme olayları (Tiingo dönemi Tiingo, sonrası Massive); ratio = yeni/eski",
+    )
+    def us_splits():
+        return L.us_split_events(
+            read("bronze.massive_us_splits") if has(("massive", "us_splits")) else None,
+            read("bronze.tiingo_us_history") if has(("tiingo", "us_history")) else None,
+        )
+
 
 if HAS_US_PX:
 
@@ -132,9 +146,7 @@ if HAS_US_PX:
         massive = read("bronze.massive_us_daily") if has(("massive", "us_daily")) else None
         tiingo = read("bronze.tiingo_us_history") if has(("tiingo", "us_history")) else None
         universe = read("silver.us_universe") if has(("wikipedia", "us_universe")) else None
-        splits = L.us_split_events(
-            read("bronze.massive_us_splits") if has(("massive", "us_splits")) else None, tiingo
-        )
+        splits = read("silver.us_splits") if HAS_US_SPLITS else None
         dividends = L.us_dividend_events(
             read("bronze.massive_us_dividends") if has(("massive", "us_dividends")) else None,
             tiingo,

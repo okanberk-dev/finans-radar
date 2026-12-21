@@ -812,6 +812,7 @@ def bist_screen(
         )
         .withColumn("liquid", F.coalesce(F.col("avg_value_3m") >= min_value_try, F.lit(False)))
     )
+    df = us_outliers(df)
     p = ["liquid"]
     df = rank_columns(
         df,
@@ -1233,36 +1234,100 @@ def us_universe(read: Reader, listings: DataFrame | None = None) -> DataFrame:
     return idx.unionByName(extra, allowMissingColumns=True)
 
 
+SEC_FACT_KEYS = ["cik", "concept", "unit", "start", "end", "accn"]
+# Kapak sayfasındaki hisse sayısı çok sınıflı şirketlerde (BRK, FOX, GOOGL) sınıf başına ayrı
+# satırdır; aynı anahtarla gelir ve eskiden biri rastgele seçiliyordu (ADR-041)
+SEC_CLASS_SUMMED = ("EntityCommonStockSharesOutstanding",)
+
+
 def sec_facts(read: Reader) -> DataFrame:
-    df = drop_meta(
-        latest(
-            read("bronze.sec_companyfacts"),
-            ["cik", "concept", "unit", "start", "end", "accn"],
-            order="filed",
-        )
+    raw = read("bronze.sec_companyfacts")
+    summed = F.col("concept").isin(*SEC_CLASS_SUMMED)
+    base = drop_meta(latest(raw.where(~summed), SEC_FACT_KEYS, order="filed"))
+    # Aynı rapordaki farklı sınıflar toplanır; aynı değerin yeniden indirilmiş kopyası bir kez
+    classes = drop_meta(latest(raw.where(summed), [*SEC_FACT_KEYS, "value"], order="filed"))
+    others = [c for c in base.columns if c not in (*SEC_FACT_KEYS, "value")]
+    classes = classes.groupBy(*SEC_FACT_KEYS).agg(
+        F.sum("value").alias("value"), *[F.first(c, ignorenulls=True).alias(c) for c in others]
     )
+    df = base.unionByName(classes.select(*base.columns))
     return df.withColumn("duration_days", F.datediff("end", "start"))
 
 
+# us-gaap kavramları önce; 20-F ile IFRS raporlayan şirketler (ör. NBIS) için ifrs-full
+# karşılıkları sonra gelir (ADR-041). İki taksonomide aynı adlı kavram (Assets) tek satırdır.
 US_FLOW_CONCEPTS = {
     "revenue": [
         "Revenues",
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "SalesRevenueNet",
+        "Revenue",
+        "RevenueFromContractsWithCustomers",
     ],
-    "operating_income": ["OperatingIncomeLoss"],
-    "net_income": ["NetIncomeLoss"],
-    "eps_diluted": ["EarningsPerShareDiluted"],
-    "cfo": ["NetCashProvidedByUsedInOperatingActivities"],
-    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment"],
+    "operating_income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
+    "net_income": ["NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "ProfitLoss"],
+    "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare"],
+    "cfo": ["NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"],
+    "capex": [
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+    ],
 }
 US_STOCK_CONCEPTS = {
-    "equity": ["StockholdersEquity"],
+    "equity": ["StockholdersEquity", "EquityAttributableToOwnersOfParent", "Equity"],
     "assets": ["Assets"],
-    "cash": ["CashAndCashEquivalentsAtCarryingValue"],
-    "lt_debt": ["LongTermDebtNoncurrent", "LongTermDebt"],
+    "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents"],
+    "lt_debt": [
+        "LongTermDebtNoncurrent",
+        "LongTermDebt",
+        "NoncurrentPortionOfNoncurrentBorrowings",
+        "LongtermBorrowings",
+    ],
     "shares_out": ["EntityCommonStockSharesOutstanding"],
 }
+# Fiyatla karşılaştırılan birimler: dolar dışı raporlayan yabancı şirketin tutarı dolar fiyatla
+# karışmasın
+US_UNITS = ("USD", "USD/shares", "shares")
+# Hisse başı ve hisse sayısı kalemleri bölünmede düzeltilir (ADR-041)
+US_PER_SHARE = ("EarningsPerShareDiluted", "DilutedEarningsLossPerShare")
+US_SHARE_COUNTS = ("EntityCommonStockSharesOutstanding",)
+
+
+def split_adjust_facts(facts: DataFrame, splits: DataFrame | None) -> DataFrame:
+    """SEC kalemlerini bugünkü pay bazına çevirir.
+
+    Bir değer, `filed` gününden sonra gerçekleşen bölünmelerin çarpanıyla düzeltilir: hisse başı
+    kalemler (EPS) bölünür, hisse sayıları çarpılır. Bölünmeden sonra verilmiş raporlar zaten yeni
+    bazdadır (önceki dönemleri yeniden yazılmış olsa bile `filed` bölünmeden sonradır), bu yüzden
+    iki kez düzeltilmez. Fiyat tarafı da aynı olaylarla düzeltildiği için (us_prices) F/K, piyasa
+    değeri ve PD/DD bölünme gününde sıçramaz. Örnek: SNDK 20.11.2026 8:1; Kasım başındaki 10-Q
+    EPS'i 8'e bölünür, kapaktaki hisse sayısı 8 ile çarpılır.
+    """
+    if splits is None:
+        return facts
+    sp = splits.select(
+        F.regexp_replace("ticker", r"\.", "-").alias("_sym"),
+        F.col("execution_date").alias("_ex"),
+        F.col("ratio").alias("_r"),
+    ).where((F.col("_r") > 0) & (F.col("_ex") <= F.current_date()))
+    keyed = facts.withColumn("_fid", F.monotonically_increasing_id())
+    factor = (
+        keyed.select("_fid", "ticker", "filed")
+        .join(sp, (F.col("ticker") == F.col("_sym")) & (F.col("_ex") > F.col("filed")))
+        .groupBy("_fid")
+        .agg(F.exp(F.sum(F.log("_r"))).alias("_k"))
+    )
+    k = F.coalesce(F.col("_k"), F.lit(1.0))
+    return (
+        keyed.join(factor, "_fid", "left")
+        .withColumn(
+            "value",
+            F.when(F.col("concept").isin(*US_PER_SHARE), F.col("value") / k)
+            .when(F.col("concept").isin(*US_SHARE_COUNTS), F.col("value") * k)
+            .otherwise(F.col("value")),
+        )
+        .drop("_fid", "_k")
+    )
 
 
 US_GROWTH_ITEMS = ("revenue", "net_income")
@@ -1276,7 +1341,7 @@ def _concept_priority(mapping: dict[str, list[str]]) -> DataFrame | list[tuple[s
     ]
 
 
-def us_fundamentals(facts: DataFrame) -> DataFrame:
+def us_fundamentals(facts: DataFrame, splits: DataFrame | None = None) -> DataFrame:
     """SEC XBRL'den TTM akış kalemleri ve son bilanço kalemleri (şirket başına tek satır).
 
     TTM = son yıllık + son YTD - önceki yılın aynı YTD'si (yalnızca bilinen 'filed' verisiyle).
@@ -1285,6 +1350,7 @@ def us_fundamentals(facts: DataFrame) -> DataFrame:
     son mali yılın bir öncekine oranı kullanılır. Tutarlar nominal USD'dir.
     """
     spark = facts.sparkSession
+    facts = split_adjust_facts(facts.where(F.col("unit").isin(*US_UNITS)), splits)
     flow_map = spark.createDataFrame(
         _concept_priority(US_FLOW_CONCEPTS), "item string, concept string, prio int"
     )
@@ -1461,18 +1527,27 @@ def us_screen(
         .join(fund, "symbol", "left")
         .withColumn("ticker", F.col("symbol"))
     )
+    df = us_sec_checks(df)
+    ok_sh, ok_ni = F.col("_shares_ok"), F.col("_earnings_ok")
     df = (
-        df.withColumn("market_cap", F.col("close") * F.col("shares_out"))
+        df.withColumn("market_cap", F.when(ok_sh, F.col("close") * F.col("shares_out")))
         .withColumn(
-            "pe", F.when(F.col("eps_diluted_ttm") > 0, F.col("close") / F.col("eps_diluted_ttm"))
+            "pe",
+            F.when(
+                ok_sh & ok_ni & (F.col("eps_diluted_ttm") > 0),
+                F.col("close") / F.col("eps_diluted_ttm"),
+            ),
         )
-        .withColumn("earnings_yield", div("net_income_ttm", "market_cap"))
+        .withColumn("earnings_yield", F.when(ok_ni, div("net_income_ttm", "market_cap")))
         .withColumn("book_to_price", div("equity", "market_cap"))
         .withColumn("pb", F.when(F.col("equity") > 0, div("market_cap", "equity")))
         .withColumn(
             "fcf_yield", div(F.col("cfo_ttm") - F.coalesce("capex_ttm", F.lit(0)), "market_cap")
         )
-        .withColumn("roe", F.when(F.col("equity") > 0, F.col("net_income_ttm") / F.col("equity")))
+        .withColumn(
+            "roe",
+            F.when(ok_ni & (F.col("equity") > 0), F.col("net_income_ttm") / F.col("equity")),
+        )
         .withColumn(
             "op_margin",
             F.when(F.col("revenue_ttm") > 0, F.col("operating_income_ttm") / F.col("revenue_ttm")),
@@ -1492,6 +1567,7 @@ def us_screen(
             ),
         )
     )
+    df = us_outliers(df)
     p = ["liquid"]
     df = rank_columns(
         df,
@@ -1541,7 +1617,81 @@ def us_screen(
         .withColumn("risk_score", 1 - F.coalesce(F.col("_pr_vol_3m"), F.lit(MISSING_SCORE)))
     )
     out = add_composite(df, "symbol", growth_reason="güçlü satış büyümesi")
-    return out.drop(*[c for c in out.columns if c.startswith("_pr_")])
+    out = out.withColumn(
+        "warnings",
+        F.concat_ws(
+            ", ",
+            F.array_compact(
+                F.array(
+                    F.when(F.col("warnings") != "", F.col("warnings")),
+                    F.when(F.col("_sec_note") != "", F.col("_sec_note")),
+                )
+            ),
+        ),
+    )
+    return out.drop(*[c for c in out.columns if c.startswith("_")])
+
+
+# SEC verisinin kendi içinde tutarlılığı (ADR-041): hisse sayısı × EPS ≈ net kâr olmalı. Çok
+# sınıflı şirketlerde EPS bir sınıfın (BRK: A hissesi), fiyat başka sınıfın (BRK.B) olabilir;
+# bölünmesi işlenmemiş EPS ya da hisse sayısı da oranı bozar. Bu oran [1/3, 3] dışındaysa piyasa
+# değerine ve F/K'ya dayanan oranlar boş kalır (skorda eksik veri gibi nötr).
+US_SHARE_RATIO_MAX = 3.0
+
+
+def us_sec_checks(df: DataFrame) -> DataFrame:
+    """_shares_ok, _earnings_ok ve açıklama (_sec_note) sütunlarını ekler."""
+    implied = F.when(
+        (F.col("eps_diluted_ttm") != 0) & (F.abs(F.col("net_income_ttm")) > 0),
+        F.col("net_income_ttm") / F.col("eps_diluted_ttm"),
+    )
+    ratio = div(F.col("shares_out"), implied)
+    shares_ok = (F.col("shares_out") > 0) & (
+        implied.isNull() | ratio.between(1 / US_SHARE_RATIO_MAX, US_SHARE_RATIO_MAX)
+    )
+    # Net kâr hasılatın iki katını aşamaz (çeyrek/yıllık karışması, ölçek hatası)
+    earnings_ok = (
+        F.col("net_income_ttm").isNull()
+        | F.col("revenue_ttm").isNull()
+        | (F.col("revenue_ttm") <= 0)
+        | (F.abs(F.col("net_income_ttm")) <= 2 * F.col("revenue_ttm"))
+    )
+    note = F.concat_ws(
+        ", ",
+        F.array_compact(
+            F.array(
+                F.when(
+                    F.col("shares_out").isNotNull() & ~F.coalesce(shares_ok, F.lit(False)),
+                    F.lit("SEC hisse sayısı/EPS tutarsız"),
+                ),
+                F.when(~earnings_ok, F.lit("SEC kâr verisi tutarsız")),
+            )
+        ),
+    )
+    return (
+        df.withColumn("_shares_ok", F.coalesce(shares_ok, F.lit(False)))
+        .withColumn("_earnings_ok", F.coalesce(earnings_ok, F.lit(True)))
+        .withColumn("_sec_note", note)
+    )
+
+
+# Gerçekçi aralığın dışındaki oranlar veri hatası sayılır ve boş kalır (0 ya da uç değer
+# yerine). F/K < 1 bir yılda piyasa değeri kadar kâr demektir; PD/DD < 0,05 ya da > 200,
+# |ROE| > %500 genellikle sınıf, birim ya da bölünme hatasıdır.
+US_BOUNDS = {
+    "pe": (1.0, 1000.0),
+    "earnings_yield": (-5.0, 1.0),
+    "pb": (0.05, 200.0),
+    "book_to_price": (-20.0, 20.0),
+    "fcf_yield": (-5.0, 1.0),
+    "roe": (-5.0, 5.0),
+}
+
+
+def us_outliers(df: DataFrame) -> DataFrame:
+    for col, (lo, hi) in US_BOUNDS.items():
+        df = df.withColumn(col, F.when(F.col(col).between(lo, hi), F.col(col)))
+    return df
 
 
 # ---------------------------------------------------------------- TSB kasko
