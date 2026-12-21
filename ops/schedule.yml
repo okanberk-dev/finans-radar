@@ -6,8 +6,9 @@ jobs:
     cron: "45 15 * * 1-5"   # 18:45 TSİ: BIST, TCMB, KAP, TSB, FRED, EVDS, SEC günlük
     command: schedule daily --sources bist tcmb kap tsb fred evds sec
   - name: gunluk-abd
-    cron: "30 5 * * 2-6"    # 08:30 TSİ: ABD gün sonu (Massive ücretsiz plan gece yarısı ET'den sonra açar)
-    command: schedule daily --sources massive
+    cron: "30 5 * * 2-6"    # 08:30 TSİ: ABD gün sonu (Massive ücretsiz plan gece yarısı ET'den sonra açar),
+                            # bölünmeler, ABD evreni (Wikipedia endeksleri, Nasdaq sembol dizini)
+    command: schedule daily --sources massive wikipedia nasdaqtrader
   - name: haftalik
     cron: "0 5 * * 0"       # Pazar 08:00 TSİ: SEC, ABD evreni, KAP şirketleri, enflasyon
     command: schedule weekly

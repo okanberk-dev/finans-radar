@@ -67,7 +67,10 @@ class NasdaqTrader(Connector):
     description = "ABD'de işlem gören tüm hisse ve ETF'ler (Nasdaq sembol dizini)"
     datasets = {
         "us_listings": Dataset(
-            "us_listings", "Tüm ABD listeleri: borsa, Nasdaq katmanı, ETF bayrağı", "weekly"
+            # Günlük: yeni listelenen hisse (ör. ANT) ertesi gün evrene (LISTED) girer
+            "us_listings",
+            "Tüm ABD listeleri: borsa, Nasdaq katmanı, ETF bayrağı",
+            "daily",
         )
     }
 

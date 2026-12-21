@@ -602,6 +602,34 @@ def test_tiingo_fetch_stops_when_session_opens(monkeypatch):
     assert asked == ["/tiingo/daily/ANT/prices"]  # 13:01 UTC: IONQ istenmeden durdu
 
 
+def _wiki_table(n: int, col: str = "Symbol") -> str:
+    rows = "".join(f"<tr><td>T{i:03d}</td><td>Firma {i}</td></tr>" for i in range(n))
+    return f"<table><tr><th>{col}</th><th>Security</th></tr>{rows}</table>"
+
+
+def test_us_universe_is_all_or_nothing():
+    """Ek b: yarım ya da bozuk liste evreni bozmasın; hata hâlinde önceki görüntü geçerli kalır."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.ingest.connectors import wikipedia
+
+    pages = {"S%26P_500": _wiki_table(503), "NASDAQ-100": _wiki_table(101, "Ticker")}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = next((v for k, v in pages.items() if k in str(req.url)), None)
+        return httpx.Response(200, text=body) if body else httpx.Response(404)
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    df = wikipedia.fetch_us_universe(http, "IONQ ANT")
+    assert df.groupby("index_code").size().to_dict() == {"NDX100": 101, "SP500": 503, "WATCH": 2}
+    pages["NASDAQ-100"] = _wiki_table(60, "Ticker")  # düzenleme ortasında yarım tablo
+    with pytest.raises(ValueError, match="NDX100: 60 üye"):
+        wikipedia.fetch_us_universe(http)
+    del pages["NASDAQ-100"]  # sayfa alınamadı: yalnızca S&P 500'lük görüntü yazılmaz
+    with pytest.raises(httpx.HTTPStatusError):
+        wikipedia.fetch_us_universe(http)
+
+
 def test_de_constituents_and_dax_annual():
     from finans_radar.ingest.connectors.wikipedia import parse_dax_annual, parse_de_constituents
 
