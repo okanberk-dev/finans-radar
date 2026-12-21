@@ -717,3 +717,66 @@ def test_httpx_log_lines_hide_api_key(caplog):
             "https://api.stlouisfed.org/fred/series/observations?series_id=SP500&api_key=SECRET1",
         )
     assert "SECRET1" not in caplog.text and "api_key=***" in caplog.text
+
+
+def _kap(monkeypatch, found: list[dict], fail: dict[int, int] | None = None, limit: int = 100):
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    pages: list[int] = []
+    searches: list[tuple[str, str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST":
+            import json as _json
+
+            body = _json.loads(req.content)
+            searches.append((body["fromDate"], body["toDate"]))
+            lo, hi = date.fromisoformat(body["fromDate"]), date.fromisoformat(body["toDate"])
+            hits = [d for d in found if lo <= d["_day"] <= hi]
+            return httpx.Response(
+                200, json=[{k: v for k, v in d.items() if k != "_day"} for d in hits]
+            )
+        idx = int(str(req.url).rsplit("/", 1)[1])
+        pages.append(idx)
+        code = (fail or {}).get(idx, 200)
+        return httpx.Response(code, text=KAP_HTML)
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler))
+    http._min_interval = {}
+    monkeypatch.setenv("KAP_MAX_REPORTS", str(limit))
+    conn = kap.KAP(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2025, 1, 1), end=date(2026, 12, 18))
+    batches = list(conn.fetch("financial_reports", ctx))
+    return batches, pages, searches
+
+
+def _disc(i: int, code: str, day: date) -> dict:
+    return {
+        "disclosureIndex": i,
+        "stockCodes": code,
+        "kapTitle": code,
+        "publishDate": day.strftime("%d.%m.%Y 18:00:00"),
+        "_day": day,
+    }
+
+
+def test_kap_reports_cover_each_company_first(monkeypatch):
+    found = [
+        _disc(30, "AAA", date(2026, 11, 10)),
+        _disc(29, "AAA", date(2026, 8, 15)),
+        _disc(28, "BBB", date(2026, 8, 10)),
+        _disc(10, "AAA", date(2025, 3, 1)),
+    ]
+    batches, pages, searches = _kap(monkeypatch, found, limit=2)
+    # sınır 2: geçmişteki AAA raporundan önce BBB'nin en yeni raporu gelir
+    assert pages == [30, 28]
+    assert len(searches) == len(set(searches))  # aynı pencere iki kez aranmaz
+
+
+def test_kap_reports_stop_on_rate_limit(monkeypatch):
+    found = [_disc(i, f"S{i}", date(2026, 11, 1)) for i in range(40, 30, -1)]
+    batches, pages, _ = _kap(monkeypatch, found, fail={39: 403})
+    assert pages == [40, 39]  # 403 sonrası o çalıştırma biter
+    assert batches[-1].error and "403" in batches[-1].error

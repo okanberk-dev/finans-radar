@@ -29,6 +29,9 @@ SEARCH_URL = "https://www.kap.org.tr/tr/api/disclosure/members/byCriteria"
 DISCLOSURE_URL = "https://www.kap.org.tr/tr/Bildirim/{index}"
 FINANCIAL_REPORT_SUBJECT = "4028328c594bfdca01594c0af9aa0057"
 WINDOW_DAYS = 31
+# Kapsam turu: son iki çeyreğin raporları (dönem sonundan 70-100 gün sonra yayımlanır)
+COVERAGE_DAYS = 200
+MAX_CONSECUTIVE_FAILURES = 3
 SEARCH_SPLIT_AT = 1000
 
 COMPANIES_URL = "https://www.kap.org.tr/tr/api/company/generic/excel/IGS/A"
@@ -269,33 +272,72 @@ class KAP(Connector):
             except Exception as exc:
                 yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
 
-    def iter_financial_reports(self, start: date, end: date) -> Iterator[dict]:
-        """Yeniden eskiye aylık pencerelerle finansal rapor bildirimleri (fonlar hariç)."""
+    def iter_financial_reports(
+        self, start: date, end: date, cache: dict | None = None
+    ) -> Iterator[dict]:
+        """Yeniden eskiye aylık pencerelerle finansal rapor bildirimleri (fonlar hariç).
+
+        cache: aynı çalıştırmada bir pencere iki kez istenirse (kapsam turu + geçmiş turu) KAP'a
+        ikinci arama gitmez."""
         window_end = end
         while window_end >= start:
             window_start = max(start, window_end - timedelta(days=WINDOW_DAYS - 1))
-            items = [
-                d
-                for d in self._search(window_start, window_end)
-                if d.get("stockCodes") and not d.get("fundCode")
-            ]
-            items.sort(key=lambda d: d.get("disclosureIndex", 0), reverse=True)
+            span = (window_start, window_end)
+            if cache is not None and span in cache:
+                items = cache[span]
+            else:
+                items = [
+                    d
+                    for d in self._search(window_start, window_end)
+                    if d.get("stockCodes") and not d.get("fundCode")
+                ]
+                items.sort(key=lambda d: d.get("disclosureIndex", 0), reverse=True)
+                if cache is not None:
+                    cache[span] = items
             yield from items
             window_end = window_start - timedelta(days=1)
+
+    def _report_order(self, ctx: FetchContext, cache: dict) -> Iterator[dict]:
+        """Önce kapsam: son COVERAGE_DAYS içinde her şirketin en yeni raporu (tarama yalnızca
+        şirketin son raporunu kullanır). Sonra geçmiş, eskisi gibi yeniden eskiye. Böylece
+        gecelik sınır ya da KAP'ın erken kesmesi şirket sayısını değil geçmişin derinliğini
+        kısaltır."""
+        seen: set[str] = set()
+        recent_start = max(ctx.start, ctx.end - timedelta(days=COVERAGE_DAYS))
+        for meta in self.iter_financial_reports(recent_start, ctx.end, cache):
+            code = str(meta["stockCodes"]).split(",")[0].strip()
+            if code and code not in seen:
+                seen.add(code)
+                yield meta
+        yield from self.iter_financial_reports(ctx.start, ctx.end, cache)
 
     def _fetch_financial_reports(self, ctx: FetchContext) -> Iterator[Batch]:
         # Pencereler sırayla listelenir; sınır dolunca daha eski pencereler istenmez
         fetched = 0
-        for meta in self.iter_financial_reports(ctx.start, ctx.end):
+        done: set[str] = set()
+        failures = 0
+        for meta in self._report_order(ctx, {}):
             key = f"disclosure={meta['disclosureIndex']}"
-            if ctx.should_skip(key):
+            if key in done or ctx.should_skip(key):
                 continue
             if fetched >= self.settings.kap_max_reports:
                 log.info("KAP: çalıştırma sınırına ulaşıldı (%d)", fetched)
                 break
             fetched += 1
+            done.add(key)
             try:
                 resp = self.http.get(DISCLOSURE_URL.format(index=meta["disclosureIndex"]))
                 yield Batch(parse_report_html(resp.text, meta), key)
+                failures = 0
             except Exception as exc:
                 yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
+                failures += 1
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                # KAP yükü sözleşmeli API'ye yönlendirmek istiyor (ADR-028): hız sınırı ya da
+                # erişim reddi gelirse, ya da bağlantı art arda koparsa o çalıştırma biter;
+                # indirilemeyen raporlar dosyası olmadığı için sonraki çalıştırmada yeniden denenir
+                if status in (403, 429) or failures >= MAX_CONSECUTIVE_FAILURES:
+                    log.warning(
+                        "KAP: %s sonrası durduruldu (%d rapor)", type(exc).__name__, fetched
+                    )
+                    break
