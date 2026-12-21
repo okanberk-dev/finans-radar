@@ -802,6 +802,8 @@ def test_us_screen_liquidity_filter(spark):
     assert {screen["BIG"]["rank"], screen["LATE"]["rank"]} == {1, 2}
     assert screen["THIN"]["rank"] is None and screen["PENNY"]["rank"] is None
     assert "düşük likidite" in screen["PENNY"]["warnings"]
+    # SEC verisi olmayan hissede de site sembolü (ticker) dolu: sitedeki aramalar bununla
+    assert all(r["ticker"] == s and r["sec_ticker"] is None for s, r in screen.items())
     # eşik parametreyle değişir
     loose = L.us_screen(feats, empty, universe, min_value_usd=5e5, min_close_usd=0.1)
     assert all(r["liquid"] for r in loose.collect())
@@ -1387,6 +1389,7 @@ def test_us_screen_growth_score(spark):
     # büyümesi hesaplanamayan şirket nötrün biraz altında kalır, ödüllendirilmez
     assert screen["T3"]["growth_score"] == pytest.approx(L.MISSING_SCORE)
     assert screen["T1"]["market_cap"] == pytest.approx(screen["T1"]["close"] * 100)
+    assert screen["T1"]["ticker"] == "T1" and screen["T1"]["sec_ticker"] == "T1"
     assert "f_score" not in screen["T1"].asDict()
     assert "dividend_yield" not in screen["T1"].asDict()
     # fiyat tablosu verilince son 12 ayın temettü verimi eklenir; skorlar değişmez

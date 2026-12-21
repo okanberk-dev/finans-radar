@@ -931,10 +931,12 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
     series = price_series("us_prices", "ticker", ticker, bench="us_ew")
     if not series and not screen:
         raise HTTPException(404, f"{ticker} bulunamadı")
+    # SEC tabloları SEC'in sembolünü kullanır (BRK-B); fiyat ve tarama BRK.B
+    sec = (screen or {}).get("sec_ticker") or ticker.replace(".", "-")
     news = (
         db.rows(
             "SELECT * FROM sec_filings WHERE ticker = ? ORDER BY filing_date DESC LIMIT 200",
-            [ticker],
+            [sec],
         )
         if _need("sec_filings")
         else None
@@ -943,8 +945,8 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
     return render(
         request,
         "detail.html",
-        story=moves.stock_story(series, "abd", ticker, us_name, news_loader("abd", ticker)),
-        news_since=news_since("abd", ticker),
+        story=moves.stock_story(series, "abd", ticker, us_name, news_loader("abd", sec)),
+        news_since=news_since("abd", sec),
         lookback=scenario.lookback("abd", ticker),
         market="abd",
         symbol=ticker,
@@ -953,7 +955,7 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         series_last=series[-1] if series else None,
         first_date=series[0]["date"] if series else None,
         a=stock_analysis(series, "abd"),
-        fundamentals=sec_history(ticker),
+        fundamentals=sec_history(sec),
         valuation=[],
         val_median={},
         actions=[],

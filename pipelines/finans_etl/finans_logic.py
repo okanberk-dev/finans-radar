@@ -1450,9 +1450,16 @@ def us_screen(
         F.first("sector", ignorenulls=True).alias("sector"),
         F.collect_set("index_code").alias("indices"),
     )
-    fund = fundamentals.withColumn("symbol", F.regexp_replace("ticker", "-", "."))
+    # SEC'in sembolü (BRK-B) ayrı tutulur; `ticker` fiyat tablosunun sembolüdür (BRK.B) ve SEC
+    # verisi olmayan hissede de dolu kalır (site hisseyi bununla bulur)
+    fund = fundamentals.withColumn(
+        "symbol", F.regexp_replace("ticker", "-", ".")
+    ).withColumnRenamed("ticker", "sec_ticker")
     df = (
-        feats.withColumnRenamed("ticker", "symbol").join(uni, "symbol").join(fund, "symbol", "left")
+        feats.withColumnRenamed("ticker", "symbol")
+        .join(uni, "symbol")
+        .join(fund, "symbol", "left")
+        .withColumn("ticker", F.col("symbol"))
     )
     df = (
         df.withColumn("market_cap", F.col("close") * F.col("shares_out"))
