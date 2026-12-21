@@ -3,6 +3,10 @@
 Kişisel kullanım planı gerekir (EOD Historical Data). Toplu uç nokta bir borsanın tüm
 hisselerini tek istekte verir: /api/eod-bulk-last-day/IS?date=YYYY-MM-DD
 Anahtar URL'de gider (api_token); hata mesajlarında maskelenir.
+
+İsteğe bağlıdır (ADR-041): BIST fiyatları ve düzeltmeleri Borsa İstanbul'un ücretsiz bülten
+dosyalarından (`bist`) gelir ve pipeline EODHD tablolarını kullanmaz. Anahtar yoksa toplu
+zamanlamada sessizce atlanır.
 """
 
 from __future__ import annotations
@@ -61,7 +65,7 @@ class EODHD(Connector):
     description = "EODHD: BIST gün sonu fiyatları, bölünmeler, temettüler (ücretli kişisel plan)"
     datasets = {
         "bist_symbols": Dataset(
-            "bist_symbols", "Borsa İstanbul sembol listesi", "weekly", requires=("eodhd_api_key",)
+            "bist_symbols", "Borsa İstanbul sembol listesi", "weekly", requires=("eodhd_api_key",), optional=True
         ),
         "bist_daily": Dataset(
             "bist_daily",
@@ -69,7 +73,7 @@ class EODHD(Connector):
             "daily",
             lookback_days=7,
             backfill_start=date(2016, 1, 1),
-            requires=("eodhd_api_key",),
+            requires=("eodhd_api_key",), optional=True,
         ),
         "bist_splits": Dataset(
             "bist_splits",
@@ -77,7 +81,7 @@ class EODHD(Connector):
             "daily",
             lookback_days=7,
             backfill_start=date(2016, 1, 1),
-            requires=("eodhd_api_key",),
+            requires=("eodhd_api_key",), optional=True,
         ),
         "bist_dividends": Dataset(
             "bist_dividends",
@@ -85,7 +89,7 @@ class EODHD(Connector):
             "daily",
             lookback_days=7,
             backfill_start=date(2016, 1, 1),
-            requires=("eodhd_api_key",),
+            requires=("eodhd_api_key",), optional=True,
         ),
     }
 

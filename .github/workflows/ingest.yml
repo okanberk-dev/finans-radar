@@ -71,7 +71,7 @@ jobs:
           GROUP: ${{ inputs.group }}
         run: |
           case "$SCHEDULE" in
-            "45 15 * * 1-5") CMD="schedule daily --sources bist tcmb kap tsb fred evds eodhd sec" ;;
+            "45 15 * * 1-5") CMD="schedule daily --sources bist tcmb kap tsb fred evds sec" ;;
             "30 5 * * 2-6")  CMD="schedule daily --sources massive" ;;
             "0 5 * * 0")     CMD="schedule weekly" ;;
             "0 6 4 * *")     CMD="schedule monthly" ;;

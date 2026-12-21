@@ -36,6 +36,9 @@ class Dataset:
     backfill_start: date | None = None
     # Çalışmak için gereken ayarlar (ör. "evds_api_key"); yoksa atlanır
     requires: tuple[str, ...] = ()
+    # İsteğe bağlı kaynak: anahtarı yoksa toplu zamanlamada (schedule) sessizce atlanır, kayıt
+    # yazılmaz ve uyarı verilmez; `run` ile açıkça istenirse eskisi gibi "skipped" olur
+    optional: bool = False
 
 
 @dataclass

@@ -117,6 +117,8 @@ def main(argv: list[str] | None = None) -> int:
                 for dataset, spec in cls.datasets.items():
                     if spec.schedule != args.group:
                         continue
+                    if spec.optional and any(not settings.has(r) for r in spec.requires):
+                        continue  # isteğe bağlı kaynak, anahtarı yok: sessizce atla (ADR-041)
                     print(f"→ {source}.{dataset}", flush=True)
                     results.append(
                         run_dataset(
