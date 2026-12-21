@@ -1,5 +1,17 @@
 # İlerleme
 
+## 2026-12-21 (altıncı tur)
+
+### Canlı ortam düzeltmeleri (ADR-041)
+
+- **Claude sinyali:** portföy ağırlığı bütün portföy değerinden; taramada olmayan portföy hisselerine de sinyal.
+- **Portföy:** IONQ ve ANT için yedek Tiingo fiyat geçmişi, sembol doğrulaması (ANT: Anthropic, PBC, Nasdaq; geçerli), veri yokken boş durum sayfası; elle girilen fiyat "kapanış" diye gösterilmez.
+- **Anlık fiyat:** Tiingo IEX tek istek, saat/gün/ay payları, 429 yönetimi, plansız kapanış; Portföy, Radar, ABD listesi ve detay sayfasında saatle.
+- **Veri:** FRED resmi API (`FRED_API_KEY`), EODHD isteğe bağlı, KAP rapor sırası ve durma kuralı, SEC UA ASCII ve `ifrs-full`, sınıf hisseleri toplamı, bölünme sonrası hisse başı düzeltme, aykırı değerler boş; Tiingo geçmiş işi aylık 400 sembol ve seans dışı; ABD evreni günlük ve yarım liste yazılmaz; temettüler ay ay; bölünmeler günlük.
+- **Site:** NBIS detay sayfası eksik alanda çökmez; eksik tablolar saatte bir denenir ve Veri durumu nedeni yazar; 2026 bölünmeleri listesi.
+- `kap_news`/`sec_filings`: pipeline kodu doğru; KAP bildirimleri 21.12 13:06 UTC'de ilk kez yüklendi (13:16 güncellemesi), SEC başvuruları `SEC_USER_AGENT` eklenip çalıştırıcı yeniden başlayınca gelir.
+- **Canlıda gereken:** çalıştırıcıya `FRED_API_KEY`; çalıştırıcının yeniden başlatılması (`SEC_USER_AGENT` 13:02 açılışında yoktu); sitede `SITE_PASSWORD` için Buildtime kapatılmalı; isteğe bağlı sitede `WATCHLIST_US`.
+
 ## 2026-12-21 (beşinci tur)
 
 ### Coolify görevleri eklendi; Claude sinyali 2 USD, yalnızca ABD, adaylar Nasdaq'tan (ADR-040 Değişiklik 2)

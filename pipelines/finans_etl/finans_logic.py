@@ -812,7 +812,6 @@ def bist_screen(
         )
         .withColumn("liquid", F.coalesce(F.col("avg_value_3m") >= min_value_try, F.lit(False)))
     )
-    df = us_outliers(df)
     p = ["liquid"]
     df = rank_columns(
         df,

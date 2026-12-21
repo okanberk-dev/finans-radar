@@ -112,7 +112,8 @@ MISSING_NOTES: dict[str, str] = {
     ),
     "sec_filings": (
         "SEC başvuruları çalıştırıcıda SEC_USER_AGENT (ad ve e-posta) tanımlıyken günlük işte "
-        "çekilir; değer boşken sec.filings atlanıyordu."
+        "çekilir; değer boşken sec.filings atlanıyordu. Ayar eklendikten sonra çalıştırıcı "
+        "yeniden başlatılınca ilk günlük işte gelir."
     ),
     "sp500_daily": "FRED SP500 serisi için çalıştırıcıda FRED_API_KEY gerekir (ADR-041).",
     "us_splits": (
