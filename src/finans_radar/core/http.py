@@ -55,6 +55,22 @@ HOST_MIN_INTERVAL: dict[str, float] = {
 }
 
 
+_TR_ASCII = str.maketrans("şŞğĞıİçÇöÖüÜ", "sSgGiIcCoOuU")
+
+
+def ascii_header(value: str | None) -> str:
+    """HTTP başlık değeri ASCII olmalı (httpx başka karakterde UnicodeEncodeError verir).
+
+    Türkçe harfler karşılıklarına çevrilir ("Şahin" -> "Sahin"), kalan aksanlar ayrıştırılıp
+    atılır, satır sonu ve fazla boşluk tek boşluğa iner. SEC_USER_AGENT gibi elle girilen
+    değerler için."""
+    import unicodedata
+
+    text = unicodedata.normalize("NFKD", str(value or "").translate(_TR_ASCII))
+    text = text.encode("ascii", "ignore").decode("ascii")
+    return " ".join(text.split())
+
+
 class RetryableHTTPError(Exception):
     """429 ve 5xx gibi tekrar denenebilir yanıtlar."""
 
@@ -68,7 +84,7 @@ class HttpClient:
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self._client = httpx.Client(
-            headers={"User-Agent": user_agent, "Accept-Encoding": "gzip, deflate"},
+            headers={"User-Agent": ascii_header(user_agent), "Accept-Encoding": "gzip, deflate"},
             timeout=timeout,
             follow_redirects=True,
             transport=transport,

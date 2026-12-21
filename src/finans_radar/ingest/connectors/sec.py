@@ -15,6 +15,7 @@ from datetime import date
 import pandas as pd
 
 from finans_radar.core.frames import conform
+from finans_radar.core.http import ascii_header
 from finans_radar.ingest.base import Batch, Connector, Dataset, FetchContext
 from finans_radar.ingest.connectors.wikipedia import fetch_us_universe
 from finans_radar.ingest.registry import register
@@ -210,7 +211,8 @@ class SEC(Connector):
     }
 
     def _headers(self) -> dict[str, str]:
-        return {"User-Agent": self.settings.sec_user_agent or ""}
+        # Ad ya da e-postada Türkçe harf olabilir; başlık ASCII'ye çevrilir (ADR-041)
+        return {"User-Agent": ascii_header(self.settings.sec_user_agent)}
 
     def fetch(self, dataset: str, ctx: FetchContext) -> Iterator[Batch]:
         tickers = parse_tickers(self.http.get(TICKERS_URL, headers=self._headers()).json())

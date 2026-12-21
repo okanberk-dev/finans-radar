@@ -780,3 +780,32 @@ def test_kap_reports_stop_on_rate_limit(monkeypatch):
     batches, pages, _ = _kap(monkeypatch, found, fail={39: 403})
     assert pages == [40, 39]  # 403 sonrası o çalıştırma biter
     assert batches[-1].error and "403" in batches[-1].error
+
+
+def test_sec_user_agent_is_ascii_safe(monkeypatch):
+    from finans_radar.core.http import HttpClient, ascii_header
+    from finans_radar.core.settings import Settings
+
+    assert ascii_header(" Okan Berk Şahin\n  ad@örnek.com ") == "Okan Berk Sahin ad@ornek.com"
+    monkeypatch.setenv("SEC_USER_AGENT", "Çağrı Işık ad@ornek.com")
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.headers["User-Agent"])
+        return httpx.Response(
+            200, json={"fields": ["cik", "name", "ticker", "exchange"], "data": []}
+        )
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler))
+    conn = sec.SEC(http, Settings(_env_file=None))
+    from finans_radar.ingest.base import FetchContext
+
+    list(conn.fetch("tickers", FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 2))))
+    assert seen == ["Cagri Isik ad@ornek.com"]
+
+
+def test_blank_setting_counts_as_missing(monkeypatch):
+    from finans_radar.core.settings import Settings
+
+    monkeypatch.setenv("SEC_USER_AGENT", "   ")
+    assert not Settings(_env_file=None).has("sec_user_agent")

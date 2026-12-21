@@ -53,6 +53,8 @@ class Settings(BaseSettings):
         value = getattr(self, name, None)
         if isinstance(value, SecretStr):
             return bool(value.get_secret_value().strip())
+        if isinstance(value, str):
+            return bool(value.strip())
         return bool(value)
 
 
