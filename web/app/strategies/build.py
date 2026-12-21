@@ -33,7 +33,7 @@ from . import registry as R
 
 log = logging.getLogger(__name__)
 
-VERSION = 1  # yöntem ya da çıktı biçimi değişince artar: eski çıktı yeniden kurulur
+VERSION = 2  # yöntem ya da çıktı biçimi değişince artar: eski çıktı yeniden kurulur
 META = "strat_meta.json"
 AI_ACC = "strat_ai_acc.json"
 LOCK = ".strateji.lock"
