@@ -221,6 +221,104 @@ def test_dossier_is_point_in_time(ai_dir):
     assert text.startswith("Görev: Portföydeki hisse") and len(text) < 12000
 
 
+def test_bist_params_use_their_own_cached_prompt():
+    p = ai.params("bist100", "Görev: ...")
+    assert p["model"] == "claude-sonnet-5-5" and p["output_config"]["effort"] == "medium"
+    assert p["system"] == [
+        {"type": "text", "text": ai.BIST_SYSTEM, "cache_control": {"type": "ephemeral"}}
+    ]
+    assert len(ai.BIST_SYSTEM) / 4 > 700 and "yatırım tavsiyesi değildir" in ai.BIST_SYSTEM
+    # TL analizleri üç bazda (nominal, reel, USD)
+    assert all(w in ai.BIST_SYSTEM for w in ("nominal TL", "reel TL", "USD bazında"))
+
+
+def test_cpi_is_used_only_after_release():
+    assert ai.cpi_released(date(2026, 11, 1)) == date(2026, 12, 5)
+    assert ai.cpi_released(date(2026, 12, 1)) == date(2027, 1, 5)
+    pts = [(date(2026, 10, 1), 100.0), (date(2026, 11, 1), 102.0)]
+    assert ai.cpi_known(date(2026, 12, 4), pts) == (date(2026, 10, 1), 100.0)
+    assert ai.cpi_known(date(2026, 12, 5), pts) == (date(2026, 11, 1), 102.0)
+    assert ai.cpi_known(date(2026, 11, 4), pts) is None
+
+
+def test_bist_dossier_three_bases_and_point_in_time(ai_dir):
+    # 1002 numaralı KAP bildirimi 3 Haziran 18.30'da: o günün kapanışından sonra
+    before = ai.dossier("AAA01", "portföy", date(2024, 6, 3), market="bist", weight=1.0)
+    after = ai.dossier("AAA01", "portföy", date(2024, 6, 4), market="bist")
+    assert before and after
+    assert [k["subject"] for k in before["kap"]] == ["Yeni İş İlişkisi"]
+    assert after["kap"][0]["subject"] == "Genel Kurul Toplantı Sonucu"
+    assert all(p["date"] <= "2024-06-03" for p in before["prices"]) and len(before["prices"]) == 30
+    assert before["screen"]["name"] == "AAA01 A.Ş." and before["screen"]["in_bist100"] == 1
+    assert before["context"] == {"role": "portföy", "weight": 1.0}
+    # aylık seri ve getiriler üç bazda
+    assert len(before["monthly"]) == 24
+    assert {"month", "try", "real", "usd"} <= set(before["monthly"][-1])
+    r = before["returns"]
+    assert set(r) == {"try", "real", "usd"} and set(r["try"]) == {"ret_1m", "ret_3m", "ret_12m"}
+    d0, d1 = date(2023, 6, 4), date(2024, 6, 3)
+    from app import db
+
+    px = {
+        row["date"]: row["adj_close"]
+        for row in db.rows("SELECT date, adj_close FROM bist_prices WHERE symbol = 'AAA01'")
+    }
+    p0 = px[max(d for d in px if d <= d0)]
+    tl = px[d1] / p0 - 1
+    fx0, fx1 = ai.fx_at(max(d for d in px if d <= d0)), ai.fx_at(d1)
+    assert r["try"]["ret_12m"] == pytest.approx(tl, rel=1e-3)
+    assert r["usd"]["ret_12m"] == pytest.approx((1 + tl) * fx0 / fx1 - 1, rel=1e-3)
+    assert r["real"]["ret_12m"] < r["try"]["ret_12m"]  # sentetik TÜFE ayda %2
+    m = before["market"]
+    assert {"bist_ew", "usdtry", "cpi_12m", "policy_rate"} <= set(m)
+    assert m["policy_rate"] == 50.0 and m["cpi_12m"] == pytest.approx(1.02**12 - 1, rel=1e-3)
+    assert set(m["bist_ew"]) >= {"level", "try", "real", "usd"}
+    # bilanço yayım zamanına göre: AAA01 yıl sonu raporunu 70 gün sonra yayımlar
+    early = ai.dossier("AAA01", "portföy", date(2024, 3, 8), market="bist")
+    late = ai.dossier("AAA01", "portföy", date(2024, 3, 11), market="bist")
+    assert early["fundamentals"][0]["report_end"] == "2022-12-31"
+    assert late["fundamentals"][0]["report_end"] == "2023-12-31"
+    assert len(late["fundamentals"]) == 4
+    text = ai.message_text("bist", before)
+    assert text.startswith("Görev: Portföydeki BIST hissesi") and len(text) < 14000
+    assert ai.dossier("YOKYOK", "BIST 100", date(2024, 6, 3), market="bist") is None
+
+
+def test_bist_data_freshness_counts_weekdays(ai_dir):
+    sat = ai.data_status(SAT, "bist")
+    assert sat["as_of"] == date(2026, 12, 18) and sat["behind"] == 0 and sat["fresh"]
+    # pazartesi 18.30'dan önce cuma verisi yeterli, sonrası bir gün geride (gece yüklenir)
+    assert ai.data_status(datetime(2026, 12, 21, 17, 0, tzinfo=ai.IST), "bist")["behind"] == 0
+    assert ai.data_status(datetime(2026, 12, 21, 19, 0, tzinfo=ai.IST), "bist")["fresh"]
+    thu = ai.data_status(datetime(2026, 12, 24, 19, 0, tzinfo=ai.IST), "bist")
+    assert thu["behind"] == 4 and not thu["fresh"]
+
+
+def test_bist_rotation_skips_recent_and_starts_with_oldest(ai_dir):
+    d, today = date(2026, 12, 18), date(2026, 12, 19)
+    items = ai.plan_bist(d, today)
+    assert items[0] == {
+        "symbol": "AAA01",
+        "market": "bist",
+        "role": "portföy",
+        "weight": 1.0,
+        "kind": "bist",
+        "as_of": "2026-12-18",
+        "prio": ai.PRIO[("bist", "portföy")],
+    }
+    rest = [i["symbol"] for i in items[1:]]
+    assert rest == _bist100() and {i["kind"] for i in items[1:]} == {"bist100"}
+    ai._append(
+        [
+            {"symbol": "BBB02", "market": "bist", "status": "ok", "as_of": "2026-12-16"},
+            {"symbol": "CCC03", "market": "bist", "status": "ok", "as_of": "2026-12-01"},
+            {"symbol": "DDD04", "status": "ok", "as_of": "2026-12-16"},  # ABD sinyali sayılmaz
+        ]
+    )
+    rest = [i["symbol"] for i in ai.plan_bist(d, today)[1:]]
+    assert "BBB02" not in rest and rest[-1] == "CCC03" and "DDD04" in rest
+
+
 # ----------------------------------------------------------------- yanıt ve maliyet
 def test_parse_checks_stop_reason_and_validates():
     assert ai.parse(message())[0] == "ok"
@@ -267,6 +365,17 @@ def test_run_needs_key_budget_and_fresh_data(ai_dir, monkeypatch):
     assert not c.messages.batches.created
 
 
+def _bist100() -> list[str]:
+    """Sentetik BIST 100: taramadaki üyeler sıra numarasıyla, portföydeki AAA01 hariç."""
+    from app import db
+
+    return [
+        r["symbol"]
+        for r in db.rows("SELECT symbol FROM bist_screen WHERE in_bist100 = 1 ORDER BY rank")
+        if r["symbol"] != "AAA01"
+    ]
+
+
 def test_daily_batch_submit_collect_and_record(ai_dir):
     def reply(r):
         cid = r["custom_id"]
@@ -280,59 +389,128 @@ def test_daily_batch_submit_collect_and_record(ai_dir):
     out = ai.run(c, SAT)
     assert out["status"] == "tamam", out
     [(bid, reqs)] = c.messages.batches.created
-    # portföy (ağırlık sırasıyla), izleme, sonra ilk 20'nin en iyi 3 adayı (portföydekiler hariç)
-    assert _symbols(reqs) == ["U001", "U010", "U030", "U000", "U002", "U003"]
+    syms = _symbols(reqs)
+    # ABD portföyü (ağırlık sırasıyla), BIST portföyü, izleme, ilk 20'nin en iyi 3 yeni adayı
+    # (portföydekiler hariç), sonra bütçe kalırsa BIST 100 üyeleri
+    assert syms[:7] == ["U001", "U010", "AAA01", "U030", "U000", "U002", "U003"]
+    assert syms[7:] == _bist100()[: len(syms) - 7] and len(syms) > 7
     assert all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", r["custom_id"]) for r in reqs)
     assert len({r["custom_id"] for r in reqs}) == len(reqs)
     assert {r["params"]["model"] for r in reqs} == {"claude-sonnet-5-5"}
-    assert "Yeni" not in reqs[0]["params"]["messages"][0]["content"].split("\n")[0]
-    assert "AL adayı ilk 20" in reqs[-1]["params"]["messages"][0]["content"].split("\n")[0]
+    first = [r["params"]["messages"][0]["content"].split("\n")[0] for r in reqs]
+    assert "Yeni" not in first[0] and "AL adayı ilk 20" in first[6]
+    assert "BIST hissesi" in first[2] and "BIST 100 üyesi" in first[7]
+    assert reqs[2]["params"]["system"][0]["text"] == ai.BIST_SYSTEM
+    assert reqs[0]["params"]["system"][0]["text"] == ai.SYSTEM
     job = ai._jobs()[0]
     assert job["id"] == bid and job["status"] == "gönderildi" and job["day"] == "2026-12-19"
+    assert job["kinds"]["gunluk"] == 3 and job["kinds"]["bist"] == 1 and job["kinds"]["aday"] == 3
     assert 0 < job["reserved"] <= config.AI_DAILY_BUDGET_USD
     assert ai.spent("2026-12-19") == pytest.approx(job["reserved"])
     state = ai._read(ai.STATE, {})
     assert state["daily_as_of"] == "2026-12-18" and len(state["top"]["symbols"]) == 20
+    assert state["bist_as_of"] == "2026-12-18"
+    # sığmayan BIST 100 üyeleri sırada bekler
+    waiting = [i["symbol"] for i in state["queue"]]
+    assert waiting == _bist100()[len(syms) - 7 :] and out["queued"] == len(waiting) > 0
 
-    # sonuç gelmeden yeni iş gönderilmez, aynı veri günü yeniden işlenmez
+    # sonuç gelmeden bütçe açılmaz, aynı veri günü yeniden işlenmez
     later = SAT.replace(hour=10)
     assert ai.run(c, later)["submitted"] == []
     assert len(c.messages.batches.created) == 1 and ai.signals() == []
 
     c.messages.batches.finish()
     out = ai.run(c, later)
-    assert out["collected"][0]["outcome"] == {"ok": 4, "kesik": 1, "errored": 1}
+    n = len(syms)
+    assert out["collected"][0]["outcome"] == {"ok": n - 2, "kesik": 1, "errored": 1}
     ok = ai.signals()
-    assert sorted(r["symbol"] for r in ok) == ["U000", "U001", "U002", "U010"]
+    assert sorted(r["symbol"] for r in ok if r["market"] == "abd") == [
+        "U000",
+        "U001",
+        "U002",
+        "U010",
+    ]
     assert {r["status"] for r in ai.signals(ok_only=False)} == {"ok", "kesik"}
     rec = ai.latest("U001")
     assert rec["kind"] == "gunluk" and rec["role"] == "portföy" and rec["as_of"] == "2026-12-18"
     assert rec["price"] > 0 and rec["spx"] > 0 and rec["batch"] is True
-    assert rec["note"] == ai.NOTE and rec["triggers"][0]["direction"] == "altına"
+    assert rec["market"] == "abd" and rec["note"] == ai.NOTE
+    assert rec["triggers"][0]["direction"] == "altına"
     assert ai.latest("U000")["kind"] == "aday"
+    bist = ai.latest("AAA01", "bist")
+    assert bist["kind"] == "bist" and bist["role"] == "portföy" and bist["bench_level"] > 0
+    assert ai.latest("AAA01") is None  # ABD'de böyle bir sinyal yok
     # gerçek maliyet (yarı fiyat) ayrılan tutarın yerine geçer
     one = ai.cost_of("claude-sonnet-5-5", message().usage, batch=True)
-    assert ai._jobs()[0]["cost"] == pytest.approx(5 * one, abs=1e-4)
-    assert ai.spent("2026-12-19") == pytest.approx(5 * one, abs=1e-4)
+    assert ai._jobs()[0]["cost"] == pytest.approx((n - 1) * one, abs=1e-4)
+    # açılan bütçeyle sıradaki BIST 100 üyeleri aynı çalıştırmada gönderilir
+    assert len(c.messages.batches.created) == 2
+    assert _symbols(c.messages.batches.created[1][1]) == waiting
+    assert ai._read(ai.STATE, {})["queue"] == []
     assert (ai_dir / ai.SIGNALS).stat().st_mode & 0o777 == 0o600
 
 
-def test_budget_trims_from_the_end(ai_dir, monkeypatch):
+def test_budget_sends_in_priority_order_and_waits(ai_dir, monkeypatch):
     one = ai.worst_case("claude-sonnet-5-5", 32000, ai.SYSTEM, "x" * 8000, batch=True)
     monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", one * 2.5)
     c = fake_client()
     out = ai.run(c, SAT)
     [(_, reqs)] = c.messages.batches.created
     assert _symbols(reqs) == ["U001", "U010"]
-    assert "U030: bütçe" in out["skipped"] and "U003: bütçe" in out["skipped"]
-    # bütçe tek isteğe bile yetmezse hiçbir şey gönderilmez, gün işlenmiş sayılmaz
+    queue = [i["symbol"] for i in ai._read(ai.STATE, {})["queue"]]
+    assert queue[:5] == ["AAA01", "U030", "U000", "U002", "U003"] and out["queued"] == len(queue)
+    # sonuç bekleniyorken sıradaki sığmazsa öne geçen olmaz
+    assert ai.run(c, SAT.replace(hour=10))["submitted"] == []
+    c.messages.batches.finish()
+    ai.run(c, SAT.replace(hour=11))
+    assert _symbols(c.messages.batches.created[1][1])[0] == "AAA01"
+    # bütçe tek isteğe bile yetmezse hiçbir şey gönderilmez; iş sırada bekler
     for n in (ai.JOBS, ai.STATE):
         (ai_dir / n).unlink()
     monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", one / 3)
     c2 = fake_client()
-    ai.run(c2, SAT)
+    out = ai.run(c2, SAT)
     assert not c2.messages.batches.created
-    assert "daily_as_of" not in ai._read(ai.STATE, {})
+    assert out["queued"] == 7 + len(_bist100())
+
+
+def test_pick_lets_smaller_jobs_use_leftover_only_when_nothing_pending(ai_dir):
+    d = date(2026, 12, 18)
+    queue = ai.merge_queue(
+        [],
+        [
+            {**ai._item({"symbol": "U001", "market": "abd", "role": "portföy"}, "haftalik", d)},
+            ai._item({"symbol": "BBB02", "market": "bist", "role": "BIST 100"}, "bist100", d),
+        ],
+        "2026-W51",
+    )
+    sonnet = ai.worst_case("claude-sonnet-5-5", 32000, ai.BIST_SYSTEM, "x" * 9000, batch=True)
+    opus = ai.worst_case("claude-opus-5-5", 48000, ai.SYSTEM, "", batch=True)
+    budget = (sonnet + opus) / 2
+    assert sonnet < budget < opus
+    reqs, _, _, rest = ai.pick(queue, budget, waiting=True)
+    assert reqs == [] and [i["symbol"] for i in rest] == ["U001", "BBB02"]
+    reqs, _, _, rest = ai.pick(queue, budget, waiting=False)
+    assert [r["meta"]["symbol"] for r in reqs] == ["BBB02"] and rest[0]["symbol"] == "U001"
+    # haftalık özet beklenirken BIST 100 gönderilmez
+    reqs, _, _, rest = ai.pick(queue, 100.0, waiting=False, hold=ai.SUMMARY_PRIO)
+    assert [r["meta"]["symbol"] for r in reqs] == ["U001"] and rest[0]["symbol"] == "BBB02"
+
+
+def test_queue_merge_replaces_old_day_and_prefers_weekly(ai_dir):
+    d0, d1 = date(2026, 12, 17), date(2026, 12, 18)
+    u = {"symbol": "U001", "market": "abd", "role": "portföy"}
+    b = {"symbol": "BBB02", "market": "bist", "role": "BIST 100"}
+    q = ai.merge_queue([], [ai._item(u, "gunluk", d0), ai._item(b, "bist100", d0)], "2026-W51")
+    q = ai.merge_queue(q, [ai._item(u, "gunluk", d1)], "2026-W51")
+    assert [(i["symbol"], i["as_of"]) for i in q] == [
+        ("U001", "2026-12-18"),
+        ("BBB02", "2026-12-17"),
+    ]
+    q = ai.merge_queue(q, [{**ai._item(u, "haftalik", d1), "week": "2026-W51"}], "2026-W51")
+    assert [i["kind"] for i in q] == ["haftalik", "bist100"]
+    # geçen haftanın haftalık işi yeni haftada düşer
+    assert [i["kind"] for i in ai.merge_queue(q, [], "2026-W52")] == ["bist100"]
 
 
 def test_daily_candidates_are_new_entrants_only(ai_dir):
@@ -349,7 +527,7 @@ def test_daily_candidates_are_new_entrants_only(ai_dir):
 
 def test_weekly_deep_batch_then_portfolio_summary(ai_dir, monkeypatch):
     monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", 25.0)
-    ai._write(ai.STATE, {"daily_as_of": "2026-12-18"})
+    ai._write(ai.STATE, {"daily_as_of": "2026-12-18", "bist_as_of": "2026-12-18"})
     c = fake_client(
         lambda r: SimpleNamespace(type="succeeded", message=message(model="claude-opus-5-5")),
         lambda kw: message(
@@ -364,16 +542,19 @@ def test_weekly_deep_batch_then_portfolio_summary(ai_dir, monkeypatch):
     )
     ai.run(c, SUN)
     [(_, reqs)] = c.messages.batches.created
-    syms = _symbols(reqs)
-    assert syms[:3] == ["U001", "U010", "U030"] and len(syms) == 3 + 18
+    # önce portföy; adaylar portföy özetinden sonra
+    assert _symbols(reqs) == ["U001", "U010", "U030"]
     assert {r["params"]["model"] for r in reqs} == {"claude-opus-5-5"}
     assert {r["params"]["output_config"]["effort"] for r in reqs} == {"high"}
-    assert ai._read(ai.STATE, {})["weekly_week"] == "2026-W51"
+    state = ai._read(ai.STATE, {})
+    assert state["weekly_week"] == "2026-W51" and len(state["queue"]) == 18
     assert c.beta.messages.calls == []  # derin analiz bitmeden özet yok
 
     c.messages.batches.finish()
     out = ai.run(c, SUN.replace(hour=12))
     assert out["summary"]["status"] == "ok"
+    # özetten sonra sıradaki 18 aday aynı çalıştırmada gider
+    assert len(_symbols(c.messages.batches.created[1][1])) == 18
     [call] = c.beta.messages.calls
     assert call["model"] == "claude-opus-5-5" and call["max_tokens"] == 64000
     assert call["output_config"]["effort"] == "xhigh"
@@ -450,10 +631,20 @@ def test_main_prints_no_secret_on_error(ai_dir, monkeypatch, capsys):
 def test_dry_run_plans_without_key_or_client(ai_dir, monkeypatch):
     monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
     out = ai.run(None, SAT, dry=True)
-    plans = {p["kind"]: p for p in out["submitted"]}
-    assert plans["gunluk"]["symbols"][:3] == ["U001", "U010", "U030"]
-    assert plans["gunluk"]["worst_case_usd"] > 0
-    assert len(plans["haftalik"]["symbols"]) == 21
+    assert out["status"] == "kuru"
+    plans = {p["kind"]: p for p in out["plan"]}
+    assert plans["gunluk"]["symbols"] == ["U001", "U010", "U030"] and "haftalik" not in plans
+    assert plans["aday"]["symbols"] == ["U000", "U002", "U003"]
+    assert plans["bist"]["symbols"] == ["AAA01"]
+    assert plans["bist100"]["symbols"] == _bist100()
+    assert plans["bist100"]["worst_case_usd"] > 0
+    first = out["first_batch"]
+    assert first["symbols"][:3] == ["abd:U001", "abd:U010", "bist:AAA01"]
+    assert 0 < first["worst_case_usd"] <= first["budget_left"] == config.AI_DAILY_BUDGET_USD
+    # Pazar: haftalık derin analiz, aynı hisse ve gün için günlüğün yerine geçer
+    plans = {p["kind"]: p for p in ai.run(None, SUN, dry=True)["plan"]}
+    assert len(plans["haftalik"]["symbols"]) == 21 and "gunluk" not in plans
+    assert plans["haftalik"]["symbols"][:3] == ["U001", "U010", "U030"]
     assert not (ai_dir / ai.JOBS).exists() and not (ai_dir / ai.STATE).exists()
 
 
@@ -556,7 +747,17 @@ def test_portfolio_shows_signal_card_and_alerts(ai_dir, client):
             }
         ],
     )
+    # BIST sinyali BIST satırında; aynı sembolün ABD sinyali karışmaz
+    ai._append(
+        [
+            _sig("AAA01", "TUT", "2026-12-18", market="bist", kind="bist", price=40.0),
+            _sig("AAA01", "SAT", "2026-12-18"),
+        ]
+    )
+    aaa = next(p for p in portfolio.view(today=date(2026, 12, 19))["held"] if p["market"] == "bist")
+    assert aaa["ai"]["signal"] == "TUT" and aaa["ai"]["market"] == "bist"
     page = client.get("/portfoy").text
+    assert "Claude tarama sinyali:</span> TUT" in page
     assert "Claude tarama sinyali:</span> SAT" in page and "Önceki sinyal TUT" in page
     assert "Altına inerse" in page and "Claude Sonnet 5.5" in page
     assert "Claude haftalık özeti" in page and "Portföy sağlık sektöründe yoğun." in page
@@ -575,8 +776,9 @@ def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
         ]
     )
     acc = ai.accuracy()
-    assert acc["bench"] == "S&P 500" and acc["n"] == 3  # aynı gün iki sinyalden sonuncusu
-    rows = {r["symbol"]: r for r in acc["rows"]}
+    [us] = acc["groups"]  # BIST sinyali yok: yalnızca ABD
+    assert us["bench"] == "S&P 500" and acc["n"] == us["n"] == 3  # aynı gün iki sinyalden sonuncusu
+    rows = {r["symbol"]: r for r in us["rows"]}
     assert rows["U001"]["signal"] == "AL"
     # beklenen: düzeltilmiş kapanıştan 21 işlem günü, aynı tarihlerde S&P 500
     from app import db
@@ -590,11 +792,31 @@ def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
     bret = spx[px[21]["date"]] / spx[px[0]["date"]] - 1
     assert rows["U000"]["ex_21"] == pytest.approx((1 + ret) / (1 + bret) - 1)
     assert "ex_63" in rows["U000"] and "ex_21" not in rows["U002"]  # henüz olgunlaşmadı
-    al = next(s for s in acc["stats"] if s["signal"] == "AL")
+    al = next(s for s in us["stats"] if s["signal"] == "AL")
     assert al["n"] == 2 and al["n_21"] == 2
     assert al["hit_21"] == sum(rows[s]["ex_21"] > 0 for s in ("U000", "U001")) / 2
-    tut = next(s for s in acc["stats"] if s["signal"] == "TUT")
+    tut = next(s for s in us["stats"] if s["signal"] == "TUT")
     assert tut["n"] == 1 and tut["n_21"] == 0 and "hit_21" not in tut
     page = client.get("/strateji").text
     assert "Claude sinyallerinin ileriye dönük isabeti" in page
     assert 'href="/abd/U000"' in page and "tesadüften ayırt edilemez" in page
+    # BIST: eşit ağırlıklı sepete göre, TL getiri reel TL ve USD bazında da
+    ai._append([_sig("BBB02", "AL", "2025-06-02", market="bist", kind="bist100")])
+    acc = ai.accuracy()
+    us, bist = acc["groups"]
+    assert us["n"] == 3 and bist["bench"] == "BIST eşit ağırlıklı 100" and bist["n"] == 1
+    [row] = bist["rows"]
+    assert row["symbol"] == "BBB02" and "ex_21" in row and "ex_63" in row
+    assert row["ret_now_real"] < row["ret_now"] and row["ret_now_usd"] is not None
+    from app import db
+
+    px = db.rows(
+        "SELECT date, adj_close FROM bist_prices WHERE symbol = 'BBB02' AND date >= '2025-06-02' "
+        "ORDER BY date LIMIT 22"
+    )
+    ew = {r["date"]: r["idx"] for r in db.rows("SELECT date, idx FROM bist_ew")}
+    ret = px[21]["adj_close"] / px[0]["adj_close"] - 1
+    bret = ew[px[21]["date"]] / ew[px[0]["date"]] - 1
+    assert row["ex_21"] == pytest.approx((1 + ret) / (1 + bret) - 1)
+    page = client.get("/strateji").text
+    assert 'href="/bist/BBB02"' in page and "Reel TL" in page

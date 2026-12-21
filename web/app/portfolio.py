@@ -762,9 +762,9 @@ def view(
     fx, fx_now = _fx()
     cpi = curves.cpi()
     rows = [position(h, fx, fx_now, cpi) for h in pf.holdings]
-    ai_cards = ai_signals.cards()  # Claude tarama sinyalleri (ADR-040), yalnızca ABD
+    ai_cards = ai_signals.cards()  # Claude tarama sinyalleri (ADR-040), ABD ve BIST
     for p in rows:
-        p["ai"] = ai_cards.get(p["symbol"]) if p["market"] == "abd" else None
+        p["ai"] = ai_cards.get(ai_signals.key(p["market"], p["symbol"]))
     held = [p for p in rows if p["h"].qty > 0]
     watch = [p for p in rows if p["h"].qty <= 0]
     # Renk, hisseye girildiği sırayla bağlanır (ağırlık sırası değişince renk değişmesin);

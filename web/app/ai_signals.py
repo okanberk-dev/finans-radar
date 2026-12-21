@@ -1,32 +1,40 @@
-"""Claude ile ABD hisseleri için tarama sinyali: AL / TUT / SAT (ADR-040).
+"""Claude ile tarama sinyali: AL / TUT / SAT (ADR-040). Önce portföy ve ABD, bütçe kalırsa BIST 100.
 
 Tarama sinyalidir, yatırım tavsiyesi değildir. Claude'un sinyali geçmişe dönük test edilemez;
-her sinyal veri günü ve fiyatıyla kaydedilir, isabeti ileriye dönük S&P 500'e göre ölçülür.
+her sinyal veri günü ve fiyatıyla kaydedilir, isabeti ileriye dönük ölçülür (ABD'de S&P 500'e,
+BIST'te en likit 100 hissenin eşit ağırlıklı sepetine göre).
 
 Düzen (karma, ADR-040):
-- günlük: portföydeki ABD hisseleri ve "AL adayı ilk 20"ye yeni girenler (en fazla
+- günlük ABD: portföydeki ABD hisseleri ve "AL adayı ilk 20"ye yeni girenler (en fazla
   AI_MAX_CANDIDATES). Claude Sonnet 5.5, effort medium, Batch API (yarı fiyat). Yeni işlem
-  gününün verisi siteye gelince bir kez gönderilir.
-- haftalık (Pazar, İstanbul): portföy ve ilk 20 aday, Claude Opus 5.5, effort high, Batch API.
-  Sonuçlar gelince portföy özeti: Claude Opus 5.5, effort xhigh, akışla (streaming).
+  gününün verisi siteye gelince bir kez sıraya girer.
+- günlük BIST: portföydeki BIST hisseleri ve BIST 100 üyeleri (en uzun süredir incelenmeyen
+  önce, 7 gün içinde incelenen hariç). Aynı model ve ayarlar; yeni BIST verisi gelince sıraya
+  girer.
+- haftalık (Pazar, İstanbul): ABD portföyü ve ilk 20 aday, Claude Opus 5.5, effort high, Batch
+  API. Portföy hisselerinin sonuçları gelince portföy özeti: Claude Opus 5.5, effort xhigh,
+  akışla (streaming).
 - yeniden: seans içinde fiyat son sinyalin tetik seviyesini geçince (günde en fazla
-  AI_MAX_RELOOKS) ya da elle. Claude Sonnet 5.5, normal istek, akışla.
+  AI_MAX_RELOOKS, yalnızca ABD) ya da elle. Claude Sonnet 5.5, normal istek, akışla.
 
-Harcama: her İstanbul günü için AI_DAILY_BUDGET_USD tavanı. Gönderilen iş en kötü durumla
-(max_tokens'ın tamamı yazılırsa) ayrılır, sonuç gelince gerçek maliyetle değişir. Tavan 0 ya da
-boşsa hiçbir istek gönderilmez. Veri eskiyse (veri çekme anahtarları girilmemiş, ADR-040
-Engeller 1) sinyal üretilmez.
+Sıra ve bütçe: işler bir kuyrukta öncelik sırasıyla bekler: ABD portföyü, BIST portföyü, ABD
+izleme, BIST izleme, haftalık özet, ABD adayları, BIST 100. Her İstanbul günü için
+AI_DAILY_BUDGET_USD tavanı vardır; gönderilen iş en kötü durumla (max_tokens'ın tamamı yazılırsa)
+ayrılır, sonuç gelince gerçek maliyetle değişir ve kalan bütçeyle sıradaki hisseler sonraki
+çalıştırmada gönderilir. Tavan 0 ya da boşsa hiçbir istek gönderilmez. Veri eskiyse (veri
+çekme anahtarları girilmemiş, ADR-040 Engeller 1) o pazar için sinyal üretilmez.
 
 Dosyalar (veri klasöründe, 0600):
-  ai_signals.jsonl  her sinyal bir satır: veri günü, fiyat, model, sinyal, gerekçe, tetik, maliyet
+  ai_signals.jsonl  her sinyal bir satır: pazar, veri günü, fiyat, model, sinyal, gerekçe, tetik,
+                    maliyet
   ai_jobs.json      gönderilen işler: Batch kimliği, durum, ayrılan ve gerçek maliyet
-  ai_state.json     son işlenen veri günü, önceki ilk 20, haftalık iş, günün yeniden bakışları
+  ai_state.json     son işlenen veri günleri, kuyruk, önceki ilk 20, haftalık iş, yeniden bakışlar
   ai_weekly.json    haftalık portföy özetleri
 Konteynerde:
-  python -m app.ai_signals                  sonuçları toplar, gerekiyorsa yeni işi gönderir
+  python -m app.ai_signals                  sonuçları toplar, sıradaki işi bütçe kadar gönderir
   python -m app.ai_signals --kuru           gönderilecek istekleri ve en kötü maliyeti yazar
-  python -m app.ai_signals --durum          işler, bugünkü harcama, son sinyaller
-  python -m app.ai_signals --yeniden AAPL   tek hisseyi hemen yeniden değerlendirir
+  python -m app.ai_signals --durum          işler, kuyruk, bugünkü harcama, son sinyaller
+  python -m app.ai_signals --yeniden AAPL   tek ABD hissesini hemen yeniden değerlendirir
 """
 
 from __future__ import annotations
@@ -40,7 +48,7 @@ import re
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -71,6 +79,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "effort": "medium",
         "max_tokens": 32000,
         "batch": True,
+        "market": "abd",
         "label": "Günlük",
         "task": "Portföydeki hisse için günlük tarama sinyali.",
     },
@@ -79,6 +88,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "effort": "medium",
         "max_tokens": 32000,
         "batch": True,
+        "market": "abd",
         "label": "Yeni aday",
         "task": "Taramada 'AL adayı ilk 20'ye yeni giren hisse için tarama sinyali.",
     },
@@ -87,6 +97,7 @@ KINDS: dict[str, dict[str, Any]] = {
         "effort": "high",
         "max_tokens": 48000,
         "batch": True,
+        "market": "abd",
         "label": "Haftalık",
         "task": "Haftalık derin analiz: veri dosyasının tamamını dikkatle değerlendir.",
     },
@@ -95,15 +106,51 @@ KINDS: dict[str, dict[str, Any]] = {
         "effort": "medium",
         "max_tokens": 32000,
         "batch": False,
+        "market": "abd",
         "label": "Seans içi",
         "task": "Seans içinde fiyat önceki sinyalin tetik seviyesini geçti; sinyali yeniden "
         "değerlendir.",
     },
+    "bist": {
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "max_tokens": 32000,
+        "batch": True,
+        "market": "bist",
+        "label": "Günlük",
+        "task": "Portföydeki BIST hissesi için günlük tarama sinyali.",
+    },
+    "bist100": {
+        "model": "claude-sonnet-5-5",
+        "effort": "medium",
+        "max_tokens": 32000,
+        "batch": True,
+        "market": "bist",
+        "label": "BIST 100",
+        "task": "BIST 100 üyesi hisse için tarama sinyali (endeks sırayla inceleniyor).",
+    },
 }
+MARKETS = ("abd", "bist")
 SUMMARY = {"model": "claude-opus-5-5", "effort": "xhigh", "max_tokens": 64000}
 TOP_N = 20  # "AL adayı ilk 20": likit hisseler arasında kompozit sıra
 CANDIDATE_COOLDOWN_DAYS = 7  # aynı aday bu süre içinde yeniden incelenmez
-MAX_STALE_SESSIONS = 1  # veri en fazla bu kadar işlem günü geride olabilir
+MAX_STALE_SESSIONS = 1  # ABD verisi en fazla bu kadar işlem günü geride olabilir
+# BIST tatil takvimi kodda yok: hafta içi günler sayılır, bir tatil ve gece yüklemesi için pay
+MAX_STALE_BIST_DAYS = 2
+BIST_CLOSE = time(18, 0)  # kapanış seansı öncesi; KAP bildirimi bundan sonraysa ertesi güne kalır
+BIST_DATA_READY = time(18, 30)  # o günün kapanışı beklenmeye bu saatten sonra başlanır
+BIST_COOLDOWN_DAYS = 7  # BIST 100'den incelenen hisse bu süre içinde yeniden sıraya girmez
+CPI_RELEASE_DAY = 5  # TÜİK TÜFE'yi ayın 3'ünde açıklar; ileriyi görmemek için 5'inden itibaren
+# Kuyruk önceliği (küçük önce): portföy, izleme, haftalık özet, adaylar, BIST 100
+PRIO = {
+    ("abd", "portföy"): 10,
+    ("bist", "portföy"): 20,
+    ("abd", "izleme"): 30,
+    ("bist", "izleme"): 40,
+    ("abd", "aday"): 60,
+    ("bist", "BIST 100"): 70,
+}
+SUMMARY_PRIO = 50
 KEEP_JOB_DAYS = 60
 KEEP_WEEKLY = 26
 # Batch dışı Sonnet 5.5 / Opus 5.5 isteklerinde sunucu tarafı yedek: ret (refusal) olursa istek
@@ -187,6 +234,95 @@ olduğu, varsa önceki Claude sinyali ve likit evrenin büyüklüğü.
 - live (yalnızca seans içi yeniden değerlendirmede): son IEX fiyatı, New York saati, önceki \
 kapanış ve geçilen tetik seviyesi.
 """
+
+BIST_SYSTEM = """\
+Sen finans-radar adlı kişisel ve ticari olmayan bir tarama aracının Borsa İstanbul (BIST) hisse \
+analistisin. Görevin, sana verilen veri dosyasına dayanarak tek bir hisse için önümüzdeki üç \
+aya (yaklaşık 63 işlem günü) dönük bir tarama sinyali üretmek: AL, TUT ya da SAT. Çıktın bir \
+tarama sinyalidir, yatırım tavsiyesi değildir.
+
+Sinyallerin anlamı, BIST'in en likit 100 hissesinden oluşan eşit ağırlıklı sepete \
+(market.bist_ew) göre:
+- AL: Hissenin önümüzdeki üç ayda sepetten belirgin biçimde iyi getiri sağlamasını bekliyorsun \
+ve beklenen kazanç, görülen risklere değer.
+- TUT: Sepete yakın bir getiri bekliyorsun ya da olumlu ve olumsuz göstergeler dengede; elde \
+tutmak makul, yeni alım için acele gerektiren bir durum yok.
+- SAT: Hissenin sepetten belirgin biçimde kötü getiri sağlamasını ya da büyük bir kayıp riski \
+taşımasını bekliyorsun.
+Sepete göre fark nominal TL, TÜFE ile reel TL ve USD bazında aynıdır. Ama yüksek enflasyon ve \
+kur yüzünden nominal TL getiri tek başına yanıltıcıdır: hissenin ve piyasanın getirisini üç \
+bazda birlikte değerlendir; reel TL ya da USD bazında belirgin kayıp riski görüyorsan risklere \
+yaz.
+
+Kurallar:
+1. Yalnızca veri dosyasındaki bilgiyi kullan. Dosyada olmayan haber, fiyat, kazanç beklentisi \
+veya analist görüşü uydurma. Şirket hakkında eğitiminden hatırladığın bir bilgi veriyle \
+çelişirse veriyi esas al ve farkı veri notlarına yaz.
+2. Dosyadaki as_of tarihinden sonrasını bilmiyormuş gibi davran; ileriyi gören bilgi kullanma.
+3. Eksik ya da şüpheli veri (bilanço yok ya da eski, düşük likidite, kısa fiyat geçmişi, \
+sermaye artırımı ya da bedelsiz izi gibi ani sıçramalar, eski veri) güveni düşürür; her birini \
+veri notlarına yaz.
+4. Güven: "yüksek" yalnızca birden çok bağımsız gösterge (değerleme, kârlılık, büyüme, \
+momentum, risk, KAP bildirimleri) aynı yönü gösterdiğinde ve veri eksiksizken; göstergeler \
+çelişiyorsa ya da veri eksikse "orta" veya "düşük".
+5. Tetik seviyeleri: sinyalin yeniden değerlendirilmesini gerektirecek bir ile üç fiyat seviyesi \
+ver (TL, son kapanışa makul uzaklıkta). Örnek: 200 günlük ortalamanın altına iniş, 52 haftalık \
+zirvenin aşılması, zarar-kes seviyesi. Her seviyenin yönü ("altına" ya da "üstüne"), o seviyede \
+önerilen eylem ve kısa gerekçesi olsun. Fiyat düştükçe tetiklenen seviye "altına", yükseldikçe \
+tetiklenen seviye "üstüne" yönündedir.
+6. Gerekçeler ve riskler kısa, somut ve veriye dayalı olsun (ör. "12-1 ay momentumu likit \
+evrenin yüzde 85'inden iyi", "USD bazında 12 ayda yüzde 20 kayıp"). Her listede en fazla beş \
+madde.
+7. Özet en fazla üç cümle. Her şeyi Türkçe yaz; sayılarda ondalık ayırıcı olarak virgül kullan.
+8. Kişiye özel tavsiye dili kullanma ("almalısınız" gibi). Alış maliyeti sana verilmez; \
+kararını ileriye dönük beklentiye göre ver.
+9. Önceki bir sinyal verildiyse ondan farklı karar verebilirsin; değiştiysen nedenini \
+gerekçelerde belirt.
+10. Finansal tablolar TMS 29 (enflasyon muhasebesi) ile raporlama tarihindeki satın alma gücüne \
+göre düzeltilmiştir; farklı raporlardaki tutarları karşılaştırırken bunu hesaba kat. Bankalarda \
+(layout = bank) borç, nakit akışı ve faaliyet marjı sanayi şirketleriyle karşılaştırılamaz; bu \
+alanlar boştur.
+
+Veri dosyasındaki alanlar:
+- symbol, as_of: hisse ve verinin ait olduğu işlem günü (İstanbul).
+- screen: tarama satırı. Skorlar (value_score, quality_score, growth_score, momentum_score, \
+risk_score, composite_score) 0 ile 1 arasında yüzdelik sıradır, yalnızca likit hisseler arasında \
+hesaplanır, 1 en iyidir; risk_score yüksekse oynaklık düşüktür. Eksik veride skor 0,4 kabul \
+edilir. rank kompozit skora göre sıradır (1 en iyi), likit olmayanlarda boştur. liquid: son üç \
+ayın ortalama işlem hacmi en az 10 milyon TL. in_bist100: 1 ise BIST 100 üyesi. Getiriler \
+(ret_1m, ret_3m, ret_6m, ret_12m) düzeltilmiş kapanıştan, nominal TL, ondalık oran olarak \
+(0,12 = yüzde 12). mom_12_1 son ayı dışarıda bırakan 12 aylık getiridir. vol_3m ve vol_1y \
+yıllık oynaklık; dist_ma200 200 günlük ortalamaya uzaklık; max_dd_1y son bir yılın en derin \
+düşüşü; high_52w_gap 52 haftalık zirveye uzaklık; avg_value_20d ve avg_value_3m ortalama işlem \
+hacmi (TL); market_cap piyasa değeri (TL). Temel veriler KAP finansal raporlarından, TL, \
+yıllıklandırılmış (yılbaşından bu yana × 12 / ay sayısı): pe, pb, ps, ev_ebit, earnings_yield, \
+book_to_price, fcf_yield, roe, op_margin, debt_to_equity (net borç / özkaynak), \
+revenue_growth_real (yılbaşından bu yana satışların önceki yılın aynı dönemine göre reel \
+değişimi), f_score ve f_score_n (Piotroski F-skoru ve hesaplanabilen ölçüt sayısı), report_end \
+ve publish_ts (son raporun dönemi ve KAP'ta yayım zamanı). reasons ve warnings taramanın kendi \
+kural notlarıdır.
+- prices: son 30 işlem gününün kapanışı (close, düzeltilmemiş, TL), işlem hacmi (value, TL) ve \
+action (o gün sermaye artırımı, bedelsiz ya da temettü gibi kurumsal işlem var; düzeltilmemiş \
+fiyattaki sıçrama buna bağlı olabilir).
+- monthly: son 24 ayın ay sonu düzeltilmiş kapanışları üç bazda: try (nominal TL), real (as_of \
+günündeki TL'nin satın alma gücüyle, TÜFE ile), usd.
+- returns: hissenin 1, 3 ve 12 aylık getirisi üç bazda (try, real, usd).
+- market: bist_ew (BIST'in en likit 100 hissesinden oluşan eşit ağırlıklı sepet) düzeyi ve \
+getirileri üç bazda; usdtry kur düzeyi ve değişimi; cpi_12m açıklanmış son ayın yıllık TÜFE \
+değişimi (cpi_month o ay); policy_rate TCMB politika faizi (yüzde). TÜFE ayın 3'ünde açıklanır; \
+reel hesaplarda as_of gününde açıklanmış son ay kullanılır, bu yüzden son bir iki ayın \
+enflasyonu reel getiriye yansımamış olabilir.
+- kap: as_of günü saat 18.00'den önceki 180 günün KAP bildirimleri: zaman (İstanbul), konu, \
+tür, kısa özet, geç bildirim işareti.
+- fundamentals: as_of günü saat 18.00'den önce yayımlanmış son dört finansal rapor: dönem sonu, \
+yayım zamanı ve TL kalemler (satışlar, faaliyet kârı, ana ortaklık net kârı yılbaşından bu yana \
+ve yıllıklandırılmış, nakit akışı, yatırım harcaması, özkaynak, toplam varlık, nakit, borçlar, \
+F-skoru).
+- context: hissenin portföyde mi (BIST pozisyonları içindeki ağırlığıyla), izleme listesinde mi \
+yoksa BIST 100'den sırayla incelenen bir hisse mi (role "BIST 100") olduğu, varsa önceki Claude \
+sinyali ve likit evrenin büyüklüğü.
+"""
+SYSTEMS = {"abd": SYSTEM, "bist": BIST_SYSTEM}
 
 SUMMARY_SYSTEM = """\
 Sen finans-radar adlı kişisel ve ticari olmayan bir tarama aracının portföy analistisin. Sana \
@@ -403,23 +539,48 @@ def _as_date(x: Any) -> date | None:
         return None
 
 
-def data_status(now: datetime | None = None) -> dict[str, Any]:
-    """Sitedeki ABD taramasının günü, beklenen gün ve aradaki işlem günü sayısı."""
+def last_bist_session(now: datetime) -> date:
+    """Kapanış verisi beklenen son BIST günü (hafta içi; tatil takvimi yok)."""
+    ist = now.astimezone(IST)
+    d = ist.date()
+    if d.weekday() < 5 and ist.time() >= BIST_DATA_READY:
+        return d
+    d -= timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+
+
+def data_status(now: datetime | None = None, market: str = "abd") -> dict[str, Any]:
+    """Sitedeki taramanın günü, beklenen gün ve aradaki işlem günü sayısı.
+
+    ABD'de NYSE takvimiyle sayılır, en fazla MAX_STALE_SESSIONS geride olabilir. BIST'te hafta içi
+    günler sayılır (tatil takvimi yok), en fazla MAX_STALE_BIST_DAYS geride olabilir.
+    """
     now = now or _now()
-    expected = last_session(now)
-    row = db.one("SELECT max(date) AS d FROM us_screen") if db.has("us_screen") else None
+    if market == "bist":
+        table, col, limit = "bist_screen", "trade_date", MAX_STALE_BIST_DAYS
+        expected = last_bist_session(now)
+
+        def trading(d: date) -> bool:
+            return d.weekday() < 5
+    else:
+        table, col, limit = "us_screen", "date", MAX_STALE_SESSIONS
+        expected = last_session(now)
+        trading = realtime.is_trading_day
+    row = db.one(f"SELECT max({col}) AS d FROM {table}") if db.has(table) else None
     as_of = _as_date(row["d"]) if row and row["d"] is not None else None
     behind = None
     if as_of:
         behind, d = 0, as_of + timedelta(days=1)
         while d <= expected:
-            behind += realtime.is_trading_day(d)
+            behind += trading(d)
             d += timedelta(days=1)
     return {
         "as_of": as_of,
         "expected": expected,
         "behind": behind,
-        "fresh": behind is not None and behind <= MAX_STALE_SESSIONS,
+        "fresh": behind is not None and behind <= limit,
     }
 
 
@@ -488,10 +649,85 @@ SCREEN_FIELDS = (
 )
 
 
-def screen_row(symbol: str) -> dict[str, Any] | None:
-    if not db.has("us_screen"):
+BIST_SCREEN_FIELDS = (
+    "name",
+    "in_bist100",
+    "layout",
+    "close",
+    "liquid",
+    "rank",
+    "composite_score",
+    "value_score",
+    "quality_score",
+    "growth_score",
+    "momentum_score",
+    "risk_score",
+    "ret_1m",
+    "ret_3m",
+    "ret_6m",
+    "ret_12m",
+    "mom_12_1",
+    "vol_3m",
+    "vol_1y",
+    "dist_ma200",
+    "max_dd_1y",
+    "high_52w_gap",
+    "avg_value_20d",
+    "avg_value_3m",
+    "history_days",
+    "market_cap",
+    "pe",
+    "pb",
+    "ps",
+    "ev_ebit",
+    "earnings_yield",
+    "book_to_price",
+    "fcf_yield",
+    "roe",
+    "op_margin",
+    "debt_to_equity",
+    "revenue_growth_real",
+    "f_score",
+    "f_score_n",
+    "report_end",
+    "publish_ts",
+    "reasons",
+    "warnings",
+)
+FUNDAMENTAL_FIELDS = (
+    "report_end",
+    "publish_ts",
+    "consolidation",
+    "revenue_ytd",
+    "revenue_ytd_prior",
+    "operating_profit_ytd",
+    "net_income_parent_ytd",
+    "net_income_parent_ytd_prior",
+    "revenue_ann",
+    "operating_profit_ann",
+    "net_income_parent_ann",
+    "cfo_ann",
+    "capex_ann",
+    "equity_parent",
+    "total_assets",
+    "cash",
+    "st_debt",
+    "lt_debt_current",
+    "lt_debt",
+    "paid_in_capital",
+    "f_score",
+    "f_score_n",
+    "layout",
+)
+SCREENS = {"abd": ("us_screen", "ticker", "date"), "bist": ("bist_screen", "symbol", "trade_date")}
+PRICE_TABLES = {"abd": ("us_prices", "ticker"), "bist": ("bist_prices", "symbol")}
+
+
+def screen_row(symbol: str, market: str = "abd") -> dict[str, Any] | None:
+    table, key, _ = SCREENS[market]
+    if not db.has(table):
         return None
-    return db.one("SELECT * FROM us_screen WHERE ticker = ?", [symbol])
+    return db.one(f"SELECT * FROM {table} WHERE {key} = ?", [symbol])
 
 
 def _bench_value(table: str, col: str, d: date) -> float | None:
@@ -500,7 +736,7 @@ def _bench_value(table: str, col: str, d: date) -> float | None:
     return float(v) if isinstance(v, int | float) and math.isfinite(v) and v > 0 else None
 
 
-def market(as_of: date) -> dict[str, Any]:
+def us_market(as_of: date) -> dict[str, Any]:
     """S&P 500 ve eşit ağırlıklı ABD sepetinin 1, 3, 12 aylık getirisi."""
     out: dict[str, Any] = {}
     for name, table, col in (("sp500", "sp500_daily", "close"), ("us_ew", "us_ew", "idx")):
@@ -522,11 +758,229 @@ def sp500_level(d: date) -> float | None:
     return _bench_value("sp500_daily", "close", d) if db.has("sp500_daily") else None
 
 
+def _context(
+    role: str, weight: float | None, previous: dict[str, Any] | None, liquid_n: int | None
+) -> dict[str, Any]:
+    context: dict[str, Any] = {"role": role}
+    if weight is not None:
+        context["weight"] = _num(weight)
+    if liquid_n:
+        context["liquid_universe"] = liquid_n
+    if previous:
+        context["previous"] = {
+            k: previous.get(k)
+            for k in ("as_of", "signal", "confidence", "summary", "triggers")
+            if previous.get(k) is not None
+        }
+    return context
+
+
+# ------------------------------------------------------------------ BIST: TL, reel TL, USD
+WINDOWS = (("1m", 30), ("3m", 91), ("12m", 365))
+
+
+def _cpi_points() -> list[tuple[date, float]]:
+    """TÜFE: (ay başı, endeks), aya göre sıralı."""
+    if not db.has("cpi"):
+        return []
+    return _series("SELECT date AS d, index_level AS v FROM cpi ORDER BY 1", [])
+
+
+def cpi_released(month: date) -> date:
+    """Bir ayın TÜFE'sinin kullanılabildiği ilk gün (ertesi ayın CPI_RELEASE_DAY'i)."""
+    nxt = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
+    return nxt + timedelta(days=CPI_RELEASE_DAY - 1)
+
+
+def cpi_known(d: date, points: list[tuple[date, float]]) -> tuple[date, float] | None:
+    """d gününde açıklanmış son TÜFE ayı ve endeksi (ileriyi görmeden)."""
+    found = None
+    for m, v in points:
+        if cpi_released(m) > d:
+            break
+        found = (m, v)
+    return found
+
+
+def fx_at(d: date) -> float | None:
+    """d gününe kadarki son USD/TRY (TCMB)."""
+    return _bench_value("usdtry", "mid", d) if db.has("usdtry") else None
+
+
+def three_bases(
+    v0: float, v1: float, d0: date, d1: date, cpi_pts: list[tuple[date, float]]
+) -> dict[str, float]:
+    """d0'dan d1'e TL getirinin nominal, reel (TÜFE) ve USD karşılığı."""
+    r = v1 / v0 - 1
+    out = {"try": r}
+    c0, c1 = cpi_known(d0, cpi_pts), cpi_known(d1, cpi_pts)
+    if c0 and c1:
+        out["real"] = (1 + r) / (c1[1] / c0[1]) - 1
+    f0, f1 = fx_at(d0), fx_at(d1)
+    if f0 and f1:
+        out["usd"] = (1 + r) * f0 / f1 - 1
+    return out
+
+
+def _returns3(
+    series: list[tuple[date, float]], as_of: date, cpi_pts: list[tuple[date, float]]
+) -> dict[str, dict[str, Any]]:
+    """1, 3 ve 12 aylık getiri üç bazda: {"try": {...}, "real": {...}, "usd": {...}}."""
+    end = _at(series, as_of)
+    out: dict[str, dict[str, Any]] = {"try": {}, "real": {}, "usd": {}}
+    if not end:
+        return {}
+    for label, days in WINDOWS:
+        start = _at(series, as_of - timedelta(days=days))
+        if not start or start[0] == end[0]:
+            continue
+        for base, v in three_bases(start[1], end[1], start[0], end[0], cpi_pts).items():
+            out[base][f"ret_{label}"] = _num(v)
+    return {k: v for k, v in out.items() if v}
+
+
+def bist_market(as_of: date) -> dict[str, Any]:
+    """BIST sepeti (üç bazda), USD/TRY, yıllık TÜFE ve politika faizi; as_of'ta bilinenler."""
+    out: dict[str, Any] = {}
+    cpi_pts = _cpi_points()
+    if db.has("bist_ew"):
+        ew = _series("SELECT date AS d, idx AS v FROM bist_ew WHERE date <= ? ORDER BY 1", [as_of])
+        if ew:
+            out["bist_ew"] = {"level": _num(ew[-1][1]), **_returns3(ew, as_of, cpi_pts)}
+    now = fx_at(as_of)
+    if now:
+        fx: dict[str, Any] = {"level": _num(now)}
+        for label, days in WINDOWS:
+            then = fx_at(as_of - timedelta(days=days))
+            if then:
+                fx[f"chg_{label}"] = _num(now / then - 1)
+        out["usdtry"] = fx
+    last = cpi_known(as_of, cpi_pts)
+    if last:
+        m, v = last
+        prev = next((x for x in cpi_pts if x[0] == date(m.year - 1, m.month, 1)), None)
+        if prev:
+            out["cpi_12m"] = _num(v / prev[1] - 1)
+            out["cpi_month"] = m.isoformat()[:7]
+    if db.has("policy_rates"):
+        row = db.one(
+            "SELECT lending FROM policy_rates WHERE rate_type = 'policy' AND lending IS NOT NULL "
+            "AND date <= ? ORDER BY date DESC LIMIT 1",
+            [as_of],
+        )
+        if row:
+            out["policy_rate"] = _num(row["lending"])
+    return out
+
+
+def _bist_dossier(
+    symbol: str,
+    role: str,
+    as_of: date,
+    *,
+    weight: float | None,
+    previous: dict[str, Any] | None,
+    market_ctx: dict[str, Any] | None,
+    liquid_n: int | None,
+) -> dict[str, Any] | None:
+    """BIST hissesinin veri dosyası: fiyatlar üç bazda; KAP bildirimi ve bilanço yayım zamanına
+    göre (as_of günü 18.00'den önce yayımlananlar)."""
+    s = screen_row(symbol, "bist")
+    if not s:
+        return None
+    prices = []
+    for r in reversed(
+        db.rows(
+            "SELECT date, close, traded_value, corporate_action_day FROM bist_prices "
+            "WHERE symbol = ? AND date <= ? ORDER BY date DESC LIMIT 30",
+            [symbol, as_of],
+        )
+    ):
+        row = {"date": _num(r["date"]), "close": _num(r["close"]), "value": _num(r["traded_value"])}
+        if r.get("corporate_action_day"):
+            row["action"] = True
+        prices.append(row)
+    cpi_pts = _cpi_points()
+    c_now = cpi_known(as_of, cpi_pts)
+    monthly = []
+    for r in reversed(
+        db.rows(
+            "SELECT date_trunc('month', date) AS m, arg_max(adj_close, date) AS c, max(date) AS d "
+            "FROM bist_prices WHERE symbol = ? AND date <= ? GROUP BY 1 ORDER BY 1 DESC LIMIT 24",
+            [symbol, as_of],
+        )
+    ):
+        d, c = _as_date(r["d"]), r["c"]
+        if d is None or not isinstance(c, int | float) or not c > 0:
+            continue
+        row = {"month": str(r["m"])[:7], "try": _num(c)}
+        cm = cpi_known(d, cpi_pts)
+        if c_now and cm:
+            row["real"] = _num(c * c_now[1] / cm[1])
+        f = fx_at(d)
+        if f:
+            row["usd"] = _num(c / f)
+        monthly.append(row)
+    adj = _series(
+        "SELECT date AS d, adj_close AS v FROM bist_prices WHERE symbol = ? AND date <= ? "
+        "AND date >= ? ORDER BY 1",
+        [symbol, as_of, as_of - timedelta(days=400)],
+    )
+    cutoff = datetime.combine(as_of, BIST_CLOSE)
+    kap = []
+    if db.has("kap_news"):
+        for r in db.rows(
+            "SELECT publish_ts, subject, summary, disclosure_type, is_late FROM kap_news "
+            "WHERE symbol = ? AND publish_ts >= ? AND publish_ts < ? "
+            "ORDER BY publish_ts DESC LIMIT 20",
+            [symbol, cutoff - timedelta(days=180), cutoff],
+        ):
+            item = _clean(
+                {
+                    "time": r["publish_ts"],
+                    "subject": r.get("subject"),
+                    "type": r.get("disclosure_type"),
+                    "summary": str(r["summary"]).strip()[:300] if r.get("summary") else None,
+                }
+            )
+            if r.get("is_late"):
+                item["late"] = True
+            kap.append(item)
+    fundamentals = []
+    cols = db.columns("kap_fundamentals")
+    if {"symbol", "report_end", "publish_ts"} <= cols:
+        fields = ", ".join(f for f in FUNDAMENTAL_FIELDS if f in cols)
+        pref = "(consolidation = 'Konsolide') DESC, " if "consolidation" in cols else ""
+        fundamentals = [
+            _clean(r)
+            for r in db.rows(
+                f"SELECT {fields} FROM (SELECT *, row_number() OVER (PARTITION BY report_end "
+                f"ORDER BY {pref}publish_ts DESC) AS _rn FROM kap_fundamentals "
+                "WHERE symbol = ? AND publish_ts < ?) WHERE _rn = 1 "
+                "ORDER BY report_end DESC LIMIT 4",
+                [symbol, cutoff],
+            )
+        ]
+    return {
+        "symbol": symbol,
+        "as_of": as_of.isoformat(),
+        "screen": _clean({k: s.get(k) for k in BIST_SCREEN_FIELDS}),
+        "prices": prices,
+        "monthly": monthly,
+        "returns": _returns3(adj, as_of, cpi_pts),
+        "market": market_ctx if market_ctx is not None else bist_market(as_of),
+        "kap": kap,
+        "fundamentals": fundamentals,
+        "context": _context(role, weight, previous, liquid_n),
+    }
+
+
 def dossier(
     symbol: str,
     role: str,
     as_of: date,
     *,
+    market: str = "abd",
     weight: float | None = None,
     previous: dict[str, Any] | None = None,
     live: dict[str, Any] | None = None,
@@ -534,6 +988,16 @@ def dossier(
     liquid_n: int | None = None,
 ) -> dict[str, Any] | None:
     """Claude'a gidecek veri dosyası. Tarama satırı yoksa None (hisse evrende değil)."""
+    if market == "bist":
+        return _bist_dossier(
+            symbol,
+            role,
+            as_of,
+            weight=weight,
+            previous=previous,
+            market_ctx=market_ctx,
+            liquid_n=liquid_n,
+        )
     s = screen_row(symbol)
     if not s:
         return None
@@ -581,27 +1045,16 @@ def dossier(
             [sec, *frames],
         ):
             annual.setdefault(r["concept"], {})[r["frame"]] = _num(r["value"])
-    context: dict[str, Any] = {"role": role}
-    if weight is not None:
-        context["weight"] = _num(weight)
-    if liquid_n:
-        context["liquid_universe"] = liquid_n
-    if previous:
-        context["previous"] = {
-            k: previous.get(k)
-            for k in ("as_of", "signal", "confidence", "summary", "triggers")
-            if previous.get(k) is not None
-        }
     out: dict[str, Any] = {
         "symbol": symbol,
         "as_of": as_of.isoformat(),
         "screen": screen,
         "prices": prices,
         "monthly": monthly,
-        "market": market_ctx if market_ctx is not None else market(as_of),
+        "market": market_ctx if market_ctx is not None else us_market(as_of),
         "filings": filings,
         "annual": annual,
-        "context": context,
+        "context": _context(role, weight, previous, liquid_n),
     }
     if live:
         out["live"] = live
@@ -614,13 +1067,19 @@ def message_text(kind: str, d: dict[str, Any]) -> str:
     return f"Görev: {KINDS[kind]['task']}\nHisse: {d['symbol']}\n\nVeri dosyası (JSON):\n{body}"
 
 
+def system_for(kind: str) -> str:
+    return SYSTEMS[KINDS[kind]["market"]]
+
+
 def params(kind: str, text: str) -> dict[str, Any]:
     """Messages API parametreleri (Batch isteğinde de aynı)."""
     k = KINDS[kind]
     return {
         "model": k["model"],
         "max_tokens": k["max_tokens"],
-        "system": [{"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral"}}],
+        "system": [
+            {"type": "text", "text": system_for(kind), "cache_control": {"type": "ephemeral"}}
+        ],
         "messages": [{"role": "user", "content": text}],
         "output_config": {
             "effort": k["effort"],
@@ -713,6 +1172,8 @@ def _record(
         "price_source": meta.get("price_source", "kapanış"),
         "price_time": meta.get("price_time"),
         "spx": meta.get("spx"),
+        "bench_level": meta.get("bench_level"),
+        "market": meta.get("market") or k["market"],
         "weight": meta.get("weight"),
         "week": meta.get("week"),
         "model": getattr(msg, "model", None) or k["model"],
@@ -762,18 +1223,28 @@ def _order(r: dict[str, Any]) -> tuple[str, str]:
     return (str(r.get("as_of") or ""), str(r.get("collected_at") or ""))
 
 
-def latest_by_symbol() -> dict[str, dict[str, Any]]:
+def key(market: str, symbol: str) -> str:
+    """Sinyal anahtarı: aynı sembol iki pazarda olabilir."""
+    return f"{market}:{symbol}"
+
+
+def rkey(r: dict[str, Any]) -> str:
+    return key(r.get("market") or "abd", r["symbol"])
+
+
+def latest_by_key() -> dict[str, dict[str, Any]]:
     """Her hissenin en son geçerli sinyali (veri gününe, sonra toplanma zamanına göre)."""
     out: dict[str, dict[str, Any]] = {}
     for r in signals():
-        cur = out.get(r["symbol"])
+        k = rkey(r)
+        cur = out.get(k)
         if cur is None or _order(r) >= _order(cur):
-            out[r["symbol"]] = r
+            out[k] = r
     return out
 
 
-def latest(symbol: str) -> dict[str, Any] | None:
-    return latest_by_symbol().get(symbol)
+def latest(symbol: str, market: str = "abd") -> dict[str, Any] | None:
+    return latest_by_key().get(key(market, symbol))
 
 
 # ------------------------------------------------------------------ sayfa
@@ -782,11 +1253,11 @@ TONES = {"AL": "pos", "TUT": "info", "SAT": "neg"}
 FRESH_DAYS = 5  # sinyal değişikliği bu kadar gün uyarı olarak gösterilir
 
 
-def by_symbol() -> dict[str, list[dict[str, Any]]]:
-    """Her hissenin geçerli sinyalleri, eskiden yeniye."""
+def by_key() -> dict[str, list[dict[str, Any]]]:
+    """Her hissenin geçerli sinyalleri, eskiden yeniye; anahtar `key(pazar, sembol)`."""
     out: dict[str, list[dict[str, Any]]] = {}
     for r in signals():
-        out.setdefault(r["symbol"], []).append(r)
+        out.setdefault(rkey(r), []).append(r)
     for recs in out.values():
         recs.sort(key=_order)
     return out
@@ -809,7 +1280,8 @@ def card(recs: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def cards() -> dict[str, dict[str, Any]]:
-    return {s: c for s, recs in by_symbol().items() if (c := card(recs))}
+    """Portföy kartları; anahtar `key(pazar, sembol)`."""
+    return {k: c for k, recs in by_key().items() if (c := card(recs))}
 
 
 def latest_weekly() -> dict[str, Any] | None:
@@ -836,44 +1308,51 @@ def _at(series: list[tuple[date, float]], d: date) -> tuple[date, float] | None:
     return found
 
 
-def accuracy(horizons: tuple[int, ...] = (21, HORIZON_DAYS)) -> dict[str, Any]:
-    """İleriye dönük isabet: sinyal günündeki kapanıştan N işlem günü sonrasına hissenin
-    getirisi, aynı dönemde ölçütün getirisiyle karşılaştırılır (fazla getiri).
+ACCURACY = {
+    "abd": {
+        "title": "ABD",
+        "prices": "SELECT date AS d, adj_close AS v FROM us_prices WHERE ticker = ? ORDER BY 1",
+        "table": "us_prices",
+        "benches": (
+            ("S&P 500", "sp500_daily", "SELECT date AS d, close AS v FROM sp500_daily ORDER BY 1"),
+            ("ABD eşit ağırlıklı 500", "us_ew", "SELECT date AS d, idx AS v FROM us_ew ORDER BY 1"),
+        ),
+    },
+    "bist": {
+        "title": "BIST",
+        "prices": "SELECT date AS d, adj_close AS v FROM bist_prices WHERE symbol = ? ORDER BY 1",
+        "table": "bist_prices",
+        "benches": (
+            (
+                "BIST eşit ağırlıklı 100",
+                "bist_ew",
+                "SELECT date AS d, idx AS v FROM bist_ew ORDER BY 1",
+            ),
+        ),
+    },
+}
 
-    Ölçüt S&P 500 fiyat endeksi (FRED, temettüsüz); senkronlanmadıysa ABD eşit ağırlıklı sepet.
-    Hisse getirisi düzeltilmiş kapanıştan (temettü dahil). AL'da fazla getiri artıysa, SAT'ta
-    eksiyse isabet sayılır; TUT için yalnızca ortalama fazla getiri gösterilir. Aynı hisse ve
-    gün için birden çok sinyal varsa (günlük ve haftalık) en son toplanan sayılır.
-    """
-    if db.has("sp500_daily"):
-        bench_name, bench = (
-            "S&P 500",
-            _series("SELECT date AS d, close AS v FROM sp500_daily ORDER BY 1", []),
-        )
-    elif db.has("us_ew"):
-        bench_name, bench = (
-            "ABD eşit ağırlıklı 500",
-            _series("SELECT date AS d, idx AS v FROM us_ew ORDER BY 1", []),
-        )
-    else:
-        return {"bench": None, "rows": [], "stats": [], "n": 0}
-    # aynı hisse ve veri günü için son sinyal
-    uniq: dict[tuple[str, str], dict[str, Any]] = {}
-    for r in signals():
-        key = (r["symbol"], str(r.get("as_of")))
-        if key not in uniq or _order(r) >= _order(uniq[key]):
-            uniq[key] = r
+
+def _accuracy_group(
+    market: str, recs: list[dict[str, Any]], horizons: tuple[int, ...]
+) -> dict[str, Any] | None:
+    cfg = ACCURACY[market]
+    bench_name, bench = None, []
+    for name, table, sql in cfg["benches"]:
+        if db.has(table):
+            bench_name, bench = name, _series(sql, [])
+            break
+    if not bench or not db.has(cfg["table"]):
+        return None
+    cpi_pts = _cpi_points() if market == "bist" else []
     rows = []
     cache: dict[str, list[tuple[date, float]]] = {}
-    for r in sorted(uniq.values(), key=_order, reverse=True):
+    for r in sorted(recs, key=_order, reverse=True):
         d0 = _as_date(r.get("as_of"))
-        if d0 is None or not db.has("us_prices"):
+        if d0 is None:
             continue
         if r["symbol"] not in cache:
-            cache[r["symbol"]] = _series(
-                "SELECT date AS d, adj_close AS v FROM us_prices WHERE ticker = ? ORDER BY 1",
-                [r["symbol"]],
-            )
+            cache[r["symbol"]] = _series(cfg["prices"], [r["symbol"]])
         px = cache[r["symbol"]]
         start = _at(px, d0)
         b0 = _at(bench, d0)
@@ -882,6 +1361,7 @@ def accuracy(horizons: tuple[int, ...] = (21, HORIZON_DAYS)) -> dict[str, Any]:
         i0 = px.index(start)
         row: dict[str, Any] = {
             "symbol": r["symbol"],
+            "market": market,
             "signal": r["signal"],
             "confidence": r.get("confidence"),
             "kind": r.get("kind"),
@@ -899,6 +1379,10 @@ def accuracy(horizons: tuple[int, ...] = (21, HORIZON_DAYS)) -> dict[str, Any]:
             ret, bret = v1 / start[1] - 1, b1[1] / b0[1] - 1
             row[f"ex_{h or 'now'}"] = (1 + ret) / (1 + bret) - 1
             row[f"ret_{h or 'now'}"] = ret
+            if market == "bist" and h is None:
+                # TL getiri üç bazda (fazla getiri ise sepete göre olduğundan bazdan bağımsız)
+                three = three_bases(start[1], v1, start[0], d1, cpi_pts)
+                row["ret_now_real"], row["ret_now_usd"] = three.get("real"), three.get("usd")
         rows.append(row)
     stats = []
     for label in LABELS:
@@ -912,28 +1396,71 @@ def accuracy(horizons: tuple[int, ...] = (21, HORIZON_DAYS)) -> dict[str, Any]:
                 hits = sum((x > 0) if label == "AL" else (x < 0) for x in done)
                 st[f"hit_{h}"] = hits / len(done)
         stats.append(st)
-    return {"bench": bench_name, "rows": rows, "stats": stats, "n": len(rows), "horizons": horizons}
+    return {
+        "market": market,
+        "title": cfg["title"],
+        "bench": bench_name,
+        "rows": rows,
+        "stats": stats,
+        "n": len(rows),
+    }
+
+
+def accuracy(horizons: tuple[int, ...] = (21, HORIZON_DAYS)) -> dict[str, Any]:
+    """İleriye dönük isabet, pazar başına: sinyal günündeki kapanıştan N işlem günü sonrasına
+    hissenin getirisi, aynı dönemde ölçütün getirisiyle karşılaştırılır (fazla getiri).
+
+    ABD'de ölçüt S&P 500 fiyat endeksi (FRED, temettüsüz); senkronlanmadıysa ABD eşit ağırlıklı
+    sepet. BIST'te en likit 100 hissenin eşit ağırlıklı sepeti (sitenin vekili); TL getiri
+    ayrıca reel TL ve USD bazında verilir. Hisse getirisi düzeltilmiş kapanıştan. AL'da fazla
+    getiri artıysa, SAT'ta eksiyse isabet sayılır; TUT için yalnızca ortalama fazla getiri
+    gösterilir. Aynı hisse ve gün için birden çok sinyal varsa (günlük ve haftalık) en son
+    toplanan sayılır.
+    """
+    uniq: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in signals():
+        k = (rkey(r), str(r.get("as_of")))
+        if k not in uniq or _order(r) >= _order(uniq[k]):
+            uniq[k] = r
+    groups = []
+    for market in MARKETS:
+        recs = [r for r in uniq.values() if (r.get("market") or "abd") == market]
+        g = _accuracy_group(market, recs, horizons)
+        if g and (g["n"] or market == "abd"):
+            groups.append(g)
+    return {"groups": groups, "n": sum(g["n"] for g in groups), "horizons": horizons}
 
 
 # ------------------------------------------------------------------ planlama
-def _portfolio_items(as_of: date) -> list[dict[str, Any]]:
-    """Portföydeki ABD hisseleri: önce eldekiler (ağırlık sırasıyla), sonra izlenenler."""
+def _portfolio_items(as_of: date, market: str = "abd") -> list[dict[str, Any]]:
+    """Portföydeki bir pazarın hisseleri: önce eldekiler (o pazardaki ağırlık sırasıyla), sonra
+    izlenenler."""
     from . import portfolio
 
-    hs = [h for h in portfolio.load().holdings if h.market == "abd"]
+    hs = [h for h in portfolio.load().holdings if h.market == market]
+    table, col = PRICE_TABLES[market]
     closes = {}
     for h in hs:
-        r = screen_row(h.symbol)
-        if r and r.get("close"):
-            closes[h.symbol] = float(r["close"])
+        r = screen_row(h.symbol, market)
+        c = r.get("close") if r else None
+        if not c and db.has(table):  # tarama satırında fiyat yoksa son kapanış
+            last = db.one(
+                f"SELECT close FROM {table} WHERE {col} = ? AND date <= ? "
+                "ORDER BY date DESC LIMIT 1",
+                [h.symbol, as_of],
+            )
+            c = last["close"] if last else None
+        if isinstance(c, int | float) and c > 0:
+            closes[h.symbol] = float(c)
     total = sum(h.qty * closes.get(h.symbol, 0.0) for h in hs if h.qty > 0)
     held, watch = [], []
     for h in hs:
+        base = {"symbol": h.symbol, "market": market}
         if h.qty > 0:
             w = h.qty * closes.get(h.symbol, 0.0) / total if total else None
-            held.append({"symbol": h.symbol, "role": "portföy", "weight": w})
+            held.append({**base, "role": "portföy", "weight": w})
         else:
-            watch.append({"symbol": h.symbol, "role": "izleme", "weight": None})
+            watch.append({**base, "role": "izleme", "weight": None})
     held.sort(key=lambda x: -(x["weight"] or 0))
     return held + watch
 
@@ -950,84 +1477,180 @@ def top_candidates(n: int = TOP_N) -> list[str]:
     ]
 
 
-def _liquid_n() -> int | None:
-    if not db.has("us_screen"):
+def _liquid_n(market: str = "abd") -> int | None:
+    table = SCREENS[market][0]
+    if not db.has(table):
         return None
-    row = db.one("SELECT count(*) AS n FROM us_screen WHERE liquid")
+    row = db.one(f"SELECT count(*) AS n FROM {table} WHERE liquid")
     return int(row["n"]) if row else None
 
 
+def _item(base: dict[str, Any], kind: str, as_of: date) -> dict[str, Any]:
+    return {
+        **base,
+        "kind": kind,
+        "as_of": as_of.isoformat(),
+        "prio": PRIO[(base["market"], base["role"])],
+    }
+
+
 def plan(kind: str, as_of: date, state: dict[str, Any], today: date) -> list[dict[str, Any]]:
-    """Gönderilecek hisseler, öncelik sırasıyla (bütçe yetmezse sondan kırpılır)."""
+    """ABD işi (günlük ya da haftalık), öncelik sırasıyla."""
     items = _portfolio_items(as_of)
     mine = {i["symbol"] for i in items}
     top = top_candidates()
+
+    def cand(s: str) -> dict[str, Any]:
+        return {"symbol": s, "market": "abd", "role": "aday", "weight": None}
+
     if kind == "haftalik":
-        return items + [{"symbol": s, "role": "aday", "weight": None} for s in top if s not in mine]
+        return [_item(i, "haftalik", as_of) for i in items] + [
+            _item(cand(s), "haftalik", as_of) for s in top if s not in mine
+        ]
     # günlük: portföy + ilk 20'ye yeni girenler
     prev = set((state.get("top") or {}).get("symbols") or [])
     recent = {
         r["symbol"]
         for r in signals()
-        if (_as_date(r.get("as_of")) or date.min) > today - timedelta(days=CANDIDATE_COOLDOWN_DAYS)
+        if (r.get("market") or "abd") == "abd"
+        and (_as_date(r.get("as_of")) or date.min) > today - timedelta(days=CANDIDATE_COOLDOWN_DAYS)
     }
     fresh = [s for s in top if s not in prev and s not in mine and s not in recent]
-    out = [{**i, "kind": "gunluk"} for i in items]
-    out += [
-        {"symbol": s, "role": "aday", "weight": None, "kind": "aday"}
-        for s in fresh[: max(config.AI_MAX_CANDIDATES, 0)]
+    return [_item(i, "gunluk", as_of) for i in items] + [
+        _item(cand(s), "aday", as_of) for s in fresh[: max(config.AI_MAX_CANDIDATES, 0)]
     ]
-    return out
 
 
-def build_requests(
-    items: list[dict[str, Any]], kind: str, as_of: date, budget: float
-) -> tuple[list[dict[str, Any]], list[str], float]:
-    """(istekler, bütçe ya da veri yüzünden atlananlar, ayrılan tutar)."""
-    ctx = market(as_of)
-    liquid_n = _liquid_n()
-    latest_map = latest_by_symbol()
-    spx = sp500_level(as_of)
-    reqs, skipped, total = [], [], 0.0
-    for i, item in enumerate(items):
-        k = item.get("kind", kind)
+def plan_bist(as_of: date, today: date) -> list[dict[str, Any]]:
+    """BIST işi: portföy ve izleme, sonra BIST 100 üyeleri (en uzun süredir incelenmeyen önce,
+    BIST_COOLDOWN_DAYS içinde incelenen hariç). Hepsi sıraya girer; bütçe kadarı gönderilir,
+    kalanı yeni BIST verisi gelince yeniden sıralanır."""
+    items = _portfolio_items(as_of, "bist")
+    out = [_item(i, "bist", as_of) for i in items]
+    cols = db.columns("bist_screen")
+    if "in_bist100" not in cols:
+        return out
+    mine = {i["symbol"] for i in items}
+    last: dict[str, str] = {}
+    for r in signals():
+        if r.get("market") == "bist":
+            last[r["symbol"]] = max(last.get(r["symbol"], ""), str(r.get("as_of") or ""))
+    cutoff = (today - timedelta(days=BIST_COOLDOWN_DAYS)).isoformat()
+    rank = "rank" if "rank" in cols else "NULL AS rank"
+    members = [
+        m
+        for m in db.rows(
+            f"SELECT symbol, {rank} FROM bist_screen WHERE coalesce(in_bist100, 0) = 1"
+        )
+        if m["symbol"] not in mine and last.get(m["symbol"], "") <= cutoff
+    ]
+    members.sort(
+        key=lambda m: (
+            last.get(m["symbol"], ""),
+            m["rank"] if m["rank"] is not None else 10**6,
+            m["symbol"],
+        )
+    )
+    base = {"market": "bist", "role": "BIST 100", "weight": None}
+    return out + [_item({**base, "symbol": m["symbol"]}, "bist100", as_of) for m in members]
+
+
+# Yeni iş aynı gruptaki eski işin yerini alır (yeni veri günü geldiyse eskisi beklemez)
+GROUPS = {"gunluk": "abd", "aday": "abd", "haftalik": "hafta", "bist": "bist", "bist100": "bist"}
+
+
+def merge_queue(
+    queue: list[dict[str, Any]], new: list[dict[str, Any]], week: str
+) -> list[dict[str, Any]]:
+    """Kuyruğa yeni işleri ekler. Yeni iş geldiyse aynı gruptaki eski iş düşer; geçen haftanın
+    haftalık işi düşer; aynı hisse ve veri günü iki kez sıradaysa haftalık derin analiz kalır."""
+    groups = {GROUPS[i["kind"]] for i in new}
+    keep = [
+        i
+        for i in queue
+        if i.get("kind") in GROUPS
+        and GROUPS[i["kind"]] not in groups
+        and (i["kind"] != "haftalik" or i.get("week") == week)
+    ]
+    seq = max((i.get("seq", 0) for i in keep), default=0)
+    for i in new:
+        seq += 1
+        keep.append({**i, "seq": seq})
+    best: dict[tuple[str, str], dict[str, Any]] = {}
+    for i in keep:
+        k = (key(i["market"], i["symbol"]), i["as_of"])
+        cur = best.get(k)
+        if cur is None or (i["kind"] == "haftalik" and cur["kind"] != "haftalik"):
+            best[k] = i
+    return sorted(best.values(), key=lambda i: (i["prio"], i["seq"]))
+
+
+def pick(
+    queue: list[dict[str, Any]], budget: float, waiting: bool, hold: int | None = None
+) -> tuple[list[dict[str, Any]], list[str], float, list[dict[str, Any]]]:
+    """Kuyruktan öncelik sırasıyla bütçeye sığan istekler: (istekler, atlananlar, ayrılan tutar,
+    kalan kuyruk).
+
+    Sığmayan öğede durulur ki sonrakiler öne geçmesin (gelen sonuçlar bütçeyi açınca sıra ondan
+    sürer). Bekleyen iş yoksa bütçe bugün artmayacağından sonraki küçük işler kalan bütçeyi
+    kullanabilir. hold: bu öncelik ve sonrası gönderilmez (haftalık özet bekleniyor).
+    """
+    ctx: dict[tuple[str, date], dict[str, Any]] = {}
+    liquid: dict[str, int | None] = {}
+    latest_map = latest_by_key()
+    reqs: list[dict[str, Any]] = []
+    skipped: list[str] = []
+    rest: list[dict[str, Any]] = []
+    total, stop = 0.0, False
+    for item in queue:
+        if stop or (hold is not None and item["prio"] >= hold):
+            rest.append(item)
+            continue
+        m, as_of, k = item["market"], date.fromisoformat(item["as_of"]), item["kind"]
+        if (m, as_of) not in ctx:
+            ctx[(m, as_of)] = us_market(as_of) if m == "abd" else bist_market(as_of)
+        if m not in liquid:
+            liquid[m] = _liquid_n(m)
         d = dossier(
             item["symbol"],
             item["role"],
             as_of,
+            market=m,
             weight=item.get("weight"),
-            previous=latest_map.get(item["symbol"]),
-            market_ctx=ctx,
-            liquid_n=liquid_n,
+            previous=latest_map.get(key(m, item["symbol"])),
+            market_ctx=ctx[(m, as_of)],
+            liquid_n=liquid[m],
         )
         if d is None:
             skipped.append(f"{item['symbol']}: taramada yok")
             continue
-        text = message_text(k, d)
         cfg = KINDS[k]
-        cost = worst_case(cfg["model"], cfg["max_tokens"], SYSTEM, text, cfg["batch"])
+        text = message_text(k, d)
+        cost = worst_case(cfg["model"], cfg["max_tokens"], system_for(k), text, cfg["batch"])
         if total + cost > budget:
-            skipped.append(f"{item['symbol']}: bütçe")
+            rest.append(item)
+            stop = waiting or bool(reqs)
             continue
         total += cost
-        cid = f"{k}-{i:03d}-" + re.sub(r"[^A-Za-z0-9_-]", "_", item["symbol"])[:40]
-        reqs.append(
-            {
-                "custom_id": cid,
-                "params": params(k, text),
-                "meta": {
-                    "cid": cid,
-                    "kind": k,
-                    "symbol": item["symbol"],
-                    "role": item["role"],
-                    "as_of": as_of.isoformat(),
-                    "price": d["screen"].get("close"),
-                    "spx": spx,
-                    "weight": item.get("weight"),
-                },
-            }
-        )
-    return reqs, skipped, total
+        cid = f"{k}-{len(reqs):03d}-" + re.sub(r"[^A-Za-z0-9_-]", "_", item["symbol"])[:40]
+        meta = {
+            "cid": cid,
+            "kind": k,
+            "market": m,
+            "symbol": item["symbol"],
+            "role": item["role"],
+            "as_of": item["as_of"],
+            "price": d["screen"].get("close")
+            or (d["prices"][-1]["close"] if d["prices"] else None),
+            "weight": item.get("weight"),
+            "week": item.get("week"),
+        }
+        if m == "abd":
+            meta["spx"] = sp500_level(as_of)
+        else:
+            meta["bench_level"] = (ctx[(m, as_of)].get("bist_ew") or {}).get("level")
+        reqs.append({"custom_id": cid, "params": params(k, text), "meta": meta, "cost": cost})
+    return reqs, skipped, total, rest
 
 
 # ------------------------------------------------------------------ Batch API
@@ -1037,18 +1660,27 @@ def _client() -> Any:
     return anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY, max_retries=3)
 
 
+def _counts(reqs: list[dict[str, Any]]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for r in reqs:
+        out[r["meta"]["kind"]] = out.get(r["meta"]["kind"], 0) + 1
+    return out
+
+
 def submit(
-    client: Any, kind: str, reqs: list[dict[str, Any]], reserved: float, as_of: date, now: datetime
+    client: Any, reqs: list[dict[str, Any]], reserved: float, now: datetime
 ) -> dict[str, Any]:
-    """Batch işini gönderir ve kaydeder. Günlük iş iki türü (gunluk, aday) birlikte taşır."""
+    """Batch işini gönderir ve kaydeder. Bir iş birden çok türü (ABD, BIST, haftalık) taşır."""
     batch = client.messages.batches.create(
         requests=[{"custom_id": r["custom_id"], "params": r["params"]} for r in reqs]
     )
     job = {
         "id": batch.id,
-        "kind": kind,
+        "kind": "toplu",
+        "batch": True,
+        "kinds": _counts(reqs),
         "day": ist_day(now),
-        "as_of": as_of.isoformat(),
+        "as_of": max(r["meta"]["as_of"] for r in reqs),
         "created_at": _iso(now),
         "status": "gönderildi",
         "reserved": round(reserved, 4),
@@ -1066,13 +1698,17 @@ def _prune(jobs: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
     return [j for j in jobs if j.get("status") == "gönderildi" or j.get("created_at", "") >= cutoff]
 
 
+def _is_batch(job: dict[str, Any]) -> bool:
+    return bool(job.get("batch") or KINDS.get(job.get("kind"), {}).get("batch"))
+
+
 def collect(client: Any, now: datetime | None = None) -> list[dict[str, Any]]:
     """Biten Batch işlerinin sonuçlarını sinyal kaydına yazar; işin gerçek maliyetini işler."""
     now = now or _now()
     jobs = _jobs()
     done = []
     for job in jobs:
-        if job.get("status") != "gönderildi" or not KINDS.get(job.get("kind"), {}).get("batch"):
+        if job.get("status") != "gönderildi" or not _is_batch(job):
             continue
         try:
             b = client.messages.batches.retrieve(job["id"])
@@ -1177,6 +1813,7 @@ def relook(
     cost = cost_of(getattr(msg, "model", None), msg.usage, batch=False)
     meta = {
         "cid": "1",
+        "market": "abd",
         "symbol": symbol,
         "role": role,
         "as_of": (live or {}).get("date") or as_of.isoformat(),
@@ -1222,18 +1859,18 @@ def relook_due(client: Any | None = None, now: datetime | None = None) -> list[d
         rl = state.get("relooks") if isinstance(state.get("relooks"), dict) else {}
         if rl.get("day") != day:
             rl = {"day": day, "done": []}
-        latest_map = latest_by_symbol()
+        latest_map = latest_by_key()
         for h in portfolio.load().holdings:
             if h.market != "abd" or len(rl["done"]) >= config.AI_MAX_RELOOKS:
                 continue
-            sig, q = latest_map.get(h.symbol), realtime.quote(h.symbol)
+            sig, q = latest_map.get(key("abd", h.symbol)), realtime.quote(h.symbol)
             if not sig or not q or str(q["date"]) <= str(sig.get("as_of")):
                 continue
             for t in crossed(sig, q["last"]):
-                key = f"{h.symbol}|{t['direction']}|{t['price']}"
-                if key in rl["done"] or len(rl["done"]) >= config.AI_MAX_RELOOKS:
+                tk = f"{h.symbol}|{t['direction']}|{t['price']}"
+                if tk in rl["done"] or len(rl["done"]) >= config.AI_MAX_RELOOKS:
                     continue
-                rl["done"].append(key)
+                rl["done"].append(tk)
                 state["relooks"] = rl
                 _write(STATE, state)
                 try:
@@ -1250,7 +1887,10 @@ def summary_input(week: str) -> dict[str, Any] | None:
     deep = {
         r["symbol"]: r
         for r in signals()
-        if r.get("kind") == "haftalik" and r.get("week") == week and r.get("role") != "aday"
+        if r.get("kind") == "haftalik"
+        and r.get("week") == week
+        and r.get("role") != "aday"
+        and (r.get("market") or "abd") == "abd"
     }
     if not deep:
         return None
@@ -1280,7 +1920,7 @@ def summary_input(week: str) -> dict[str, Any] | None:
         "week": week,
         "as_of": as_of,
         "positions": positions,
-        "market": market(date.fromisoformat(as_of)),
+        "market": us_market(date.fromisoformat(as_of)),
     }
 
 
@@ -1383,11 +2023,28 @@ def iso_week(d: date) -> str:
     return f"{y}-W{w:02d}"
 
 
+def _fmt(ds: dict[str, Any]) -> dict[str, Any]:
+    return {k: str(v) if v is not None else None for k, v in ds.items()}
+
+
+def _deep_open(queue: list[dict[str, Any]], jobs: list[dict[str, Any]]) -> bool:
+    """Haftalık derin analizde portföy hissesi sırada ya da sonucu bekleniyor mu?"""
+
+    def deep(i: dict[str, Any]) -> bool:
+        return i.get("kind") == "haftalik" and i.get("role") != "aday"
+
+    return any(deep(i) for i in queue) or any(
+        j.get("status") == "gönderildi" and any(deep(m) for m in (j.get("items") or {}).values())
+        for j in jobs
+    )
+
+
 def run(
     client: Any | None = None, now: datetime | None = None, dry: bool = False
 ) -> dict[str, Any]:
-    """Zamanlanmış görev: sonuçları toplar; yeni veri günü geldiyse günlük işi, Pazar günü
-    haftalık işi gönderir; haftalık sonuçlar geldiyse portföy özetini yazdırır."""
+    """Zamanlanmış görev: sonuçları toplar; yeni veri günü geldiyse (ABD, BIST) ve Pazar günü
+    (haftalık) işleri kuyruğa ekler; haftalık portföy sonuçları geldiyse özeti yazdırır;
+    kuyruktan bugünkü bütçeye sığanları tek Batch işiyle gönderir."""
     now = now or _now()
     out: dict[str, Any] = {"note": NOTE}
     if not dry and not config.ANTHROPIC_API_KEY:
@@ -1401,88 +2058,112 @@ def run(
                 {"id": j["id"], "kind": j["kind"], "cost": j["cost"], "outcome": j.get("outcome")}
                 for j in collect(client, now)
             ]
-        ds = data_status(now)
-        out["data"] = {k: str(v) if v is not None else None for k, v in ds.items()}
-        if not ds["fresh"]:
+        ds = {m: data_status(now, m) for m in MARKETS}
+        out["data"], out["data_bist"] = _fmt(ds["abd"]), _fmt(ds["bist"])
+        if not any(x["fresh"] for x in ds.values()):
             # Veri çekme anahtarları girilmemiş olabilir (ADR-040 Engeller 1): sinyal üretilmez
             return {**out, "status": "veri eski"}
         if not dry and config.AI_DAILY_BUDGET_USD <= 0:
             return {**out, "status": "bütçe kapalı"}
         state = _read(STATE, {})
-        as_of: date = ds["as_of"]
         today = now.astimezone(IST).date()
-        day = ist_day(now)
-        budget = remaining(day) if not dry else float("inf")
-        week = iso_week(today)
-        todo = []
-        if dry or state.get("daily_as_of") != as_of.isoformat():
-            todo.append("gunluk")
-        if dry or (today.weekday() == 6 and state.get("weekly_week") != week):
-            todo.append("haftalik")
-        out["submitted"], out["skipped"] = [], []
-        for kind in todo:
-            items = plan(kind, as_of, state, today)
-            reqs, skipped, reserved = build_requests(items, kind, as_of, budget)
-            out["skipped"] += skipped
-            if dry:
-                out["submitted"].append(
-                    {
-                        "kind": kind,
-                        "symbols": [r["meta"]["symbol"] for r in reqs],
-                        "worst_case_usd": round(reserved, 3),
-                    }
-                )
-                continue
-            if reqs:
-                if kind == "haftalik":
-                    for r in reqs:
-                        r["meta"]["week"] = week
-                job = submit(client, kind, reqs, reserved, as_of, now)
-                budget -= reserved
-                out["submitted"].append(
-                    {"id": job["id"], "kind": kind, "n": len(reqs), "reserved": job["reserved"]}
-                )
-            if reqs or not any(x.endswith(": bütçe") for x in skipped):
-                # Bütçe yüzünden hiçbir şey gönderilemediyse gün işlenmiş sayılmaz
-                if kind == "gunluk":
-                    state["daily_as_of"] = as_of.isoformat()
-                    state["top"] = {"as_of": as_of.isoformat(), "symbols": top_candidates()}
-                else:
-                    state["weekly_week"] = week
-                _write(STATE, state)
-        if (
-            not dry
-            and state.get("weekly_week")
-            and state.get("summary_week") != state["weekly_week"]
-        ):
-            wk = state["weekly_week"]
-            pending = [
-                j for j in _jobs() if j["kind"] == "haftalik" and j["status"] == "gönderildi"
-            ]
-            if not pending:
+        day, week = ist_day(now), iso_week(today)
+        new: list[dict[str, Any]] = []
+        if ds["abd"]["fresh"]:
+            a: date = ds["abd"]["as_of"]
+            if dry or state.get("daily_as_of") != a.isoformat():
+                new += plan("gunluk", a, state, today)
+                state["daily_as_of"] = a.isoformat()
+                state["top"] = {"as_of": a.isoformat(), "symbols": top_candidates()}
+            if today.weekday() == 6 and (dry or state.get("weekly_week") != week):
+                new += [{**i, "week": week} for i in plan("haftalik", a, state, today)]
+                state["weekly_week"] = week
+        if ds["bist"]["fresh"]:
+            b: date = ds["bist"]["as_of"]
+            if dry or state.get("bist_as_of") != b.isoformat():
+                new += plan_bist(b, today)
+                state["bist_as_of"] = b.isoformat()
+        queue = merge_queue(state.get("queue") or [], new, week)
+        if dry:
+            return {**out, **_dry(queue, day), "status": "kuru"}
+        jobs = _jobs()
+        waiting = any(j.get("status") == "gönderildi" and _is_batch(j) for j in jobs)
+        hold = None
+        wk = state.get("weekly_week")
+        if wk and state.get("summary_week") != wk:
+            if _deep_open(queue, jobs):
+                hold = SUMMARY_PRIO  # adaylar ve BIST 100 portföy özetinden sonra
+            else:
                 out["summary"] = weekly_summary(client, wk, now)
-                if out["summary"]["status"] not in ("bütçe",):
+                if out["summary"]["status"] != "bütçe":
                     state["summary_week"] = wk
-                    _write(STATE, state)
-        out["spent_today"] = round(spent(day), 4) if not dry else None
+                elif waiting:
+                    hold = SUMMARY_PRIO
+        reqs, skipped, reserved, rest = pick(queue, remaining(day), waiting, hold)
+        out["skipped"], out["submitted"] = skipped, []
+        if reqs:
+            job = submit(client, reqs, reserved, now)
+            out["submitted"].append(
+                {
+                    "id": job["id"],
+                    "n": len(reqs),
+                    "kinds": job["kinds"],
+                    "reserved": job["reserved"],
+                }
+            )
+        state["queue"] = rest
+        _write(STATE, state)
+        out["queued"] = len(rest)
+        out["spent_today"] = round(spent(day), 4)
         return {**out, "status": "tamam"}
+
+
+def _dry(queue: list[dict[str, Any]], day: str) -> dict[str, Any]:
+    """Kuru çalıştırma: kuyruğun tamamı türlere göre en kötü maliyetiyle ve bugünkü kalan
+    bütçeyle şimdi gönderilecek ilk iş."""
+    reqs, skipped, _, _ = pick(queue, float("inf"), waiting=False)
+    plans: dict[str, dict[str, Any]] = {}
+    for r in reqs:
+        k = r["meta"]["kind"]
+        e = plans.setdefault(k, {"kind": k, "symbols": [], "worst_case_usd": 0.0})
+        e["symbols"].append(r["meta"]["symbol"])
+        e["worst_case_usd"] += r["cost"]
+    for e in plans.values():
+        e["worst_case_usd"] = round(e["worst_case_usd"], 3)
+    left = max(config.AI_DAILY_BUDGET_USD - spent(day), 0.0)
+    first, total = [], 0.0
+    for r in reqs:
+        if total + r["cost"] > left:
+            break
+        total += r["cost"]
+        first.append(f"{r['meta']['market']}:{r['meta']['symbol']}")
+    return {
+        "plan": list(plans.values()),
+        "skipped": skipped,
+        "first_batch": {"symbols": first, "worst_case_usd": round(total, 3), "budget_left": left},
+    }
 
 
 def status(now: datetime | None = None) -> dict[str, Any]:
     now = now or _now()
     day = ist_day(now)
     jobs = _jobs()
-    ds = data_status(now)
+    state = _read(STATE, {})
+    queue = state.pop("queue", None) or []
+    by_kind: dict[str, int] = {}
+    for i in queue:
+        by_kind[i.get("kind", "?")] = by_kind.get(i.get("kind", "?"), 0) + 1
     return {
         "configured": bool(config.ANTHROPIC_API_KEY),
         "budget_usd": config.AI_DAILY_BUDGET_USD,
         "spent_today": round(spent(day, jobs), 4),
         "pending": [j["id"] for j in jobs if j.get("status") == "gönderildi"],
-        "data": {k: str(v) if v is not None else None for k, v in ds.items()},
-        "state": _read(STATE, {}),
+        "queue": by_kind,
+        "data": {m: _fmt(data_status(now, m)) for m in MARKETS},
+        "state": state,
         "latest": {
-            s: {k: r.get(k) for k in ("as_of", "signal", "confidence", "kind")}
-            for s, r in sorted(latest_by_symbol().items())
+            k: {f: r.get(f) for f in ("as_of", "signal", "confidence", "kind")}
+            for k, r in sorted(latest_by_key().items())
         },
     }
 
