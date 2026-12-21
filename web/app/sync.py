@@ -62,7 +62,14 @@ TABLES: dict[str, str] = {
         "'SalesRevenueNet', 'NetIncomeLoss', 'OperatingIncomeLoss', "
         "'NetCashProvidedByUsedInOperatingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment', "
         "'StockholdersEquity', 'Assets', 'LongTermDebtNoncurrent', "
-        "'CashAndCashEquivalentsAtCarryingValue') GROUP BY 1, 2, 3"
+        "'CashAndCashEquivalentsAtCarryingValue', "
+        # IFRS ile raporlayan 20-F şirketleri (NBIS vb., ADR-041)
+        "'Revenue', 'RevenueFromContractsWithCustomers', 'ProfitLossFromOperatingActivities', "
+        "'ProfitLossAttributableToOwnersOfParent', 'ProfitLoss', "
+        "'CashFlowsFromUsedInOperatingActivities', "
+        "'PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities', "
+        "'EquityAttributableToOwnersOfParent', 'Equity', 'CashAndCashEquivalents', "
+        "'NoncurrentPortionOfNoncurrentBorrowings') GROUP BY 1, 2, 3"
     ),
     "cpi": f"SELECT date, index_level FROM {C}.silver.cpi_monthly WHERE index_type = 'tufe'",
     "usdtry": f"SELECT date, mid FROM {C}.silver.fx_daily WHERE currency = 'USD'",

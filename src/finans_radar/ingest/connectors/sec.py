@@ -58,6 +58,28 @@ CONCEPTS: dict[str, tuple[str, ...]] = {
         "PaymentsForRepurchaseOfCommonStock",
         "CommonStockDividendsPerShareDeclared",
     ),
+    # 20-F veren yabancı şirketler (NBIS vb.) IFRS ile raporlar; us-gaap alanları boş kalır (ADR-041)
+    "ifrs-full": (
+        "Revenue",
+        "RevenueFromContractsWithCustomers",
+        "GrossProfit",
+        "ProfitLossFromOperatingActivities",
+        "ProfitLoss",
+        "ProfitLossAttributableToOwnersOfParent",
+        "BasicEarningsLossPerShare",
+        "DilutedEarningsLossPerShare",
+        "Assets",
+        "CurrentAssets",
+        "Liabilities",
+        "CurrentLiabilities",
+        "Equity",
+        "EquityAttributableToOwnersOfParent",
+        "CashAndCashEquivalents",
+        "NoncurrentPortionOfNoncurrentBorrowings",
+        "LongtermBorrowings",
+        "CashFlowsFromUsedInOperatingActivities",
+        "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+    ),
     "dei": ("EntityCommonStockSharesOutstanding",),
 }
 

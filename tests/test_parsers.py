@@ -262,6 +262,29 @@ def test_sec_companyfacts_and_latest_filing():
     assert sec.latest_periodic_filing(subs) == "y"
 
 
+def test_sec_companyfacts_reads_ifrs_filers():
+    """20-F veren IFRS şirketinin (NBIS benzeri) kalemleri ifrs-full'den okunur."""
+    item = {"start": "2025-01-01", "end": "2025-12-31", "accn": "b1", "fy": 2025, "fp": "FY",
+            "form": "20-F", "filed": "2026-04-01"}  # fmt: skip
+    payload = {
+        "cik": 1513845,
+        "entityName": "Nebius Group N.V.",
+        "facts": {
+            "ifrs-full": {
+                "Revenue": {"units": {"USD": [{**item, "val": 500.0}]}},
+                "ProfitLossAttributableToOwnersOfParent": {
+                    "units": {"USD": [{**item, "val": -50.0}]}
+                },
+                "SomethingElse": {"units": {"USD": [{**item, "val": 1.0}]}},
+            }
+        },
+    }
+    df = sec.parse_companyfacts(payload, "NBIS")
+    assert set(df["taxonomy"]) == {"ifrs-full"}
+    assert set(df["concept"]) == {"Revenue", "ProfitLossAttributableToOwnersOfParent"}
+    assert df.loc[df["concept"] == "Revenue", "value"].iloc[0] == 500.0
+
+
 def test_massive_grouped():
     payload = {
         "results": [

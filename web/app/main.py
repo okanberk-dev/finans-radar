@@ -699,16 +699,19 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         raise HTTPException(404, f"{symbol} bulunamadı")
     fundamentals = []
     if _need("kap_fundamentals"):
-        fundamentals = db.rows(
-            """
+        fundamentals = [
+            FactRow(r)
+            for r in db.rows(
+                """
             SELECT * FROM (
               SELECT *, row_number() OVER (PARTITION BY report_end
                 ORDER BY (consolidation = 'Konsolide') DESC, publish_ts DESC) rn
               FROM kap_fundamentals WHERE symbol = ?)
             WHERE rn = 1 ORDER BY report_end
             """,
-            [symbol],
-        )
+                [symbol],
+            )
+        ]
     actions = db.rows(
         "SELECT date, close FROM bist_prices WHERE symbol = ? AND corporate_action_day "
         "ORDER BY date DESC LIMIT 40",
@@ -842,24 +845,42 @@ def us_list(request: Request, q: str = "") -> HTMLResponse:
     )
 
 
+# Öncelik sırasıyla: us-gaap, ardından 20-F veren IFRS şirketlerinin ifrs-full karşılığı (ADR-041)
 SEC_LABELS = {
     "revenue": (
         "Revenues",
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "SalesRevenueNet",
+        "Revenue",
+        "RevenueFromContractsWithCustomers",
     ),
-    "net_income": ("NetIncomeLoss",),
-    "operating_income": ("OperatingIncomeLoss",),
-    "cfo": ("NetCashProvidedByUsedInOperatingActivities",),
-    "capex": ("PaymentsToAcquirePropertyPlantAndEquipment",),
-    "equity": ("StockholdersEquity",),
+    "net_income": ("NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "ProfitLoss"),
+    "operating_income": ("OperatingIncomeLoss", "ProfitLossFromOperatingActivities"),
+    "cfo": ("NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"),
+    "capex": (
+        "PaymentsToAcquirePropertyPlantAndEquipment",
+        "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+    ),
+    "equity": ("StockholdersEquity", "EquityAttributableToOwnersOfParent", "Equity"),
     "assets": ("Assets",),
-    "lt_debt": ("LongTermDebtNoncurrent",),
-    "cash": ("CashAndCashEquivalentsAtCarryingValue",),
+    "lt_debt": ("LongTermDebtNoncurrent", "NoncurrentPortionOfNoncurrentBorrowings"),
+    "cash": ("CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents"),
 }
 
 
-def sec_history(ticker: str) -> list[dict]:
+class FactRow(dict):
+    """Temel veri satırı: kayıtta olmayan alan None döner.
+
+    Şablon `f.net_income / f.revenue` gibi işlemler yapar; düz sözlükte eksik anahtar Jinja'da
+    Undefined olur ve işlemde UndefinedError ile sayfa 500 verir (/abd/NBIS: IFRS şirketinde
+    net_income hiç yoktu). Eksik alan '–' olarak görünür.
+    """
+
+    def __missing__(self, key: str) -> None:
+        return None
+
+
+def sec_history(ticker: str) -> list[FactRow]:
     if not _need("sec_annual"):
         return []
     facts = db.rows(
@@ -867,13 +888,14 @@ def sec_history(ticker: str) -> list[dict]:
         "WHERE ticker = ?",
         [ticker],
     )
-    by_year: dict[int, dict[str, Any]] = {}
+    by_year: dict[int, FactRow] = {}
     for key, concepts in SEC_LABELS.items():
         for concept in concepts:  # öncelik sırası: ilk bulunan kavram
             for f in facts:
-                if f["concept"] == concept:
-                    row = by_year.setdefault(f["year"], {"year": f["year"]})
-                    row.setdefault(key, f["value"])
+                if f["concept"] == concept and f["year"] is not None:
+                    row = by_year.setdefault(f["year"], FactRow({"year": f["year"]}))
+                    if row.get(key) is None:
+                        row[key] = f["value"]
     return [by_year[y] for y in sorted(by_year)]
 
 
