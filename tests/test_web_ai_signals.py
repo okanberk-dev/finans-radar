@@ -711,8 +711,11 @@ def test_web_task_file_lists_runnable_commands():
     assert {"portfoy-bildirim", "seans-ici-fiyat", "claude-sinyal"} <= {t["name"] for t in tasks}
     for t in tasks:
         assert len(t["cron"].split()) == 5 and t["timeout"] > 0
-        module = t["command"].removeprefix("python -m ")
-        assert callable(importlib.import_module(module).main)
+        module = t["command"].removeprefix("python -m ").split()[0]
+        mod = importlib.import_module(module)
+        if not hasattr(mod, "main"):  # paket: python -m paket -> paket/__main__.py
+            mod = importlib.import_module(f"{module}.__main__")
+        assert callable(mod.main)
 
 
 def test_realtime_task_asks_for_relook_and_survives_errors(ai_dir, monkeypatch, capsys):
@@ -874,7 +877,7 @@ def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
 
 
 def test_portfolio_weight_uses_whole_portfolio_and_unscreened_holdings(ai_dir, monkeypatch):
-    """SNDK %26,5 iken sinyalde %58,2 yazıyordu: fiyat geçmişi olmayan IONQ ve ANT paydadan
+    """Ağırlık sinyalde olduğundan yüksek yazıyordu: fiyat geçmişi olmayan pozisyonlar paydadan
     düşüyordu. Ağırlık portföy sayfasıyla aynı olmalı; taramada olmayan pozisyon da sinyal alır."""
     hist = portfolio.history("abd", "U001")
     close, day = hist[-1]["c"], hist[-1]["d"]
@@ -883,20 +886,20 @@ def test_portfolio_weight_uses_whole_portfolio_and_unscreened_holdings(ai_dir, m
             [
                 {"symbol": "U001", "market": "abd", "qty": 10},
                 # taramada ve fiyat verisinde yok: elle girilen fiyatla değer taşır
-                {"symbol": "IONQ", "market": "abd", "qty": 10, "price": close, "price_date": "2026-12-18"},
-                {"symbol": "ANT", "market": "abd", "qty": 20, "price": close, "price_date": "2026-12-18"},
+                {"symbol": "KLMN", "market": "abd", "qty": 10, "price": close, "price_date": "2026-12-18"},
+                {"symbol": "FGHI", "market": "abd", "qty": 20, "price": close, "price_date": "2026-12-18"},
             ]
         )
     )  # fmt: skip
     items = {i["symbol"]: i for i in ai._portfolio_items(day)}
     assert items["U001"]["weight"] == pytest.approx(0.25, abs=1e-4)  # 10 / (10 + 10 + 20)
-    assert items["ANT"]["weight"] == pytest.approx(0.5, abs=1e-4)
+    assert items["FGHI"]["weight"] == pytest.approx(0.5, abs=1e-4)
     page = portfolio.view(today=day)
     assert {p["symbol"]: round(p["weight"], 4) for p in page["held"]} == {
         k: round(v["weight"], 4) for k, v in items.items()
     }
     # taramada olmayan portföy hissesi: fiyat geçmişi varsa asgari veri dosyası, yoksa atlanır
-    assert ai.dossier("IONQ", "portföy", day) is None
+    assert ai.dossier("KLMN", "portföy", day) is None
     assert ai.dossier("YOKYOK", "aday", day) is None
     monkeypatch.setattr(ai, "screen_row", lambda s, m="abd": None if s == "U001" else {})
     d = ai.dossier("U001", "portföy", day, weight=0.25)
@@ -907,13 +910,13 @@ def test_portfolio_weight_uses_whole_portfolio_and_unscreened_holdings(ai_dir, m
     assert ai.dossier("U001", "aday", day) is None  # aday için tarama satırı şart
     reqs, skipped, _, _ = ai.pick(
         [
-            {"symbol": "IONQ", "market": "abd", "role": "portföy", "kind": "gunluk",
+            {"symbol": "KLMN", "market": "abd", "role": "portföy", "kind": "gunluk",
              "as_of": day.isoformat(), "prio": 0, "seq": 0, "weight": 0.25},
         ],
         budget=5.0,
         waiting=False,
     )  # fmt: skip
-    assert not reqs and skipped == ["IONQ: fiyat verisi yok"]
+    assert not reqs and skipped == ["KLMN: fiyat verisi yok"]
 
 
 def test_spend_survives_restart_and_reserve_becomes_actual(ai_dir):

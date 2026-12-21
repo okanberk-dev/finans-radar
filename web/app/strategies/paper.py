@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -130,6 +130,43 @@ def _entry_close_utc(day: date, market: R.Market) -> datetime:
     return local.astimezone(UTC)
 
 
+# BIST'in sabit tarihli resmî tatilleri (ay, gün). Dini bayramlar her yıl kayar, kodda yok:
+# tahmin en kötü durumda bir bayram gününü işlem günü sayar, yani son tarihi erken koyar
+# (kayıt "geç" görünür, karneye haksız yere girmez). Gerçek gün veriye gelince yeniden hesaplanır.
+BIST_FIXED_HOLIDAYS = {(1, 1), (4, 23), (5, 1), (5, 19), (7, 15), (8, 30), (10, 29)}
+
+
+def is_session(market: str, day: date) -> bool:
+    """Takvim tahmini: ABD'de NYSE tatilleri kodda (realtime), BIST'te hafta içi ve sabit tatiller."""
+    if market == "abd":
+        from .. import realtime
+
+        return realtime.is_trading_day(day)
+    return day.weekday() < 5 and (day.month, day.day) not in BIST_FIXED_HOLIDAYS
+
+
+def next_session(market: str, day: date, n: int = 1) -> date:
+    """`day`'den sonraki n. işlem günü (takvim tahmini)."""
+    d = day
+    while n > 0:
+        d += timedelta(days=1)
+        if is_session(market, d):
+            n -= 1
+    return d
+
+
+def entry_due(market: str, day: date, known_entry: date | None) -> datetime:
+    """Kaydın yazılmış olması gereken son an: işlem gününün (sinyal gününden sonraki ilk işlem
+    günü) kapanışı, UTC.
+
+    İşlem günü fiyat verisinde henüz yoksa (veri günü ilerlemeden yazılan kayıt) takvimden
+    tahmin edilir. Eskiden bu durumda son tarih boş kalıyor ve kayıt geç yazılmış olsa da
+    "bekliyor" sayılıyordu (2026-12-21: 17.12 verisi 21.12'de yazıldı, 'late: 0' göründü).
+    """
+    entry = known_entry or next_session(market, day, R.LAG)
+    return _entry_close_utc(entry, R.MARKETS[market])
+
+
 def score(con: duckdb.DuckDBPyConnection, data_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """Kayıtlı sinyalleri puanlar: karne (strateji × pazar × frekans × ufuk × yön) ve hisse
     başına özet. Kayıt yoksa boş döner."""
@@ -160,7 +197,7 @@ def score(con: duckdb.DuckDBPyConnection, data_dir: Path) -> dict[str, list[dict
             """
         ).fetchall()
         con.execute(f"CREATE OR REPLACE TABLE due_{m} (d DATE, due TIMESTAMPTZ)")
-        rows = [(d, _entry_close_utc(e, mk)) for d, e in entries if e is not None]
+        rows = [(d, entry_due(m, d, e)) for d, e in entries]
         if rows:
             con.executemany(f"INSERT INTO due_{m} VALUES (?, ?)", rows)
         # Yalnızca kayıtlı hisselerin kayıt başlangıcından sonraki fiyatları (küçük tablo)
@@ -264,7 +301,7 @@ def score(con: duckdb.DuckDBPyConnection, data_dir: Path) -> dict[str, list[dict
         """
         SELECT p.strategy, p.market, count(*) AS logged, min(p.date) AS first, max(p.date) AS last,
                count(*) FILTER (WHERE p.due IS NOT NULL AND p.logged_at >= p.due) AS late,
-               count(*) FILTER (WHERE p.due IS NULL) AS waiting
+               count(*) FILTER (WHERE p.d_in IS NULL) AS waiting
         FROM pscored p WHERE p.in_universe GROUP BY 1, 2
         """,
     )
