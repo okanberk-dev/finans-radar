@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 
 from .. import config
 from . import build as B
-from . import diagnose, paper
+from . import diagnose
 from . import registry as R
 
 log = logging.getLogger(__name__)
@@ -29,13 +29,8 @@ log = logging.getLogger(__name__)
 NOTE = "Mekanik kural çıktısıdır, tarama sinyalidir; yatırım tavsiyesi değildir. Geçmiş performans geleceği göstermez."
 MARKET_LABELS = {"bist": "BIST", "abd": "ABD"}
 BENCH_LABELS = {"bist": "BIST eşit ağırlıklı 100 sepeti", "abd": "ABD eşit ağırlıklı 500 sepeti"}
-PERIOD_LABELS = {
-    "secim": "Seçim dönemi (2005–2023)",
-    "test": "Test dönemi (2024 ve sonrası)",
-    "son5": "Son 5 yıl",
-    "tum": "Tümü",
-}
 AI_WAIT_SECONDS = 3.0
+BACKED = ("kanit", "zayif")  # ekranda öne çıkan, geçmişte en az zayıf kanıtı olan kurallar
 # Karşılaştırma listesinin sırası: önce kanıtı en güçlü olan
 STATUS_ORDER = ("kanit", "zayif", "yaramadi", "yetersiz", "veri_yok", "beklemede", "ileriye")
 IST = ZoneInfo("Europe/Istanbul")
@@ -223,48 +218,43 @@ def _names(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ve " + names[-1]
 
 
-def verdict(market: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Karşılaştırma sayfasının başındaki tek cümlelik sonuç ve durum sayıları."""
+def verdict(market: str, rows: list[dict[str, Any]]) -> dict[str, str]:
+    """Karşılaştırma sayfasının başındaki sonuç: durumların söylediğinden iyimser olamaz."""
     where = {"bist": "BIST'te", "abd": "ABD'de"}[market]
     by: dict[str, list[str]] = defaultdict(list)
     for r in rows:
-        by[r["status"]].append(r["name"])
+        by[r["status"]].append(r["short"])
     if by["kanit"]:
-        n = len(by["kanit"])
-        title = f"{where} {n} kural geçmişte kanıt eşiğini geçti"
-        text = f"{_names(by['kanit'])}. Yine de geçmiş sonuç gelecek için söz vermez."
-    elif by["zayif"]:
-        title = f"{where} hiçbir kural kanıt eşiğini geçemedi"
-        text = (
-            f"En yakını: {_names(by['zayif'])}. Ortalama farkı artı, ama bu kadarı şansla da "
-            "çıkabilir."
-        )
-    elif by["yaramadi"]:
-        title = f"{where} hiçbir kural işe yaradığını gösteremedi"
-        text = "Test edilen kurallar maliyetten sonra piyasayı anlamlı bir farkla geçemedi."
-    else:
-        title = f"{where} karar için henüz yeterli veri yok"
-        text = "Eksik verinin nedeni her kuralın satırında yazıyor."
-    counts = [
-        {"key": k, "label": R.STATUS[k][0], "tone": R.STATUS[k][1], "n": len(by[k])}
-        for k in STATUS_ORDER
-        if by[k]
-    ]
-    return {"title": title, "text": text, "counts": counts}
+        return {
+            "title": f"{where} {len(by['kanit'])} kural geçmişte işe yaradı",
+            "text": f"{_names(by['kanit'])}. Geçmiş sonuç gelecek için söz vermez.",
+        }
+    if by["zayif"]:
+        return {
+            "title": f"{where} işe yaradığı kesin olan kural yok",
+            "text": f"En yakını: {_names(by['zayif'])}. Ortalamaları piyasanın önünde, ama fark "
+            "şansla da açıklanabilir.",
+        }
+    if by["yaramadi"]:
+        return {
+            "title": f"{where} hiçbir kural işe yaramadı",
+            "text": "Test edilen kurallar maliyetten sonra piyasayı anlamlı bir farkla geçemedi.",
+        }
+    return {"title": f"{where} karar için henüz yeterli veri yok", "text": ""}
 
 
 def card_summary(rows: list[dict[str, Any]]) -> str:
-    """Hisse kartının başındaki cümle: bugünkü AL/SAT sinyallerinin geçmişi ne kadar güçlü."""
-    active = [r for r in rows if r["signal"] in ("AL", "SAT")]
-    if not active:
-        return "Bugün AL ya da SAT diyen kural yok."
-    strong = [r["name"] for r in active if r["status"] == "kanit"]
-    weak = [r["name"] for r in active if r["status"] == "zayif"]
-    if strong:
-        return f"Geçmiş kanıtı güçlü olan: {_names(strong)}."
-    if weak:
-        return f"AL ya da SAT diyenlerin hiçbirinin kanıtı güçlü değil; en yakını {_names(weak)}."
-    return "AL ya da SAT diyen kuralların hiçbiri geçmişte işe yaradığını gösteremedi."
+    """Hisse kartının tek cümlesi: kanıtı olan kurallar bugün ne diyor, ne kadar güvenilir."""
+    backed = [r for r in rows if r["status"] in BACKED]
+    if not backed:
+        return "Bu pazarda geçmişte işe yaradığı gösterilebilen kural yok."
+    says = [r for r in backed if r["signal"] in ("AL", "SAT")]
+    if not says:
+        return "Geçmişte kanıtı olan kurallar bugün AL ya da SAT demiyor."
+    text = ", ".join(f"{r['short']} {r['signal']}" for r in says) + " diyor"
+    if any(r["status"] == "kanit" for r in says):
+        return text + "."
+    return text + "; geçmiş kanıtı zayıf, tek başına gerekçe sayılmaz."
 
 
 # ------------------------------------------------------------------ hisse kartı
@@ -286,8 +276,6 @@ def _card(market: str, symbol: str) -> dict[str, Any]:
         return out
     latest = _index("strat_latest", ("strategy", "market", "symbol"))
     karne = _index("strat_karne", ("strategy", "market", "h", "side", "period"))
-    stock = _index("strat_stock", ("strategy", "market", "symbol", "period"))
-    live = _index("strat_paper_karne", ("strategy", "market", "freq", "h", "side"))
     news = _index(B.NEWS, ("strategy", "market", "symbol"))  # haber_llm (app.news_llm)
     in_uni = None
     for key, st in R.STRATEGIES.items():
@@ -300,99 +288,104 @@ def _card(market: str, symbol: str) -> dict[str, Any]:
         signal = sig["signal"] if sig else None
         side = signal if signal in ("AL", "SAT") else "ALL"
         k = karne.get((key, market, R.PRIMARY_H, side, "son5"))
-        own = stock.get((key, market, symbol, "son5"))
-        lv = live.get((key, market, "gunluk", R.PRIMARY_H, "ALL"))
         if sig and in_uni is None:
             in_uni = bool(sig.get("in_universe"))
         out["rows"].append(
             {
                 "key": key,
-                "name": st.name,
                 "short": st.short,
-                "rule": st.rule,
                 "signal": signal,
                 "tone": R.TONES.get(signal or "", ""),
                 "why": explain(key, sig) if sig else why_none(key, market),
-                "meaning": (st.al if signal == "AL" else st.sat if signal == "SAT" else ""),
                 "status": status,
                 "status_label": R.STATUS[status][0],
                 "status_tone": R.STATUS[status][1],
                 "record": record_text(k, side) if st.backtest else st.evidence,
                 "k": k,
-                "own": own,
-                "live": lv,
-                "date": _day(sig.get("date")) if sig else None,
             }
         )
     out["in_universe"] = in_uni
-    # Sinyal verenler listelenir; vermeyenler nedenleriyle altta kısa bir satırdır
-    out["active"] = [r for r in out["rows"] if r["signal"]]
-    out["silent"] = [r for r in out["rows"] if not r["signal"]]
-    _bars(out["active"], "k")
+    # Öne çıkan: kanıtı olan ve bugün sinyal veren kurallar. Kanıtı olmayanlar kapalı listede;
+    # sinyal üretmeyenlerin nedeni ekranda değil `strateji` görevinin çıktısındadır.
+    out["backed"] = [r for r in out["rows"] if r["signal"] and r["status"] in BACKED]
+    out["other"] = [
+        r
+        for r in out["rows"]
+        if r["signal"] and r["status"] not in BACKED and r["key"] != "haber_llm"
+    ]
+    out["news"] = [
+        r for r in out["rows"] if r["key"] == "haber_llm" and r["signal"] in ("AL", "SAT")
+    ]
+    _bars(out["backed"], "k")
     out["summary"] = card_summary(out["rows"])
-    out["counts"] = {s: sum(1 for r in out["rows"] if r["signal"] == s) for s in R.SIGNALS}
     return out
 
 
 # ------------------------------------------------------------------ portföy kartı
 def _portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any]:
-    """Portföydeki her hisse için stratejilerin güncel sinyali (tablo)."""
+    """Portföydeki hisseler için kanıtı olan kuralların güncel sinyali, pazar pazar."""
     m = meta()
     out: dict[str, Any] = {
         "ready": bool(m) and not m.get("error"),
         "built_at": _ts(m.get("built_at")),
         "note": NOTE,
-        "rows": [],
-        "strategies": [],
+        "tables": [],
+        "without": [],
+        "news": [],
     }
     if not out["ready"] or not holdings:
         return out
     latest = _index("strat_latest", ("strategy", "market", "symbol"))
     news = _index(B.NEWS, ("strategy", "market", "symbol"))
-    keys = [
-        k for k, s in R.STRATEGIES.items() if s.backtest and (not s.fundamentals or R.FUNDAMENTALS)
-    ]
-    # Haber puanı geçmişte test edilmez; puanlayıcı açıkken ya da geçerli bir haber sinyali varken
-    # sütun olarak eklenir (durumu "Yalnızca ileriye dönük", kanıtlı oy sayısına girmez)
-    if "haber_llm" in R.STRATEGIES and (
-        config.NEWS_LLM_ENABLED or any(("haber_llm", m, s) in news for m, s in holdings)
-    ):
-        keys.append("haber_llm")
-    out["strategies"] = [
-        {"key": k, "short": R.STRATEGIES[k].short, "name": R.STRATEGIES[k].name} for k in keys
-    ]
-    for market, symbol in holdings:
-        cells = []
-        for k in keys:
-            sig = (news if k == "haber_llm" else latest).get((k, market, symbol))
-            ok = market in R.STRATEGIES[k].markets
-            st = status_of(k, market) if ok else None
-            cells.append(
+    for market, symbol in holdings:  # haber puanı geçmişte sınanmaz: tablodan ayrı, yalnızca AL/SAT
+        sig = news.get(("haber_llm", market, symbol))
+        if sig and sig["signal"] in ("AL", "SAT"):
+            out["news"].append(
                 {
-                    "key": k,
-                    "signal": sig["signal"] if sig else None,
-                    "tone": R.TONES.get(sig["signal"], "") if sig else "",
-                    "why": explain(k, sig) if sig else why_none(k, market),
-                    "na": not ok,
-                    "status": st,
-                    "status_label": R.STATUS[st][0] if st else "",
+                    "symbol": symbol,
+                    "href": f"/{market}/{symbol}#strateji",
+                    "signal": sig["signal"],
+                    "tone": R.TONES[sig["signal"]],
+                    "why": explain("haber_llm", sig),
                 }
             )
-        sigs = [c["signal"] for c in cells if c["signal"]]
-        # Kanıtı olan (kanıt var / zayıf) stratejilerin oyu ayrıca sayılır
-        backed = [c["signal"] for c in cells if c["signal"] and c["status"] in ("kanit", "zayif")]
-        out["rows"].append(
+    karne = _index("strat_karne", ("strategy", "market", "h", "side", "period"))
+    for market in R.MARKETS:
+        symbols = [s for mk, s in holdings if mk == market]
+        if not symbols:
+            continue
+        keys = [
+            k
+            for k, st in R.STRATEGIES.items()
+            if market in st.markets and status_of(k, market) in BACKED
+        ]
+        if not keys:
+            out["without"].append(MARKET_LABELS[market])
+            continue
+        rules = [
             {
-                "market": market,
-                "symbol": symbol,
-                "href": f"/{market}/{symbol}#strateji",
-                "cells": cells,
-                "al": sigs.count("AL"),
-                "sat": sigs.count("SAT"),
-                "backed_al": backed.count("AL"),
-                "backed_sat": backed.count("SAT"),
+                "key": k,
+                "short": R.STRATEGIES[k].short,
+                "k": karne.get((k, market, R.PRIMARY_H, "ALL", "son5")),
             }
-        )
+            for k in keys
+        ]
+        rows = []
+        for symbol in symbols:
+            cells = []
+            for k in keys:
+                sig = latest.get((k, market, symbol))
+                signal = sig["signal"] if sig else None
+                cells.append(
+                    {
+                        "key": k,
+                        "signal": signal,
+                        "tone": R.TONES.get(signal or "", ""),
+                        "why": explain(k, sig) if sig else why_none(k, market),
+                    }
+                )
+            rows.append({"symbol": symbol, "href": f"/{market}/{symbol}#strateji", "cells": cells})
+        out["tables"].append({"label": MARKET_LABELS[market], "rules": rules, "rows": rows})
     return out
 
 
@@ -414,122 +407,86 @@ def portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any] | None:
 
 
 # ------------------------------------------------------------------ karşılaştırma sayfası
-def compare(
-    market: str = "bist", h: int = R.PRIMARY_H, period: str = "secim", freq: str = "gunluk"
-) -> dict[str, Any]:
+def compare(market: str = "bist") -> dict[str, Any]:
+    """Karşılaştırma sayfası: seçim dönemi, birincil ufuk ve günlük canlı kayıt."""
     m = meta()
     market = market if market in R.MARKETS else "bist"
-    h = h if h in R.HORIZONS else R.PRIMARY_H
-    period = period if period in PERIOD_LABELS else "secim"
-    freq = freq if freq in paper.FREQS else "gunluk"
     ctx: dict[str, Any] = {
         "ready": bool(m) and market in (m.get("markets") or []),
         "error": m.get("error"),
         "market": market,
-        "h": h,
-        "period": period,
-        "freq": freq,
+        "h": R.PRIMARY_H,
         "markets": MARKET_LABELS,
-        "horizons": R.HORIZONS,
-        "periods": PERIOD_LABELS,
-        "freqs": paper.FREQ_LABELS,
-        "primary_h": R.PRIMARY_H,
         "bench": BENCH_LABELS[market],
-        "meta": m,
         "built_at": _ts(m.get("built_at")),
-        "data_day": _day((m.get("latest") or {}).get(market)),
         "holdout": R.HOLDOUT,
         "step": m.get("step") or R.STEP_DAYS,
         "note": NOTE,
         "cost": R.MARKETS[market].cost,
         "top": R.MARKETS[market].top,
         "trials": m.get("trials"),
-        "pbo": (m.get("pbo") or {}).get(market),
-        "rules": {
-            "t": R.RULE_T,
-            "dsr": R.RULE_DSR,
-            "weak_t": R.WEAK_T,
-            "dates": R.MIN_DATES,
-            "signals": R.MIN_SIGNALS,
-        },
-        "fundamentals": R.FUNDAMENTALS,
     }
     karne = _index("strat_karne", ("strategy", "market", "h", "side", "period"))
     live = _index("strat_paper_karne", ("strategy", "market", "freq", "h", "side"))
-    latest = _table("strat_latest") + _table(B.NEWS)
-    periods = _index("strat_curve_periods", ("strategy", "market", "period"))
-    logged = {
-        (r["strategy"], r["market"]): {
-            **r,
-            "first": _day(r.get("first")),
-            "last": _day(r.get("last")),
-        }
-        for r in ((m.get("paper") or {}).get("logged") or [])
-    }
-    today: dict[str, dict[str, int]] = defaultdict(lambda: {"AL": 0, "SAT": 0, "BEKLE": 0})
+    logged = [r for r in ((m.get("paper") or {}).get("logged") or []) if r["market"] == market]
+    today: dict[str, dict[str, int]] = defaultdict(lambda: {"AL": 0, "SAT": 0})
     picks: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for r in latest:
+    for r in _table("strat_latest") + _table(B.NEWS):
         if r["market"] != market or not r.get("in_universe"):
             continue
-        today[r["strategy"]][r["signal"]] = today[r["strategy"]].get(r["signal"], 0) + 1
+        count = today[r["strategy"]]  # yalnızca BEKLE varsa da satır 0 / 0 yazar
+        if r["signal"] in count:
+            count[r["signal"]] += 1
         if r["signal"] == "AL":
             picks[r["strategy"]].append(r)
     rows = []
-    cover = _coverage()
     for key, st in R.STRATEGIES.items():
         if market not in st.markets:
             continue
         status = status_of(key, market)
-        al = karne.get((key, market, h, "AL", period))
-        sat = karne.get((key, market, h, "SAT", period))
-        both = karne.get((key, market, h, "ALL", period))
-        sel = karne.get((key, market, R.PRIMARY_H, "ALL", "secim"))
         # Bugünkü AL'lar: kesitsel stratejide puan sırasıyla, diğerlerinde sembol sırasıyla
         hi = key in ("momentum", "karlilik", "bilanco_kaymasi", "tsmom", "trend", "haber_llm")
         best = sorted(
             picks.get(key, []),
             key=lambda r: -(r.get("score") or 0) if hi else (r.get("score") or 0),
         )[:8]
+        lv = live.get((key, market, "gunluk", R.PRIMARY_H, "ALL")) or {}
         rows.append(
             {
                 "key": key,
-                "name": st.name,
+                "short": st.short,
                 "rule": st.rule,
-                "family": st.family,
-                "source": st.source,
-                "evidence": st.evidence,
-                "backtest": st.backtest,
                 "status": status,
                 "status_label": R.STATUS[status][0],
                 "status_tone": R.STATUS[status][1],
-                "reason": (cover.get((key, market)) or {}).get("reason"),
-                "all": both,
-                "al": al,
-                "sat": sat,
-                "dsr": (sel or {}).get("dsr"),
-                "today": dict(today.get(key, {})),
+                "all": karne.get((key, market, R.PRIMARY_H, "ALL", "secim")),
+                "test": karne.get((key, market, R.PRIMARY_H, "ALL", "test")),
+                "live": lv if lv.get("n") else None,
+                "today": dict(today[key]) if key in today else None,
                 "picks": [{"symbol": r["symbol"], "why": explain(key, r)} for r in best],
-                "bases": periods.get((key, market, period)),
-                "live": {s: live.get((key, market, freq, h, s)) for s in ("ALL", "AL", "SAT")},
-                "logged": logged.get((key, market)),
             }
         )
     # Aynı durumdakiler arasında piyasaya göre farkı büyük olan önce
     rows.sort(
         key=lambda r: (STATUS_ORDER.index(r["status"]), -((r["all"] or {}).get("avg") or 0.0))
     )
-    _bars(rows, "all")
-    ctx["rows"] = rows
     ctx["verdict"] = verdict(market, rows)
-    ctx["scored_live"] = any((r["live"]["ALL"] or {}).get("n") for r in rows)
-    ctx["chart"] = _chart(market)
-    ctx["bench_bases"] = next((r["bases"] for r in rows if r["bases"]), None)
+    ctx["rows"] = [r for r in rows if r["status"] in (*BACKED, "yaramadi")]
+    ctx["waiting"] = [r for r in rows if r not in ctx["rows"]]
+    _bars(ctx["rows"], "all")
+    ctx["paper"] = {
+        "first": min((d for r in logged if (d := _day(r.get("first")))), default=None),
+        "logged": sum((r.get("logged") or 0) - (r.get("late") or 0) for r in logged),
+        "scored": sum(r["live"]["n"] for r in rows if r["live"]),
+    }
+    backed = [r["key"] for r in rows if r["status"] in BACKED]
+    ctx["chart"] = _chart(market, backed) if backed else None
     return ctx
 
 
-def _chart(market: str) -> dict[str, Any] | None:
-    """AL sepetlerinin ve ölçütün birikimli değeri (15 günlük örtüşmeyen pencereler)."""
-    rows = [r for r in _table("strat_curves") if r["market"] == market]
+def _chart(market: str, keys: list[str]) -> dict[str, Any] | None:
+    """Kanıtı olan kuralların AL sepeti ile ölçütün birikimli değeri (örtüşmeyen pencereler)."""
+    rows = [r for r in _table("strat_curves") if r["market"] == market and r["strategy"] in keys]
     if not rows:
         return None
     by: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -568,7 +525,7 @@ def _chart(market: str) -> dict[str, Any] | None:
         paths.append(
             {
                 "key": key,
-                "label": R.STRATEGIES[key].name + " (AL sepeti)",
+                "label": R.STRATEGIES[key].short,
                 "main": False,
                 "v": level(seq, "al"),
             }

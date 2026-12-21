@@ -3,7 +3,12 @@
 {% macro durum(label, tone) %}<span class="st-status {{ tone or 'none' }}">{{ label }}</span>{% endmacro %}
 
 {# İki basamakta sıfıra yuvarlanan fark ne yeşil ne kırmızıdır. #}
-{% macro fark(avg, bar) %}{% set avg = avg|round(4) if avg is not none else none %}<span class="st-diff"><span class="{{ avg|sign }}">{{ '+' if avg and avg > 0 }}{{ avg|pct(2) }}</span>
-  <i class="st-bar {{ avg|sign }}" style="--x:{{ bar or 0 }}" aria-hidden="true"></i></span>{% endmacro %}
+{% macro yuzde(avg) %}{% set v = avg|round(4) if avg is not none else none %}<span class="{{ v|sign }}">{{ '+' if v and v > 0 }}{{ v|pct(2) }}</span>{% endmacro %}
 
-{% macro olcu(ad, deger, ek='') %}<div><dt>{{ ad }}</dt><dd>{{ deger }}{% if ek %} <small>{{ ek }}</small>{% endif %}</dd></div>{% endmacro %}
+{% macro fark(avg, bar) %}<span class="st-diff">{{ yuzde(avg) }}
+  <i class="st-bar {{ (avg|round(4) if avg is not none else none)|sign }}" style="--x:{{ bar or 0 }}" aria-hidden="true"></i></span>{% endmacro %}
+
+{# Haber puanı (Claude): yalnızca geçerli AL ya da SAT varken görünür #}
+{% macro haber(rows) %}{% if rows %}<div class="st-news"><h3>Haberlerden</h3>{% for r in rows %}<p><span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span><span>{% if r.symbol %}<a class="sym" href="{{ r.href }}">{{ r.symbol }}</a> {% endif %}{{ r.why }}</span></p>{% endfor %}</div>{% endif %}{% endmacro %}
+
+{% macro alt(c) %}<p class="small muted st-gap">{{ c.note }}{% if c.built_at %} Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }}.{% endif %}</p>{% endmacro %}

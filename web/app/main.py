@@ -1272,19 +1272,9 @@ def strategy_page(request: Request, maliyet: str = "0.2", yil: str = "") -> HTML
 
 
 @app.get("/sinyaller", response_class=HTMLResponse)
-def signals_page(
-    request: Request,
-    pazar: str = "bist",
-    ufuk: str = "15",
-    donem: str = "secim",
-    siklik: str = "gunluk",
-) -> HTMLResponse:
+def signals_page(request: Request, pazar: str = "bist") -> HTMLResponse:
     """Strateji sinyalleri: stratejilerin karnesi yan yana (ADR-042; hazır tablolardan)."""
-    try:
-        h = int(ufuk)
-    except ValueError:
-        h = 15
-    return render(request, "sinyaller.html", **strategy_view.compare(pazar, h, donem, siklik))
+    return render(request, "sinyaller.html", **strategy_view.compare(pazar))
 
 
 @app.get("/senaryo", response_class=HTMLResponse)

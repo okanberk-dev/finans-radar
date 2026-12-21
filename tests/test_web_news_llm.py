@@ -599,11 +599,10 @@ def test_build_records_news_in_paper_log_and_cards_show_it(tmp_path, monkeypatch
     assert "haber puanı +0,80" in row["why"] and "Büyük sözleşme" in row["why"]
     assert "18.12.2026" in row["why"]
     assert all(r["key"] != "haber_llm" for r in view.card("abd", "U002")["rows"])
+    assert [r["signal"] for r in c["news"]] == ["AL"]
+    assert all(r["key"] != "haber_llm" for r in c["backed"] + c["other"])
     pf = view.portfolio_card([("abd", "U001"), ("abd", "U002")])
-    assert "haber_llm" in [s["key"] for s in pf["strategies"]]
-    cells = {c["key"]: c for c in pf["rows"][0]["cells"]}
-    assert cells["haber_llm"]["signal"] == "AL"
-    # puanlayıcı kapalı ve portföyde geçerli haber yoksa sütun yok
-    monkeypatch.setattr(config, "NEWS_LLM_ENABLED", False)
-    pf = view.portfolio_card([("abd", "U002")])
-    assert "haber_llm" not in [s["key"] for s in pf["strategies"]]
+    assert [(r["symbol"], r["signal"]) for r in pf["news"]] == [("U001", "AL")]
+    assert "Büyük sözleşme" in pf["news"][0]["why"]
+    # portföyde geçerli haber yoksa satır yok
+    assert not view.portfolio_card([("abd", "U002")])["news"]

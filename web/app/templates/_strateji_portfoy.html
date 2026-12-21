@@ -1,28 +1,27 @@
-{# Portföy sayfası: elde ve izlemedeki hisselerin strateji sinyalleri (ADR-042). base.html'den eklenir. #}
+{# Portföy sayfası: kanıtı olan kuralların eldeki ve izlemedeki hisselere sinyali (ADR-042). base.html'den eklenir. #}
+{% import "_strateji_parca.html" as st with context %}
 {% set c = strat_pf %}
 <section id="strateji" class="strat-card">
   <div class="sec-head"><div><h2>Strateji sinyalleri</h2>
-    <p>Portföydeki her hisse için bilinen yatırım kurallarının son kapanıştaki sinyali. Parlak rozet, geçmişte en az zayıf kanıtı olan kuraldan gelir; soluk yazı, işe yaradığını gösterememiş kuraldan.</p></div>
+    <p>{% if not c.ready %}Henüz hesaplanmadı.{% elif c.tables %}Geçmişte kanıtı olan kurallar hisseleriniz için bugün ne diyor?{% else %}Geçmişte işe yaradığı gösterilebilen kural yok; bu yüzden sinyal listelenmiyor.{% endif %}</p></div>
     <a href="/sinyaller">Kuralları karşılaştır</a></div>
-  {% if not c.ready %}
-  <p class="empty">Strateji sinyalleri henüz hesaplanmadı. Hesap, veri senkronundan sonra ayrı bir işte kendiliğinden yapılır.</p>
-  {% else %}
+  {% if c.ready %}
+  {% for t in c.tables %}
   <div class="panel flush table-wrap">
     <table class="data st-matrix">
-      <thead><tr><th class="l">Hisse</th>
-        {% for s in c.strategies %}<th title="{{ s.name }}">{{ s.short }}</th>{% endfor %}</tr></thead>
+      <thead><tr><th class="l">{{ t.label }}</th>
+        {% for r in t.rules %}<th>{{ r.short }}{% if r.k and r.k.n %}<small title="Son 5 yılda, piyasaya göre fark dahil {{ r.k.n|num(0) }} sinyal">{{ r.k.hit|pct(0) }} haklı, {{ st.yuzde(r.k.avg) }}</small>{% endif %}</th>{% endfor %}</tr></thead>
       <tbody>
-      {% for r in c.rows %}
-        <tr>
-          <td class="l"><a class="sym" href="{{ r.href }}">{{ r.symbol }}</a><small>{{ 'BIST' if r.market == 'bist' else 'ABD' }}</small></td>
-          {% for x in r.cells %}
-          <td>{% if x.na %}<span class="st-dash" title="Bu kural bu pazarda uygulanmıyor">–</span>{% elif x.signal in ('AL', 'SAT') %}<span class="{{ 'pf-verdict' if x.status in ('kanit', 'zayif') else 'st-faint' }} {{ x.tone }}" title="{{ x.why }}{% if x.status_label %}. Geçmiş kanıtı: {{ x.status_label }}{% endif %}">{{ x.signal }}</span>{% elif x.signal %}<span class="st-wait" title="{{ x.why }}">Bekle</span>{% else %}<span class="st-dash" title="{{ x.why }}">–</span>{% endif %}</td>
-          {% endfor %}
-        </tr>
+      {% for r in t.rows %}
+        <tr><td class="l"><a class="sym" href="{{ r.href }}">{{ r.symbol }}</a></td>
+          {% for x in r.cells %}<td title="{{ x.why }}">{% if x.signal in ('AL', 'SAT') %}<span class="pf-verdict {{ x.tone }}">{{ x.signal }}</span>{% elif x.signal %}<span class="st-wait">Bekle</span>{% else %}<span class="st-dash">–</span>{% endif %}</td>{% endfor %}</tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
-  <p class="small muted st-gap">Çizgi, o hissede sinyal olmadığını gösterir; nedeni üzerine gelince ya da hisse sayfasında görünür. {{ c.note }}{% if c.built_at %} Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }} TSİ.{% endif %}</p>
+  {% endfor %}
+  {% if c.tables and c.without %}<p class="small muted st-gap">{{ c.without|join(', ') }} hisseleri listede yok: o pazarda işe yaradığı gösterilebilen kural çıkmadı.</p>{% endif %}
+  {{ st.haber(c.news) }}
+  {{ st.alt(c) }}
   {% endif %}
 </section>
