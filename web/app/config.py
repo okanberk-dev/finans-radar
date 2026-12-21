@@ -27,6 +27,12 @@ SESSION_SECRET = os.environ.get("SESSION_SECRET", "")
 PORTFOLIO_SEED = os.environ.get("PORTFOLIO_SEED", "")
 
 DISCLAIMER = "Tarama ve analiz aracıdır, yatırım tavsiyesi değildir."
+USER_AGENT = "finans-radar/0.1 (+https://github.com/okanberk-dev/finans-radar)"
+
+# Seans içi ABD fiyatları (Tiingo IEX, ücretsiz plan; ADR-040)
+TIINGO_API_KEY = os.environ.get("TIINGO_API_KEY", "").strip()
+REALTIME_INTERVAL_MIN = float(os.environ.get("REALTIME_INTERVAL_MIN", "10"))
+REALTIME_MONTHLY_MB = float(os.environ.get("REALTIME_MONTHLY_MB", "900"))
 
 
 def databricks_configured() -> bool:

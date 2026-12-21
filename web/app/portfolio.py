@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from . import config, curves, db, pfrisk
+from . import config, curves, db, pfrisk, realtime
 from .turkce import ek
 
 log = logging.getLogger(__name__)
@@ -625,12 +625,33 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
     return {"tiles": tiles, "findings": findings, "rebalance": rebalance, "limit": limit}
 
 
+def live_quote(h: Holding, data_date: date | None) -> dict[str, Any] | None:
+    """Seans içi fiyat (ADR-040): yalnızca ABD'de, günlük veriden ve elle girilenden yeniyse."""
+    if h.market != "abd":
+        return None
+    q = realtime.quote(h.symbol)
+    if not q or (data_date and q["date"] <= data_date):
+        return None
+    if h.price is not None and h.price_date and q["date"] < h.price_date:
+        return None
+    return q
+
+
 def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, Any]:
     hist = history(h.market, h.symbol)
     tech = technicals([r["a"] for r in hist])
     data_date = hist[-1]["d"] if hist else None
     use_data = bool(hist) and (h.price_date is None or h.price is None or data_date >= h.price_date)
-    if use_data:
+    live = live_quote(h, data_date)
+    price_time = None
+    if live:
+        price, price_date, source = live["last"], live["date"], "anlık"
+        price_time = live["time_ny"]
+        # Günlük hareket önceki kapanışa göre; elle ya da veriyle hesaplanan değerin yerine
+        tech.pop("day_chg", None)
+        if live.get("prev_close"):
+            tech["day_chg"] = live["last"] / live["prev_close"] - 1
+    elif use_data:
         price, price_date, source = hist[-1]["c"], data_date, "veri"
     elif h.price is not None:
         price, price_date, source = h.price, h.price_date, "elle"
@@ -653,6 +674,7 @@ def position(h: Holding, fx: Any, fx_now: float | None, cpi: Any) -> dict[str, A
         "href": f"/{h.market}/{h.symbol}",
         "price": price,
         "price_date": price_date,
+        "price_time": price_time,
         "source": source,
         "data_date": data_date,
         "value": value,
@@ -786,6 +808,7 @@ def view(
         "pnl_pct": (pnl_usd / cost_usd) if pnl_usd is not None and cost_usd else None,
         "cost_known": len(with_cost),
         "asof": max(dates) if dates else None,
+        "live_time": max((p["price_time"] for p in held if p.get("price_time")), default=None),
         "manual": [p for p in rows if p["source"] == "elle"],
         "has_since": any(p.get("since") for p in held),
         "mix": mix,
@@ -1097,7 +1120,8 @@ def alerts(
                     s,
                     f"{s} son işlem gününde {pct(d, sign=True)}",
                     f"Günlük hareket {pct(rules['move'], 0)} eşiğini aştı "
-                    f"({p['price_date'].strftime('%d.%m.%Y') if p['price_date'] else ''}).",
+                    f"({p['price_date'].strftime('%d.%m.%Y') if p['price_date'] else ''}"
+                    f"{', seans içi ' + p['price_time'] + ' New York' if p.get('price_time') else ''}).",
                     "Sert günlük hareket",
                     p["price_date"].isoformat() if p["price_date"] else None,
                 )

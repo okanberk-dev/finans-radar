@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -49,6 +49,9 @@ PUSH_HOSTS = (
 )
 TONES = ("neg", "warn", "pos")  # bilgi notları bildirim olmaz
 MAX_BODY = 1500  # karakter; şifreli yük 4 KB sınırının altında kalır
+# Ortadan kalkan uyarı bu kadar saat hatırlanır: seans içi fiyat (ADR-040) eşiğin etrafında gidip
+# gelirse her geçişte yeniden bildirim gitmesin
+REARM_HOURS = 12
 FALLBACK_CONTACT = "https://localhost"
 
 
@@ -292,8 +295,19 @@ def run(today: date | None = None, dry: bool = False) -> dict[str, Any]:
         out.update(res)
         if res["sent"] == 0:
             return out
-    # Artık geçerli olmayanlar unutulur: aynı durum yeniden oluşursa tekrar bildirilir
-    state = {k: sent_before.get(k, stamp) for k in keys}
+    # Etkin uyarıların zamanı yenilenir; ortadan kalkan uyarı REARM_HOURS sonra unutulur ve aynı
+    # durum ondan sonra yeniden oluşursa tekrar bildirilir
+    state = {k: stamp for k in keys}
+    now = datetime.fromisoformat(stamp)
+    for k, seen in sent_before.items():
+        if k in state:
+            continue
+        try:
+            age = now - datetime.fromisoformat(str(seen))
+        except ValueError:
+            continue
+        if age < timedelta(hours=REARM_HOURS):
+            state[k] = seen
     with _locked():
         _write("push_sent.json", state)
         last = _read("push_last.json", {})

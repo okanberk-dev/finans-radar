@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import itertools
 import json
 from datetime import date
 
@@ -140,9 +141,16 @@ def test_run_sends_each_alert_once(push_dir, monkeypatch):
     out = notify.run(today)
     assert len(sent) == 1 and any("zarar-kes" in s for s in (sent[0]["title"], sent[0]["body"]))
     assert notify.run(today)["new"] == 0 and len(sent) == 1  # aynı durum tekrar gönderilmez
-    holdings(None)  # uyarı ortadan kalktı: kayıttan düşer
+    times = ["2026-12-21T15:00:00+00:00", "2026-12-21T15:10:00+00:00", "2026-12-22T04:00:00+00:00"]
+    clock = itertools.chain(times, itertools.repeat("2026-12-22T04:10:00+00:00"))
+    monkeypatch.setattr(notify, "_now", lambda: next(clock))
+    holdings(None)  # uyarı ortadan kalktı
     notify.run(today)
-    holdings(1e6)  # yeniden oluştu: yeniden bildirilir
+    holdings(1e6)  # 10 dakika sonra yeniden oluştu: eşik etrafında gidip gelme, bildirilmez
+    assert notify.run(today)["new"] == 0 and len(sent) == 1
+    holdings(None)
+    notify.run(today)
+    holdings(1e6)  # REARM_HOURS'tan uzun süre ortadan kalkmıştı: yeniden bildirilir
     notify.run(today)
     assert len(sent) == 2
     assert notify.status()["last_sent"] and notify.status()["devices"]

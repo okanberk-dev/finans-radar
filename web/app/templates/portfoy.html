@@ -6,7 +6,7 @@
   <div>
     <h1>Portföyüm</h1>
     <p class="muted">
-      {% if v.held %}{{ v.held|length }} hisse{% if v.asof %}, fiyatlar {{ v.asof|tarih }} kapanışına göre{% endif %}{% else %}Pozisyonlarının özeti, riski ve uyarıları{% endif %}
+      {% if v.held %}{{ v.held|length }} hisse{% if v.live_time %}, fiyatlar seans içi ({{ v.asof|tarih }} {{ v.live_time }} New York){% elif v.asof %}, fiyatlar {{ v.asof|tarih }} kapanışına göre{% endif %}{% else %}Pozisyonlarının özeti, riski ve uyarıları{% endif %}
     </p>
   </div>
   <a class="btn primary sm" href="/portfoy/duzenle">{{ icon('plus') }}Pozisyonları düzenle</a>
@@ -99,7 +99,7 @@
           <div><dt>Ortalama maliyet</dt><dd>{% if p.h.cost %}{{ money(p.h.cost, p.market) }}{% else %}<span class="muted">girilmedi</span>{% endif %}</dd></div>
           <div><dt>Toplam getiri</dt><dd class="{{ p.pnl|sign if p.pnl is defined }}">{% if p.pnl is defined %}{{ money(p.pnl, p.market, 0, sign=True) }}<small>{{ pct(p.pnl_pct, 1, sign=True) }}</small>{% else %}<span class="muted">–</span>{% endif %}</dd></div>
           <div><dt>Portföy payı</dt><dd>{{ p.weight|pct(1) }}</dd></div>
-          <div><dt>Fiyat</dt><dd>{{ money(p.price, p.market) }}<small>{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen{% endif %}</small></dd></div>
+          <div><dt>Fiyat</dt><dd>{{ money(p.price, p.market) }}<small>{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen{% elif p.source == 'anlık' %} {{ p.price_time }} New York, seans içi{% endif %}</small></dd></div>
           <p class="hold-link"><a href="{{ p.href }}">{{ p.symbol }} sayfasını aç →</a></p>
         </dl>
       </details>
@@ -329,7 +329,7 @@
       <p class="pf-card-price">
         <span class="px">{{ money(p.price, p.market) }}</span>
         {% if p.day_chg is defined %}<span class="{{ p.day_chg|sign }}">{{ pct(p.day_chg, 2, sign=True) }}</span>{% endif %}
-        <span class="muted">{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen fiyat{% endif %}</span>
+        <span class="muted">{% if p.price_date %}{{ p.price_date|tarih }}{% endif %}{% if p.source == 'elle' %}, elle girilen fiyat{% elif p.source == 'anlık' %} {{ p.price_time }} New York, seans içi{% endif %}</span>
       </p>
 
       {% if p.chart %}

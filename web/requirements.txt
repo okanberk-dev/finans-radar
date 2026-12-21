@@ -7,3 +7,4 @@ httpx==0.29.0
 python-multipart==0.0.37
 py-vapid==1.9.6
 http-ece==1.2.3
+tzdata==2026.6
