@@ -187,7 +187,12 @@ def tr_date(d: Any) -> str:
     return f"{d.day} {AYLAR[d.month - 1]} {d.year}"
 
 
-INDEX_LABELS = {"SP500": "S&P 500", "NDX100": "Nasdaq-100", "WATCH": "İzleme listesi"}
+INDEX_LABELS = {
+    "SP500": "S&P 500",
+    "NDX100": "Nasdaq-100",
+    "WATCH": "İzleme listesi",
+    "LISTED": "Diğer ABD",
+}
 
 
 def index_labels(text: Any) -> str:

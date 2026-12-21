@@ -1173,10 +1173,63 @@ def latest_snapshot(df: DataFrame) -> DataFrame:
     return drop_meta(df)
 
 
-def us_universe(read: Reader) -> DataFrame:
-    return latest_snapshot(read("bronze.wikipedia_us_universe")).dropDuplicates(
+# Nasdaq sembol dizininde endekslerde olmayan adi hisselerin evren kodu (ADR-040)
+US_LISTED_CODE = "LISTED"
+# Dizinin Symbol sütunu: tercihli '$' (ABR$D), NYSE birim/varant/rüçhan '.U' '.W' '.WS' '.R' '.RT'
+US_NON_COMMON_SYMBOL = r"\$|\.(U|W|WS|R|RT|WI)$"
+# Adı adi hisse olmadığını söyleyenler: varant, rüçhan, birim (SPAC), imtiyazlı, borçlanma aracı,
+# ETN, sertifika, fon (kapalı uçlu fonlar ve 'Closed End Fund' etiketli BDC'ler), kupon oranı.
+# ADS'lerdeki "right to receive", "Unit Corporation" ve "... Bond, Inc." adi hissedir.
+US_NON_COMMON_NAME = (
+    r"(?i)\bwarrants?\b|\brights?\b(?! to receive)|\bunits?\b(?! corp)|\bpreferred\b"
+    r"|\bpreference\b|\bpfd\b(?!.*ordinary)|\bnotes?\b|\bdebentures?\b|\bbonds?\b(?!,? inc)"
+    r"|\betns?\b|exchange traded notes?|\bcertificates?\b|\bcerts\b|\bfund\b|\d%"
+)
+
+
+def us_common_stocks(listings: DataFrame) -> DataFrame:
+    """Nasdaq sembol dizininden (`silver.us_listings`) adi hisseler: (symbol, name, exchange).
+
+    Test hisseleri bağlayıcıda elenir; burada ETF'ler ile adı ya da sembolü adi hisse olmadığını
+    söyleyenler (varant, rüçhan, birim, imtiyazlı, borçlanma aracı, fon) çıkar. Yabancı şirketlerin
+    ADS'leri adi hisse sayılır. Ad, sondaki "Common Stock" / "Ordinary Shares" ekinden arınır.
+    """
+    name = F.coalesce(F.col("name"), F.lit(""))
+    return (
+        listings.where(F.coalesce(F.col("is_etf"), F.lit(0)) == 0)
+        .where(F.col("symbol").isNotNull() & ~F.col("symbol").rlike(US_NON_COMMON_SYMBOL))
+        .where(~name.rlike(US_NON_COMMON_NAME))
+        .select(
+            "symbol",
+            F.trim(
+                F.regexp_replace(
+                    name, r"(?i)[\s,-]*(common stock|ordinary shares|common shares)\s*$", ""
+                )
+            ).alias("name"),
+            "exchange",
+        )
+        .dropDuplicates(["symbol"])
+    )
+
+
+def us_universe(read: Reader, listings: DataFrame | None = None) -> DataFrame:
+    """ABD evreni: endeks üyeleri (S&P 500, Nasdaq-100, izleme listesi) ve verilirse Nasdaq sembol
+    dizinindeki diğer adi hisseler (`LISTED` koduyla).
+
+    Endeks etiketleri korunur: bir sembol herhangi bir endeks satırında varsa dizinden ayrıca
+    eklenmez. Dizinden gelen satırlarda sektör ve CIK boştur.
+    """
+    idx = latest_snapshot(read("bronze.wikipedia_us_universe")).dropDuplicates(
         ["index_code", "symbol"]
     )
+    if listings is None:
+        return idx
+    extra = (
+        us_common_stocks(listings)
+        .join(idx.select("symbol").distinct(), "symbol", "left_anti")
+        .select(F.lit(US_LISTED_CODE).alias("index_code"), "symbol", "name")
+    )
+    return idx.unionByName(extra, allowMissingColumns=True)
 
 
 def sec_facts(read: Reader) -> DataFrame:

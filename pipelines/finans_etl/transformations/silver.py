@@ -104,9 +104,13 @@ if has(("tsb", "kasko_values")):
 
 if has(("wikipedia", "us_universe")):
 
-    @mv("us_universe", "ABD evreni: S&P 500 ve Nasdaq-100")
+    @mv(
+        "us_universe",
+        "ABD evreni: S&P 500, Nasdaq-100, izleme listesi ve Nasdaq dizinindeki diğer adi hisseler",
+    )
     def us_universe():
-        return L.us_universe(read)
+        listings = read("silver.us_listings") if has(("nasdaqtrader", "us_listings")) else None
+        return L.us_universe(read, listings)
 
 
 if has(("sec", "companyfacts")):

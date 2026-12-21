@@ -774,6 +774,102 @@ def test_latest_snapshot_keeps_last_run(spark):
     assert sorted(r["symbol"] for r in L.latest_snapshot(df).collect()) == ["ADS", "SAP"]
 
 
+US_LISTING_COLS = "symbol string, name string, exchange string, is_etf long"
+
+
+def test_us_common_stocks_filter(spark):
+    rows = [
+        ("A", "Agilent Technologies, Inc. Common Stock", "NYSE", 0),
+        ("AA", "Alcoa Corporation Common Stock ", "NYSE", 0),
+        ("AGM.A", "Federal Agricultural Mortgage Corporation Common Stock", "NYSE", 0),
+        ("GOOG", "Alphabet Inc. - Class C Capital Stock", "NASDAQ", 0),
+        (
+            "WDH",
+            "Waterdrop Inc. American Depositary Shares (each representing the right to "
+            "receive 10 Class A Ordinary Shares)",
+            "NYSE",
+            0,
+        ),
+        ("OBAI", "Our Bond, Inc. - Common Stock", "NASDAQ", 0),
+        ("BNS", "Bank Nova Scotia Halifax Pfd 3 Ordinary Shares", "NYSE", 0),
+        # adi hisse olmayanlar
+        ("SPY", "SPDR S&P 500 ETF Trust", "NYSE Arca", 1),
+        (
+            "ABR$D",
+            "Arbor Realty Trust 6.375% Series D Cumulative Redeemable Preferred Stock",
+            "NYSE",
+            0,
+        ),
+        ("MET$E", "MetLife, Inc. Depositary Shares ", "NYSE", 0),
+        (
+            "AAC.U",
+            "Ares Acquisition Corporation III Units, each consisting of one Class A "
+            "ordinary share and one-tenth of one redeemable warrant",
+            "NYSE",
+            0,
+        ),
+        ("AAC.W", "Ares Acquisition Corporation III Redeemable warrants", "NYSE", 0),
+        (
+            "GLED.R",
+            "GalaxyEdge Acquisition Corporation Rights to receive one-fourth (1/4) of one "
+            "ordinary share",
+            "NASDAQ",
+            0,
+        ),
+        ("HAVAR", "Harvard Ave Acquisition Corporation - Rights", "NASDAQ", 0),
+        ("ARMAW", "Armada Acquisition Corp. III - Warrant", "NASDAQ", 0),
+        ("ARMAU", "Armada Acquisition Corp. III - Units", "NASDAQ", 0),
+        (
+            "ABLLL",
+            "Abacus Global Management, Inc. 9.875% Fixed Rate Senior Notes due 2028",
+            "NASDAQ",
+            0,
+        ),
+        ("ARCC", "Ares Capital Corporation - Closed End Fund", "NASDAQ", 0),
+        ("ATMP", "iPath Select MLP ETN", "NYSE Arca", 0),
+    ]
+    out = {
+        r["symbol"]: r
+        for r in L.us_common_stocks(spark.createDataFrame(rows, US_LISTING_COLS)).collect()
+    }
+    assert sorted(out) == ["A", "AA", "AGM.A", "BNS", "GOOG", "OBAI", "WDH"]
+    assert out["A"]["name"] == "Agilent Technologies, Inc."
+    assert out["AA"]["name"] == "Alcoa Corporation"
+    assert out["OBAI"]["name"] == "Our Bond, Inc."
+    assert out["GOOG"]["name"] == "Alphabet Inc. - Class C Capital Stock"
+
+
+def test_us_universe_adds_listed_common_stocks(spark):
+    idx = spark.createDataFrame(
+        [
+            ("SP500", "AAPL", "Apple Inc.", "Information Technology", "0000320193", ts(1)),
+            ("NDX100", "AAPL", "Apple Inc.", "Information Technology", "0000320193", ts(1)),
+            ("WATCH", "OBAI", None, None, None, ts(1)),
+        ],
+        "index_code string, symbol string, name string, sector string, cik string, "
+        "_ingested_at timestamp",
+    )
+    listings = spark.createDataFrame(
+        [
+            ("AAPL", "Apple Inc. - Common Stock", "NASDAQ", 0),
+            ("OBAI", "Our Bond, Inc. - Common Stock", "NASDAQ", 0),
+            ("ZETA", "Zeta Global Holdings Corp. Class A Common Stock", "NYSE", 0),
+            ("QQQ", "Invesco QQQ Trust, Series 1", "NASDAQ", 1),
+        ],
+        US_LISTING_COLS,
+    )
+    tables = {"bronze.wikipedia_us_universe": idx}
+    only_idx = L.us_universe(tables.__getitem__)
+    assert only_idx.count() == 3
+    uni = L.us_universe(tables.__getitem__, listings)
+    got = sorted((r["index_code"], r["symbol"]) for r in uni.collect())
+    # endeks etiketleri korunur; endekste ya da izleme listesinde olan dizinden ayrıca eklenmez
+    assert got == [("LISTED", "ZETA"), ("NDX100", "AAPL"), ("SP500", "AAPL"), ("WATCH", "OBAI")]
+    zeta = uni.where("symbol = 'ZETA'").first()
+    assert zeta["name"] == "Zeta Global Holdings Corp. Class A"
+    assert zeta["sector"] is None and zeta["cik"] is None
+
+
 def test_sdmx_period_start(spark):
     df = spark.createDataFrame(
         [("2026-11",), ("2026-Q3",), ("2026-S2",), ("2026",), ("2026-11-30",), ("",)],
