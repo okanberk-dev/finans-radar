@@ -14,7 +14,8 @@ Anahtar `Authorization: Token ...` başlığında gider, URL'de görünmez.
   boyutu saydığı belgede yazmıyor: ikisi de kaydedilir, kota sıkıştırılmış (ağdan inen) bayta
   bakar; ilk günlerde `--durum` ile ölçülüp gerekirse sıklık değiştirilir.
 
-Konteynerde:  python -m app.realtime          seans açıksa çeker, sonra yeni uyarıları bildirir
+Konteynerde:  python -m app.realtime          seans açıksa çeker, yeni uyarıları bildirir, Claude
+                                              sinyalinin tetiği aşıldıysa yeniden değerlendirir
               python -m app.realtime --durum  önbellek ve aylık kullanım
 """
 
@@ -311,6 +312,18 @@ def main() -> None:
     print(out)
     if out["status"] == "çekildi":
         print(notify.run())
+        # Portföy hissesi son Claude sinyalinin tetik seviyesini geçtiyse yeniden değerlendirme
+        # (ADR-040; anahtar ya da bütçe yoksa hiçbir şey yapmaz)
+        from . import ai_signals
+
+        try:
+            looked = ai_signals.relook_due()
+        except Exception as e:  # fiyat ve bildirim işini bozmasın; ayrıntı (anahtar) yazılmaz
+            print({"ai": "hata", "type": type(e).__name__})
+        else:
+            if looked:
+                print({"ai": looked})
+                print(notify.run())  # sinyal değiştiyse bildirilir
 
 
 if __name__ == "__main__":

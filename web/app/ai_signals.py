@@ -1375,6 +1375,10 @@ def main() -> None:
         print({"status": "hata", "type": type(e).__name__, "http": getattr(e, "status_code", None)})
         raise SystemExit(1) from None
     print(json.dumps(out, ensure_ascii=False, indent=1, default=str))
+    if out.get("collected"):
+        from . import notify
+
+        print(notify.run())  # yeni sinyaller portföy uyarısı olarak telefona
 
 
 if __name__ == "__main__":

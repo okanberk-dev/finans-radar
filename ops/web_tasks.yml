@@ -1,0 +1,28 @@
+# Sitenin (Coolify finans-radar-web) zamanlanmış görevleri. Bu dosyayı kod okumaz: Coolify'daki
+# görevlerin kaydıdır, görev eklenince ya da değişince burası da güncellenir (ADR-035, ADR-040).
+# Saatler UTC yazılır (Coolify sunucu saati); TSİ = UTC+3, New York = UTC-5 (yazın UTC-4).
+# Komutlar konteynerde /srv içinde çalışır; veri klasörü /data kalıcı birimdir.
+tasks:
+  - name: portfoy-bildirim
+    cron: "10 9,15 * * *"        # 12:10 ve 18:10 TSİ: yeni portföy uyarılarını telefona gönderir
+    command: python -m app.notify
+    timeout: 120
+
+  # Aşağıdakiler henüz Coolify'da yok: anahtar (TIINGO_API_KEY) ve bütçe (AI_DAILY_BUDGET_USD)
+  # girilip site yeniden dağıtılınca eklenir. Bütçe 0 ya da boşken Claude'a istek gitmez.
+  - name: seans-ici-fiyat
+    cron: "*/10 13-21 * * 1-5"   # New York seansı (kış 14:30-21:00, yaz 13:30-20:00 UTC)
+    command: python -m app.realtime
+    timeout: 600                 # tetik aşılırsa Claude yeniden bakışı (akışla) birkaç dakika sürer
+    # Seans dışında ve tatilde istek atmaz; REALTIME_INTERVAL_MIN (10) aralığını kendisi korur.
+    # Fiyat çekilince yeni uyarıları bildirir; portföy hissesi son Claude sinyalinin tetik
+    # seviyesini geçtiyse günde en fazla AI_MAX_RELOOKS (2) yeniden değerlendirme ister.
+
+  - name: claude-sinyal
+    cron: "20 6-18 * * *"        # her gün 09:20-21:20 TSİ saat başı
+    command: python -m app.ai_signals
+    timeout: 1800                # Pazar portföy özeti (Opus 5.5 xhigh, akışla) uzun sürebilir
+    # Her çalıştırma biten Batch sonuçlarını toplar. Sitedeki ABD verisi yeni bir işlem gününe
+    # geçince günlük işi bir kez gönderir (Massive 08:30 TSİ, ardından pipeline ve site senkronu);
+    # Pazar günü haftalık derin analizi, sonuçları gelince portföy özetini yazdırır. Yapacak iş
+    # yoksa API'ye yalnızca ücretsiz durum sorguları gider. Veri eskiyse sinyal üretmez.

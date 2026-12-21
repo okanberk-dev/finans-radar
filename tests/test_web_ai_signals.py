@@ -455,3 +455,39 @@ def test_dry_run_plans_without_key_or_client(ai_dir, monkeypatch):
     assert plans["gunluk"]["worst_case_usd"] > 0
     assert len(plans["haftalik"]["symbols"]) == 21
     assert not (ai_dir / ai.JOBS).exists() and not (ai_dir / ai.STATE).exists()
+
+
+def test_web_task_file_lists_runnable_commands():
+    """ops/web_tasks.yml Coolify'daki site görevlerinin kaydıdır: komutlar gerçekten var."""
+    import importlib
+    from pathlib import Path
+
+    import yaml
+
+    path = Path(__file__).parents[1] / "ops" / "web_tasks.yml"
+    tasks = yaml.safe_load(path.read_text())["tasks"]
+    assert {"portfoy-bildirim", "seans-ici-fiyat", "claude-sinyal"} <= {t["name"] for t in tasks}
+    for t in tasks:
+        assert len(t["cron"].split()) == 5 and t["timeout"] > 0
+        module = t["command"].removeprefix("python -m ")
+        assert callable(importlib.import_module(module).main)
+
+
+def test_realtime_task_asks_for_relook_and_survives_errors(ai_dir, monkeypatch, capsys):
+    from app import notify
+
+    sent = []
+    monkeypatch.setattr(realtime, "fetch", lambda symbols: {"status": "çekildi", "symbols": 1})
+    monkeypatch.setattr(notify, "run", lambda: sent.append(1) or {"sent": 0})
+    monkeypatch.setattr("sys.argv", ["realtime"])
+    monkeypatch.setattr(ai, "relook_due", lambda: [{"status": "ok", "symbol": "U001"}])
+    realtime.main()
+    assert len(sent) == 2  # fiyat uyarıları, sonra değişen sinyal
+
+    def boom():
+        raise RuntimeError("anahtar test-anahtar")
+
+    monkeypatch.setattr(ai, "relook_due", boom)
+    realtime.main()
+    out = capsys.readouterr().out
+    assert "'ai': 'hata'" in out and "test-anahtar" not in out
