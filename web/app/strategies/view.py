@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 
 from .. import config
 from . import build as B
-from . import paper
+from . import diagnose, paper
 from . import registry as R
 
 log = logging.getLogger(__name__)
@@ -36,6 +36,8 @@ PERIOD_LABELS = {
     "tum": "Tümü",
 }
 AI_WAIT_SECONDS = 3.0
+# Karşılaştırma listesinin sırası: önce kanıtı en güçlü olan
+STATUS_ORDER = ("kanit", "zayif", "yaramadi", "yetersiz", "veri_yok", "beklemede", "ileriye")
 IST = ZoneInfo("Europe/Istanbul")
 
 _lock = threading.Lock()
@@ -114,6 +116,18 @@ def status_of(key: str, market: str) -> str:
     return _status().get((key, market), "yetersiz")
 
 
+def _coverage() -> dict[tuple[str, str], dict[str, Any]]:
+    return {(r["strategy"], r["market"]): r for r in meta().get("coverage", [])}
+
+
+def why_none(key: str, market: str) -> str:
+    """Bir hissede sinyal yoksa nedeni: strateji o pazarda hiç üretmiyorsa onun nedeni."""
+    c = _coverage().get((key, market)) or {}
+    if c.get("reason") and not c.get("latest"):
+        return c["reason"]
+    return diagnose.STOCK_REASON.get(key, "")
+
+
 def _ts(text: str | None) -> datetime | None:
     """ISO zaman (UTC) -> İstanbul saati."""
     try:
@@ -132,6 +146,14 @@ def _day(x: Any) -> date | None:
         return date.fromisoformat(str(x)[:10]) if x else None
     except ValueError:
         return None
+
+
+def _bars(rows: list[dict[str, Any]], key: str) -> None:
+    """Ortalama farkı aynı ölçekte gösteren çubuk: satırların en büyüğü tam boy."""
+    vals = [abs((r.get(key) or {}).get("avg") or 0.0) for r in rows]
+    top = max(vals, default=0.0)
+    for r, v in zip(rows, vals, strict=True):
+        r["bar"] = round(v / top, 3) if top else 0.0
 
 
 # ------------------------------------------------------------------ açıklama
@@ -153,7 +175,7 @@ def explain(key: str, row: dict[str, Any] | None) -> str:
     if key == "trend" and sc is not None:
         return f"200 gün ortalamasına göre {_pct(sc)}, 3 ay getirisi {_pct(x2)}"
     if key == "tsmom" and sc is not None:
-        return f"12 ay getirisi risksizden {_pct(sc)} {'fazla' if sc >= 0 else 'eksik'}"
+        return f"12 ay getirisi risksizden {_pct(abs(sc))} {'fazla' if sc >= 0 else 'eksik'}"
     if key == "momentum" and sc is not None:
         return f"12-1 ay getirisi {_pct(x2)}, oynaklığa göre puan {sc:.2f}".replace(".", ",")
     if key == "dusuk_oynaklik" and sc is not None:
@@ -195,6 +217,54 @@ def locative(n: int) -> str:
     vowels = [c for c in poss if c in "aeıioöuü"]
     back = bool(vowels) and vowels[-1] in "aıou"
     return f"%{n}'{poss}n{'da' if back else 'de'}"
+
+
+def _names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ve " + names[-1]
+
+
+def verdict(market: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Karşılaştırma sayfasının başındaki tek cümlelik sonuç ve durum sayıları."""
+    where = {"bist": "BIST'te", "abd": "ABD'de"}[market]
+    by: dict[str, list[str]] = defaultdict(list)
+    for r in rows:
+        by[r["status"]].append(r["name"])
+    if by["kanit"]:
+        n = len(by["kanit"])
+        title = f"{where} {n} kural geçmişte kanıt eşiğini geçti"
+        text = f"{_names(by['kanit'])}. Yine de geçmiş sonuç gelecek için söz vermez."
+    elif by["zayif"]:
+        title = f"{where} hiçbir kural kanıt eşiğini geçemedi"
+        text = (
+            f"En yakını: {_names(by['zayif'])}. Ortalama farkı artı, ama bu kadarı şansla da "
+            "çıkabilir."
+        )
+    elif by["yaramadi"]:
+        title = f"{where} hiçbir kural işe yaradığını gösteremedi"
+        text = "Test edilen kurallar maliyetten sonra piyasayı anlamlı bir farkla geçemedi."
+    else:
+        title = f"{where} karar için henüz yeterli veri yok"
+        text = "Eksik verinin nedeni her kuralın satırında yazıyor."
+    counts = [
+        {"key": k, "label": R.STATUS[k][0], "tone": R.STATUS[k][1], "n": len(by[k])}
+        for k in STATUS_ORDER
+        if by[k]
+    ]
+    return {"title": title, "text": text, "counts": counts}
+
+
+def card_summary(rows: list[dict[str, Any]]) -> str:
+    """Hisse kartının başındaki cümle: bugünkü AL/SAT sinyallerinin geçmişi ne kadar güçlü."""
+    active = [r for r in rows if r["signal"] in ("AL", "SAT")]
+    if not active:
+        return "Bugün AL ya da SAT diyen kural yok."
+    strong = [r["name"] for r in active if r["status"] == "kanit"]
+    weak = [r["name"] for r in active if r["status"] == "zayif"]
+    if strong:
+        return f"Geçmiş kanıtı güçlü olan: {_names(strong)}."
+    if weak:
+        return f"AL ya da SAT diyenlerin hiçbirinin kanıtı güçlü değil; en yakını {_names(weak)}."
+    return "AL ya da SAT diyen kuralların hiçbiri geçmişte işe yaradığını gösteremedi."
 
 
 # ------------------------------------------------------------------ hisse kartı
@@ -242,7 +312,7 @@ def _card(market: str, symbol: str) -> dict[str, Any]:
                 "rule": st.rule,
                 "signal": signal,
                 "tone": R.TONES.get(signal or "", ""),
-                "why": explain(key, sig),
+                "why": explain(key, sig) if sig else why_none(key, market),
                 "meaning": (st.al if signal == "AL" else st.sat if signal == "SAT" else ""),
                 "status": status,
                 "status_label": R.STATUS[status][0],
@@ -255,6 +325,11 @@ def _card(market: str, symbol: str) -> dict[str, Any]:
             }
         )
     out["in_universe"] = in_uni
+    # Sinyal verenler listelenir; vermeyenler nedenleriyle altta kısa bir satırdır
+    out["active"] = [r for r in out["rows"] if r["signal"]]
+    out["silent"] = [r for r in out["rows"] if not r["signal"]]
+    _bars(out["active"], "k")
+    out["summary"] = card_summary(out["rows"])
     out["counts"] = {s: sum(1 for r in out["rows"] if r["signal"] == s) for s in R.SIGNALS}
     return out
 
@@ -297,7 +372,7 @@ def _portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any]:
                     "key": k,
                     "signal": sig["signal"] if sig else None,
                     "tone": R.TONES.get(sig["signal"], "") if sig else "",
-                    "why": explain(k, sig),
+                    "why": explain(k, sig) if sig else why_none(k, market),
                     "na": not ok,
                     "status": st,
                     "status_label": R.STATUS[st][0] if st else "",
@@ -400,6 +475,7 @@ def compare(
         if r["signal"] == "AL":
             picks[r["strategy"]].append(r)
     rows = []
+    cover = _coverage()
     for key, st in R.STRATEGIES.items():
         if market not in st.markets:
             continue
@@ -426,6 +502,7 @@ def compare(
                 "status": status,
                 "status_label": R.STATUS[status][0],
                 "status_tone": R.STATUS[status][1],
+                "reason": (cover.get((key, market)) or {}).get("reason"),
                 "all": both,
                 "al": al,
                 "sat": sat,
@@ -437,7 +514,14 @@ def compare(
                 "logged": logged.get((key, market)),
             }
         )
+    # Aynı durumdakiler arasında piyasaya göre farkı büyük olan önce
+    rows.sort(
+        key=lambda r: (STATUS_ORDER.index(r["status"]), -((r["all"] or {}).get("avg") or 0.0))
+    )
+    _bars(rows, "all")
     ctx["rows"] = rows
+    ctx["verdict"] = verdict(market, rows)
+    ctx["scored_live"] = any((r["live"]["ALL"] or {}).get("n") for r in rows)
     ctx["chart"] = _chart(market)
     ctx["bench_bases"] = next((r["bases"] for r in rows if r["bases"]), None)
     return ctx

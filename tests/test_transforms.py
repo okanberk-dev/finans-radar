@@ -1084,6 +1084,25 @@ def test_kap_disclosures_explode(spark):
     assert out == ["AKBNK", "AKGRT"]
 
 
+def test_kap_report_dates_first_publication(spark):
+    df = spark.createDataFrame(
+        [
+            (1, "AAA, BBB", 2026, 3, ts(5), ts(20)),
+            (1, "AAA, BBB", 2026, 3, ts(5), ts(21)),  # aynı bildirim iki dosyada
+            (2, "AAA", 2026, 3, ts(9), ts(20)),  # düzeltme: ilk yayım değişmez
+            (3, "AAA", 2026, 4, ts(11), ts(20)),
+            (4, "AAA", 2026, 4, None, ts(20)),  # zamanı okunamayan bildirim kullanılmaz
+        ],
+        "disclosure_index long, stock_codes string, year long, period long, "
+        "publish_ts timestamp, _ingested_at timestamp",
+    )
+    out = {
+        (r["symbol"], r["disclosure_index"]): r["first_publish_ts"]
+        for r in L.kap_report_dates(df).collect()
+    }
+    assert out == {("AAA", 1): ts(5), ("BBB", 1): ts(5), ("AAA", 2): ts(5), ("AAA", 3): ts(11)}
+
+
 def test_bist_missing_trade_date_from_file_key(spark):
     cols = (
         "trade_date date, code string, symbol string, name string, market string, market_group string, "

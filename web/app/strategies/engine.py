@@ -184,13 +184,9 @@ class MarketRun:
         """
         con, m = self.con, self.m
         if self.k == "bist":
-            cols = columns(con, "kap_fundamentals")
-            if "publish_ts" not in cols:
+            raw = self._kap_events()
+            if raw is None:
                 return False
-            ts = local_ts(con, "kap_fundamentals", "publish_ts", m.tz, m.tz)
-            raw = (
-                f"SELECT symbol AS k, {ts} AS ts FROM kap_fundamentals WHERE publish_ts IS NOT NULL"
-            )
         else:
             cols = columns(con, "sec_filings")
             if not {"ticker", "form", "items", "filing_date"} <= set(cols):
@@ -228,6 +224,35 @@ class MarketRun:
             """
         )
         return True
+
+    def _kap_events(self) -> str | None:
+        """BIST bilanço açıklamaları: hisse ve dönem başına ilk yayım zamanı.
+
+        ``kap_report_dates`` (rapor takvimi, ADR-043) bütün şirketleri içerik indirilmeden verir;
+        ``kap_fundamentals`` içeriği inmiş raporlardır ve takvim gelene kadar tek kaynaktır. Aynı
+        dönemin sonraki bildirimleri (düzeltme, ayrı dosya) yeni bir açıklama sayılmaz: en erken
+        zaman alınır, o da sonradan gelen bildirimle değişmez.
+        """
+        parts = []
+        for table in ("kap_report_dates", "kap_fundamentals"):
+            cols = columns(self.con, table)
+            if not {"symbol", "publish_ts"} <= set(cols):
+                continue
+            ts = local_ts(self.con, table, "publish_ts", self.m.tz, self.m.tz)
+            # Dönemi bilinmeyen kayıt kendi başına bir açıklamadır
+            rep = (
+                "coalesce(CAST(year AS VARCHAR) || '/' || CAST(period AS VARCHAR), "
+                "CAST(publish_ts AS VARCHAR))"
+                if {"year", "period"} <= set(cols)
+                else "CAST(publish_ts AS VARCHAR)"
+            )
+            parts.append(
+                f"SELECT symbol AS k, {rep} AS rep, {ts} AS ts FROM {table} "
+                "WHERE publish_ts IS NOT NULL"
+            )
+        if not parts:
+            return None
+        return f"SELECT k, min(ts) AS ts FROM ({' UNION ALL '.join(parts)}) GROUP BY k, rep"
 
     # ------------------------------------------------------------------ göstergeler
     def features(self) -> None:

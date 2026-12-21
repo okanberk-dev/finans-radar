@@ -373,6 +373,34 @@ def test_massive_paginate_stops_on_loops(monkeypatch):
     assert calls["n"] == 7 and len(rows) == 7
 
 
+def test_massive_paginate_keeps_cursor(monkeypatch):
+    """`next_url` imleci sorgusundadır; boş `params` sözlüğü httpx'te sorguyu siliyordu ve her
+    liste ilk 1000 satırda kesiliyordu (21.12.2026: iki yılın bölünmeleri ve her ayın temettüsü)."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    asked: list[dict[str, str]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        q = dict(req.url.params)
+        asked.append(q)
+        n = int(q.get("cursor", "1"))
+        day = "2026-12-01" if "cursor" in q or "execution_date.gte" in q else "1995-01-01"
+        rows = [{"ticker": f"T{n}", "execution_date": day, "split_from": 1, "split_to": 2}]
+        nxt = f"https://api.massive.com/v3/reference/splits?cursor={n + 1}" if n < 4 else None
+        return httpx.Response(200, json={"results": rows, "next_url": nxt})
+
+    monkeypatch.setenv("MASSIVE_API_KEY", "test-anahtar")
+    http = HttpClient("test", transport=httpx.MockTransport(handler), min_interval={})
+    http._min_interval = {}
+    conn = massive.Massive(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2026, 11, 21), end=date(2026, 12, 21), keys=lambda: set())
+    (b,) = list(conn.fetch("us_splits", ctx))
+    assert [q.get("cursor") for q in asked] == [None, "2", "3", "4"]
+    assert sorted(b.df["ticker"]) == ["T1", "T2", "T3", "T4"]
+
+
 def test_massive_grouped():
     payload = {
         "results": [
@@ -1016,6 +1044,99 @@ def _disc(i: int, code: str, day: date) -> dict:
         "publishDate": day.strftime("%d.%m.%Y 18:00:00"),
         "_day": day,
     }
+
+
+def _kap_dates(monkeypatch, handler, existing: set[str], **ctx):
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler))
+    http._min_interval = {}
+    conn = kap.KAP(http, Settings(_env_file=None))
+    c = FetchContext(exists=lambda k: k in existing, **ctx)
+    return list(conn.fetch("report_dates", c))
+
+
+def test_kap_report_dates_calendar(monkeypatch):
+    """Rapor takvimi: içerik indirilmeden bütün şirketlerin finansal rapor yayım zamanı."""
+    import json as _json
+
+    bodies: list[dict] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = _json.loads(req.content)
+        bodies.append(body)
+        base = {"kapTitle": "AAA A.Ş.", "year": 2026, "period": 3, "ruleType": "9 Aylık"}
+        items = [
+            {
+                **base,
+                "disclosureIndex": 1,
+                "stockCodes": "AAA",
+                "subject": "Finansal Rapor",
+                "publishDate": "09.11.2026 18:31:05",
+            },
+            {
+                **base,
+                "disclosureIndex": 2,
+                "stockCodes": "AAA",
+                "subject": "Sorumluluk Beyanı (Konsolide)",
+                "publishDate": "09.11.2026 18:32:00",
+            },
+            {
+                **base,
+                "disclosureIndex": 3,
+                "stockCodes": "AAA",
+                "fundCode": "XYZ",
+                "subject": "Finansal Rapor",
+                "publishDate": "09.11.2026 18:33:00",
+            },
+            {
+                **base,
+                "disclosureIndex": 4,
+                "stockCodes": None,
+                "subject": "Finansal Rapor",
+                "publishDate": "09.11.2026 18:34:00",
+            },
+        ]
+        return httpx.Response(200, json=items if body["fromDate"] == "2026-11-01" else [])
+
+    batches = _kap_dates(
+        monkeypatch, handler, {"month=2026-10"}, start=date(2026, 9, 15), end=date(2026, 12, 21)
+    )
+    # Konu süzgeci boş (2010-2014'te konu kimliğiyle arama sonuç vermiyor), sınıf FR
+    assert {(b["disclosureClass"], tuple(b["subjectList"])) for b in bodies} == {("FR", ())}
+    # İndirilmiş eski ay atlanır, eksik ay (09) doldurulur, içinde bulunulan ay yeniden çekilir
+    assert [b.key for b in batches] == ["month=2026-09", "month=2026-11", "month=2026-12"]
+    df = batches[1].df
+    assert list(df["disclosure_index"]) == [1]
+    row = df.iloc[0]
+    assert (row["stock_codes"], row["year"], row["period"], row["period_type"]) == (
+        "AAA",
+        2026,
+        3,
+        "9 Aylık",
+    )
+    assert str(row["publish_ts"]) == "2026-11-09 15:31:05+00:00"  # TSİ -> UTC
+
+
+def test_kap_report_dates_bad_month_is_retried_later(monkeypatch):
+    """Hata veren ay dosya bırakmaz: sonraki geri doldurma yalnızca o ayı ister."""
+    import json as _json
+
+    monkeypatch.setattr("tenacity.nap.time.sleep", lambda s: None)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if _json.loads(req.content)["fromDate"].startswith("2026-03"):
+            raise httpx.RemoteProtocolError("Server disconnected")
+        return httpx.Response(200, json=[])
+
+    batches = _kap_dates(monkeypatch, handler, set(), start=date(2026, 2, 1), end=date(2026, 4, 30))
+    assert [(b.key, bool(b.error)) for b in batches] == [
+        ("month=2026-02", False),
+        ("month=2026-03", True),
+        ("month=2026-04", False),
+    ]
 
 
 def test_kap_reports_cover_each_company_first(monkeypatch):

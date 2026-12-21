@@ -9,7 +9,9 @@ GitHub Actions'ın yaptığı işi tek bir uzun ömürlü konteynerde yapar:
 - `:8080/healthz` adresinde durum özeti verir (Coolify sağlık kontrolü).
 
 Aynı kaynağa dokunan iki iş aynı anda çalışmaz (kaynak başına hız sınırı korunur).
-Konteyner kapalıyken kaçan bir zamanlama, açılışta bir kez yetiştirilir.
+Konteyner kapalıyken kaçan bir zamanlama, açılışta bir kez yetiştirilir. Yeniden dağıtımın
+yarıda kestiği zamanlanmış iş de açılışta yeniden kuyruğa girer (ADR-043): indirilen dosyalar
+durduğu için kaldığı yerden sürer.
 Durum `WORKER_STATE_DIR` (varsayılan `/state`) altındaki JSON dosyasında tutulur.
 
 Çalıştırma: `python -m finans_radar.worker`
@@ -57,6 +59,8 @@ SECRET_ENV = (
 BUNDLE_PATHS = ("databricks.yml", "resources", "pipelines", "dashboards")
 
 ALLOWED_PREFIXES = ("run ", "schedule ")
+# Yarıda kalan zamanlanmış iş aynı tetiklenme için en çok bu kadar kez yeniden başlatılır
+MAX_REQUEUES = 3
 
 
 @dataclass
@@ -363,6 +367,32 @@ class Worker:
                 self.state["request_sha_pending"] = sha
         elif not commands:
             self.state["request_sha"] = sha
+        self._requeue_interrupted()
+
+    def _requeue_interrupted(self, now: datetime | None = None) -> None:
+        """Önceki süreç kapanırken çalışmakta olan ya da sırada bekleyen zamanlanmış işler.
+
+        Tetiklenme anı iş kuyruğa girerken kaydedildiği için, yeniden dağıtım işi yarıda keserse
+        `due_jobs` onu bitmiş sayardı ve iş bir sonraki zamana kadar kaybolurdu. İstek işleri
+        burada değil, `request_sha` ile yeniden çalışır."""
+        now = now or datetime.now(UTC)
+        entries = self.state.get("jobs", {})
+        with self.lock:
+            for job in self.jobs:
+                entry = entries.get(job.name, {})
+                if entry.get("last_status") not in ("running", "queued"):
+                    continue
+                since = entry.get("last_queued") or entry.get("last_start")
+                if not since or now - datetime.fromisoformat(since) > self.catchup:
+                    continue
+                tries = int(entry.get("requeues", 0))
+                if tries >= MAX_REQUEUES:
+                    # İş konteyneri kendisi düşürüyorsa (ör. bellek) sonsuz döngüye girmesin
+                    log.warning("%s %d kez yarıda kaldı: yeniden denenmiyor", job.name, tries + 1)
+                    continue
+                log.info("%s yarıda kalmış (%s): yeniden kuyruğa alındı", job.name, since)
+                self.queue.append(job)
+                self._record(job, last_status="queued", requeues=tries + 1)
 
     def _maybe_deploy(self) -> None:
         cli = shutil.which("databricks")
@@ -408,6 +438,7 @@ class Worker:
                 log.info("%s kuyruğa alındı (tetiklenme %s)", job.name, fire.isoformat())
                 self.queue.append(job)
                 names_waiting.add(job.name)
+                self._record(job, last_status="queued", last_queued=fire.isoformat(), requeues=0)
             # Backfill istekleri zamanlanmış işlerin arkasına girer: günlük güncelleme beklemesin
             if self.startup_requests:
                 self.queue.extend(self.startup_requests)

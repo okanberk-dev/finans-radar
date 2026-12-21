@@ -25,6 +25,7 @@ _FRESHNESS = [
     (("tcmb", "inflation_monthly"), "silver.cpi_monthly", "date"),
     (("fred", "series"), "silver.fred_series", "date"),
     (("kap", "financial_reports"), "silver.kap_fundamentals", "report_end"),
+    (("kap", "report_dates"), "silver.kap_report_dates", "publish_ts"),
     (("tsb", "kasko_values"), "silver.kasko_values", "list_month"),
     (("massive", "us_daily"), "silver.us_prices_daily", "date"),
     (("evds", "datagroups"), "silver.evds_series", "date"),

@@ -346,6 +346,24 @@ def curves(con: duckdb.DuckDBPyConnection, step: int) -> list[dict[str, Any]]:
                 "n_al": n_al,
             }
         )
+    return _fill_silent(out)
+
+
+def _fill_silent(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Kuralın hiç sinyal üretmediği pencereler (ör. bilanço açıklaması olmayan günler): sepet
+    ölçütte bekler. Pencere atlanırsa para sıfır getiriyle durmuş gibi görünür."""
+    windows: dict[tuple[str, date], dict[str, Any]] = {}
+    own: dict[tuple[str, str], dict[date, dict[str, Any]]] = defaultdict(dict)
+    for r in rows:
+        windows.setdefault((r["market"], r["d"]), r)
+        own[(r["strategy"], r["market"])][r["d"]] = r
+    out = []
+    for (s, market), have in own.items():
+        first = min(have)
+        for m, d in sorted(k for k in windows if k[0] == market and k[1] >= first):
+            w = windows[(m, d)]
+            wait = {**w, "strategy": s, "al": w["bench"], "rel": None, "n_al": 0}
+            out.append(have.get(d) or wait)
     return out
 
 

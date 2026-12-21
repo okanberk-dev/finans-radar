@@ -26,6 +26,7 @@ BRONZE_DATASETS: list[tuple[str, str]] = [
     ("kap", "companies"),
     ("kap", "financial_reports"),
     ("kap", "disclosures"),
+    ("kap", "report_dates"),
     ("fred", "series"),
     ("wikipedia", "us_universe"),
     ("wikipedia", "de_universe"),

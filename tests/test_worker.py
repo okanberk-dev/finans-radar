@@ -225,6 +225,37 @@ def test_worker_runs_due_jobs_then_requests_and_refreshes(tmp_path, monkeypatch)
     assert not w2.queue and not w2.running
 
 
+def test_interrupted_scheduled_job_is_requeued(tmp_path):
+    """Yeniden dağıtım çalışan işi yarıda keserse iş o gece kaybolmaz (21.12: main'e her push)."""
+    repo = make_repo(tmp_path)
+
+    def start(now) -> Worker:
+        w = Worker(
+            repo, tmp_path / "state", bundle_deploy=False, refresher=FakeRefresher([]), env=ENV
+        )
+        w.problems = []
+        w._requeue_interrupted(now)
+        return w
+
+    now = utc(2026, 12, 18, 17, 0)
+    w = start(now)
+    assert not w.queue  # hiç çalışmamış
+    w.state["last_fire"] = {"tr": utc(2026, 12, 18, 15, 45).isoformat()}
+    # Eski sürümün kaydı: yalnızca last_start var
+    w._record(w.jobs[0], last_status="running", last_start=utc(2026, 12, 18, 15, 46).isoformat())
+    assert [j.name for j in start(now).queue] == ["tr"]
+    # Sırada beklerken kesilen de; aynı iş en çok MAX_REQUEUES kez
+    assert [j.name for j in start(now).queue] == ["tr"]
+    assert [j.name for j in start(now).queue] == ["tr"]
+    assert start(now).queue == []
+    # Biten iş ve yetiştirme süresinden eski kesinti yeniden çalışmaz
+    w = start(now)
+    w._record(w.jobs[0], last_status="succeeded", requeues=0)
+    assert start(now).queue == []
+    w._record(w.jobs[0], last_status="running")
+    assert start(now + timedelta(days=3)).queue == []
+
+
 def test_worker_waits_without_databricks_token(tmp_path, monkeypatch):
     fake_python(monkeypatch, "raise SystemExit(3)")
     repo = make_repo(tmp_path, "run kap.disclosures\n")

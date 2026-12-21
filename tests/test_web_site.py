@@ -980,16 +980,57 @@ def test_missing_tables_are_rechecked_hourly():
     from datetime import UTC, datetime, timedelta
 
     now = datetime(2026, 12, 21, 15, 0, tzinfo=UTC)
+    known = {n: {"rows": 1} for n in sync.TABLES}
     meta = {
         "finished_at": (now - timedelta(minutes=30)).isoformat(),
-        "tables": {"kap_news": {"missing": True}, "us_prices": {"rows": 5}},
+        "tables": {**known, "kap_news": {"missing": True}},
     }
     assert sync.missing_due(meta, now) == []  # son denemeden bir saat geçmedi
     assert sync.missing_due(meta, now + timedelta(hours=1)) == ["kap_news"]
     meta["missing_checked_at"] = (now + timedelta(minutes=50)).isoformat()
     assert sync.missing_due(meta, now + timedelta(hours=1)) == []
-    assert sync.missing_due({"tables": {"us_prices": {"rows": 1}}}, now) == []
+    assert sync.missing_due({"tables": known}, now) == []
     assert "SEC_USER_AGENT" in sync.MISSING_NOTES["sec_filings"]
+
+
+def test_new_table_syncs_at_once_and_rebuilds_strategies(monkeypatch, tmp_path):
+    """Yeni sürümün eklediği tablo sonraki tam senkronu beklemez; gelince stratejiler yeniden
+    derlenir (21.12: karlilik ABD, sec_pit yüzünden saatlerce sinyal üretmedi)."""
+    import json as _json
+    from datetime import UTC, datetime
+
+    import pyarrow as pa
+
+    now = datetime(2026, 12, 21, 15, 0, tzinfo=UTC)
+    known = {n: {"rows": 1} for n in sync.TABLES if n not in ("sec_pit", "kap_report_dates")}
+    meta = {"finished_at": now.isoformat(), "tables": known}
+    assert sync.missing_due(meta, now) == ["sec_pit", "kap_report_dates"]
+    assert sync.missing_due({}, now) == []  # ilk tam senkron henüz yapılmadı
+
+    asked, spawned = [], []
+
+    def fake(sql):
+        asked.append(sql)
+        if "kap_report_dates" in sql:
+            raise RuntimeError("TABLE_OR_VIEW_NOT_FOUND")
+        return pa.table({"ticker": ["AAA"]})
+
+    monkeypatch.setattr(sync.config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(sync.config, "databricks_configured", lambda: True)
+    monkeypatch.setattr(sync, "query_arrow", fake)
+    monkeypatch.setattr(sync, "is_missing_table", lambda exc: "NOT_FOUND" in str(exc))
+    monkeypatch.setattr(sync.db, "reload", lambda: None)
+    monkeypatch.setattr(
+        sync, "spawn_strategies", lambda only_stale=False: spawned.append(only_stale)
+    )
+    (tmp_path / sync.META_FILE).write_text(_json.dumps(meta))
+    out = sync.sync_all(["sec_pit", "kap_report_dates"])
+    assert len(asked) == 2 and (tmp_path / "sec_pit.parquet").exists()
+    assert out["tables"]["sec_pit"]["rows"] == 1 and out["tables"]["kap_report_dates"]["missing"]
+    assert spawned == [True]
+    # Hiçbiri gelmediyse derleyici boşuna başlatılmaz
+    sync.sync_all(["kap_report_dates"])
+    assert spawned == [True]
 
 
 def test_detail_page_survives_missing_fundamental_fields(client, scratch_site, site):

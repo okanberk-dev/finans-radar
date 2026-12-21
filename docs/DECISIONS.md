@@ -416,3 +416,40 @@ Diğer durumlarda BEKLE. Kuralın gerektirdiği geçmiş yoksa sinyal üretilmez
   - **Bütçe:** ADR-040 günlük tavanının (`AI_DAILY_BUDGET_USD`) içinde, aynı defterde (`ai_jobs.json`, `kind: haber`); ayrıca haber için günlük alt sınır `NEWS_LLM_DAILY_USD` (0,25). Gönderimden önce en kötü durum ayrılır.
   - **Kapsam:** varsayılan açık ve yalnızca portföy + izleme listesi (`NEWS_LLM_SCOPE=portfoy`; önce portföy, sonra izleme listesi, `WATCHLIST_US` dahil); `NEWS_LLM_ENABLED=0` kapatır, `AI_DAILY_BUDGET_USD` 0 ya da boşken yine istek gitmez. `likit`: bütçe kalırsa ayrıca strateji evrenindeki likit hisseler. Pazarlar `NEWS_LLM_MARKETS` (boşsa `AI_MARKETS`, şu an yalnızca ABD; KAP için `abd,bist`).
   - **Tahmini maliyet** (Haiku 5.5, Batch yarı fiyat; haber başına ~1.550 giriş, ~150 çıktı token'ı ≈ 0,000115 USD, en kötü durum ~0,00037 USD): portföy + izleme (~10 hisse, günde ~10 haber) günde ~0,001 USD, ayda ~0,02-0,04 USD; likit evren (~100 BIST + ~500 ABD, günde ~250 haber) günde ~0,03 USD, ayda ~0,9 USD.
+
+**Değişiklik 3 (2026-12-21 gece; ilk sonuçlar ve ABD'nin yeni açılan stratejilerinin canlı derlemesi görüldükten sonra):**
+
+Kurallar, eşikler, ufuklar, evren ve maliyetler **değişmedi**; yalnızca BIST bilanço sonrası kaymanın eksik girdisi tamamlandı. Bu stratejinin BIST'te seçim dönemi sonucu yoktu ("Yetersiz veri"), yani değişiklik görülen bir sonucu iyileştirmek için yapılmadı.
+
+- **BIST açıklama zamanı** artık KAP rapor takviminden (`kap_report_dates`, ADR-043) okunur; önceden yalnızca içeriği indirilmiş raporlar vardı (21.12'de evrende 11 sinyal). Strateji raporun içeriğini hiç kullanmadığı için takvim yeterlidir.
+- **Bir açıklama = hisse ve dönem başına ilk yayım.** Aynı dönemin sonraki bildirimleri (düzeltme, 2009-2016'da tabloların ayrı ayrı gelen dosyaları) yeni açıklama sayılmaz. Önceden içeriği indirilen her bildirim ayrı olaydı. En erken zaman sonradan gelen bildirimle değişmediği için geçmiş sinyal de değişmez; ileriye bakma testleri takvimi de bozarak bunu sınar.
+- Deneme sayısı N: BIST bilanço sonrası kayma zaten sayılıyordu; seçim döneminde sonuç üretmesi N'yi değiştirmez, ama Sharpe varyansı ve PBO yeniden hesaplanır, bu yüzden diğer stratejilerin Deflated Sharpe değeri biraz oynayabilir.
+- `VERSION = 3`; meta'ya strateji × pazar kapsamı (`coverage`) ve sinyal ya da karar yoksa nedeni yazılır.
+
+## ADR-043: Sinyal üretmeyen stratejilerin kök nedenleri, KAP rapor takvimi (2026-12-21)
+
+**Durum:** kabul edildi. Kullanıcı isteği: sinyal üretmeyen ve çalışmayan her şeyi bulup düzeltmek. Canlı derleme (18:09 UTC) ve çalıştırıcı günlükleri incelendi.
+
+| Belirti | Kök neden | Düzeltme |
+|---|---|---|
+| BIST bilanço sonrası kayma: evrende 11 sinyal, seçim döneminde sonuç yok | Açıklama zamanı yalnızca içeriği indirilmiş raporlardan geliyordu; içerik gecede 2000 raporla yaklaşık 10 gecede doluyor | Yeni veri seti `kap.report_dates`: bildirim aramasının listesi, rapor sayfası indirilmeden |
+| ABD bölünme ve temettü geçmişi her listede tam 1000 satır | `next_url`, `params={}` ile isteniyordu; httpx boş sözlükte URL'nin sorgusunu siler, imleç kaybolur ve ikinci sayfa süzgeçsiz listenin başı olur. #8'deki korumalar döngüyü durdurdu ama nedeni düzeltmedi | `params=None`; geçmiş `--force` ile yeniden indirilir |
+| ABD kârlılık yayından sonra saatlerce sinyalsiz | Yeni site tablosu (`sec_pit`) senkron kaydında olmadığı için eksik sayılmıyor, 6 saatlik tam senkronu bekliyordu; kısmi senkron da stratejileri yeniden derlemiyordu | Kayıtta olmayan tablo ilk turda istenir; kısmi senkronla tablo gelince derleyici başlar |
+| Gece işi, o sırada `main`'e push gelirse kayboluyor | Tetiklenme kuyruğa girerken kaydediliyor; yeniden dağıtım işi keserse iş bitmiş sayılıyordu | "running" ya da "queued" kalan zamanlanmış iş açılışta yeniden kuyruğa girer (aynı tetiklenme için en çok 3 kez) |
+| `kap.disclosures` 2024-01, 02 ve 03 eksik | KAP bağlantıyı kopardı; istek dosyası bittiği için eksik aylar bir daha istenmiyordu | Haftalık `kap-bosluk` işi yalnızca eksik ayları ister |
+| Kartta yalnızca "veri yetersiz" yazıyordu | Kapsam hiçbir yerde ölçülmüyordu | `strategies/diagnose.py`: kart, `/sinyaller` ve görev çıktısı nedeni yazar |
+
+**KAP rapor takvimi:**
+
+- Kaynak, ADR-028'de kullanılan aynı arama ucu; sınıf `FR`, konu süzgeci boş (2010, 2012 ve 2014'te konu kimliğiyle arama sonuç vermiyor), konusu "Finansal Rapor" ile başlayan şirket bildirimleri alınır. Faaliyet raporu, sorumluluk beyanı ve fon bildirimleri dışarıda kalır.
+- 2009-11, 2012-05, 2013-05, 2014-03, 2016-03, 2020-05 ve 2021-03 örneklerinde yıl, dönem ve yayım saati dolu. KAP aramayı 2000 kayıtta kesiyor; `_search` 1000'de pencereyi böler, tek gün 2000'e ulaşırsa uyarı yazar.
+- **Hacim:** ay başına birkaç arama, istekler arası 3 sn; 2009-06'dan bugüne birkaç yüz istek, bir kez. Günlük çekimde son 14 güne değen ayın listesi. Rapor sayfası indirme sınırı (gecede 2000) değişmedi.
+- Doğrulama: 2026-10, 11 ve 12 gerçek KAP'tan 5 aramayla indirildi; 886 bildirim, 802 ayrı kod (borsada işlem görmeyen ihraççılar ve portföy şirketleri dahil).
+
+**AL sepeti eğrisi (hesap hatası):** kuralın hiç satır üretmediği pencereler (bilanço açıklaması olmayan günler) zincirden düşüyor, para o sürede sıfır getiriyle duruyormuş gibi görünüyordu. Sepet bu pencerelerde de ölçütte bekler (`report._fill_silent`). Karne, t, Deflated Sharpe ve durumlar bu eğriyi kullanmaz; değişmediler.
+
+**Bilerek yapılmayanlar:**
+
+- **BIST kârlılık** raporun içeriğini ister; KAP'ın yük beklentisi (ADR-028) nedeniyle gece sınırı yükseltilmedi. Evrende 20 hissenin güncel içeriği olunca sinyal üretir, karnesi geçmiş doldukça oluşur.
+- **haber_llm BIST'te kapalı:** kullanıcının ADR-040 Değişiklik 2 kararı.
+- **ABD hayatta kalma yanlılığı** sürüyor: test bugünkü endeks üyelerini kapsar.

@@ -28,12 +28,12 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from .. import config
-from . import engine, paper, report
+from . import diagnose, engine, paper, report
 from . import registry as R
 
 log = logging.getLogger(__name__)
 
-VERSION = 2  # yöntem ya da çıktı biçimi değişince artar: eski çıktı yeniden kurulur
+VERSION = 3  # yöntem ya da çıktı biçimi değişince artar: eski çıktı yeniden kurulur
 META = "strat_meta.json"
 AI_ACC = "strat_ai_acc.json"
 LOCK = ".strateji.lock"
@@ -280,6 +280,7 @@ def _build(
         meta["available"] = {r.k: r.available for r in runs}
         lap("sinyaller")
         ev = report.evaluate(con, markets, step)
+        meta["coverage"] = diagnose.coverage(con, markets, ev)
         lap("karne")
         cur = report.curves(con, step)
         periods = report.curve_periods(cur, ev.get("latest", {}), inputs["cpi"], inputs["usd"])

@@ -1,0 +1,9 @@
+{# Strateji ekranlarının ortak parçaları (ADR-042). Rozet yalnızca sinyaldir; durum nokta ve yazıdır,
+   kırmızı SAT ile kırmızı "İşe yaramadı" karışmasın. #}
+{% macro durum(label, tone) %}<span class="st-status {{ tone or 'none' }}">{{ label }}</span>{% endmacro %}
+
+{# İki basamakta sıfıra yuvarlanan fark ne yeşil ne kırmızıdır. #}
+{% macro fark(avg, bar) %}{% set avg = avg|round(4) if avg is not none else none %}<span class="st-diff"><span class="{{ avg|sign }}">{{ '+' if avg and avg > 0 }}{{ avg|pct(2) }}</span>
+  <i class="st-bar {{ avg|sign }}" style="--x:{{ bar or 0 }}" aria-hidden="true"></i></span>{% endmacro %}
+
+{% macro olcu(ad, deger, ek='') %}<div><dt>{{ ad }}</dt><dd>{{ deger }}{% if ek %} <small>{{ ek }}</small>{% endif %}</dd></div>{% endmacro %}
