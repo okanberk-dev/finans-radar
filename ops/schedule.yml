@@ -25,12 +25,13 @@ jobs:
     cron: "15 21 * * *"     # 00:15 TSİ: KAP finansal rapor geçmişini yeniden eskiye kademeli doldur
     command: run kap.financial_reports --backfill
     env:
-      # İstekler arası 3 sn sabit; gecede ~2 saat (geçmiş ~10 gecede tamamlanır, ADR-028)
+      # İstekler arası 5 sn sabit; gecede en çok ~3 saat (geçmiş 10-13 gecede tamamlanır, ADR-028)
       KAP_MAX_REPORTS: "2000"
   - name: kap-bosluk
-    # Pazar 11:00 TSİ: KAP takvimi ve bildirimlerinde bağlantı hatasıyla eksik kalmış aylar (ADR-043).
-    # İndirilmiş aylar atlanır; eksik yoksa birkaç istekte biter.
-    cron: "0 8 * * 0"
+    # Her gece 23:00 TSİ, rapor işinden önce: KAP takvimi ve bildirimlerinde bağlantı hatasıyla
+    # eksik kalmış aylar (ADR-043). İndirilmiş aylar atlanır; eksik yoksa yalnızca içinde
+    # bulunulan ay yenilenir (birkaç dakika).
+    cron: "0 20 * * *"
     command: run kap.report_dates kap.disclosures --backfill
   - name: tiingo-gecmis
     cron: "30 22 * * *"     # 01:30 TSİ: Tiingo ABD derin geçmişi (saatte 40 istek, ayda 400 sembol;

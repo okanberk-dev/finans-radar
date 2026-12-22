@@ -1106,8 +1106,9 @@ def test_kap_report_dates_calendar(monkeypatch):
     )
     # Konu süzgeci boş (2010-2014'te konu kimliğiyle arama sonuç vermiyor), sınıf FR
     assert {(b["disclosureClass"], tuple(b["subjectList"])) for b in bodies} == {("FR", ())}
-    # İndirilmiş eski ay atlanır, eksik ay (09) doldurulur, içinde bulunulan ay yeniden çekilir
-    assert [b.key for b in batches] == ["month=2026-09", "month=2026-11", "month=2026-12"]
+    # İndirilmiş eski ay atlanır, eksik ay (09) doldurulur, içinde bulunulan ay yeniden çekilir.
+    # Yeniden eskiye: iş yarıda kesilirse bugünkü sinyalin kullandığı aylar inmiş olur
+    assert [b.key for b in batches] == ["month=2026-12", "month=2026-11", "month=2026-09"]
     df = batches[1].df
     assert list(df["disclosure_index"]) == [1]
     row = df.iloc[0]
@@ -1133,10 +1134,43 @@ def test_kap_report_dates_bad_month_is_retried_later(monkeypatch):
 
     batches = _kap_dates(monkeypatch, handler, set(), start=date(2026, 2, 1), end=date(2026, 4, 30))
     assert [(b.key, bool(b.error)) for b in batches] == [
-        ("month=2026-02", False),
-        ("month=2026-03", True),
         ("month=2026-04", False),
+        ("month=2026-03", True),
+        ("month=2026-02", False),
     ]
+
+
+def test_kap_months_stop_when_kap_closes(monkeypatch):
+    """KAP kapatınca ay ay ısrar edilmez: art arda 3 kopmada iş biter, kalanı sonraki çalıştırma alır.
+
+    21.12.2026'da takvim kapalı kapıya 25 ay boyunca istek attı ve 2024-12'den sonrasını hiç istemedi."""
+    import json as _json
+
+    monkeypatch.setattr("tenacity.nap.time.sleep", lambda s: None)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if _json.loads(req.content)["fromDate"] < "2026-10":
+            raise httpx.RemoteProtocolError("Server disconnected")
+        return httpx.Response(200, json=[])
+
+    batches = _kap_dates(
+        monkeypatch, handler, set(), start=date(2025, 1, 1), end=date(2026, 11, 30)
+    )
+    assert [(b.key, bool(b.error)) for b in batches] == [
+        ("month=2026-11", False),
+        ("month=2026-10", False),
+        ("month=2026-09", True),
+        ("month=2026-08", True),
+        ("month=2026-07", True),
+    ]
+
+
+def test_kap_pace_stays_under_observed_limit():
+    """KAP 5 dakikada ~100 istekten sonra bağlantıyı 5 dakika kapatıyor (ADR-043 Değişiklik 1)."""
+    from finans_radar.core.http import HOST_MIN_INTERVAL
+
+    for host in ("www.kap.org.tr", "kap.org.tr"):
+        assert 300 / HOST_MIN_INTERVAL[host] <= 60
 
 
 def test_kap_reports_cover_each_company_first(monkeypatch):

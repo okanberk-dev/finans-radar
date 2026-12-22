@@ -10,7 +10,7 @@ sonrası kayma stratejisi yalnızca yayım zamanına bakar; ay başına birkaç 
 şirketlerin takvimi gelir (ADR-043).
 
 KAP, yoğun taleplerin site yerine sözleşmeli API'den karşılanmasını istiyor; bu yüzden
-hacim düşük tutulur (istekler arası 3 sn, günlük üst sınır).
+hacim düşük tutulur (istekler arası 5 sn, günlük üst sınır).
 """
 
 from __future__ import annotations
@@ -331,9 +331,13 @@ class KAP(Connector):
     def _monthly(
         self, ctx: FetchContext, load: Callable[[date, date], pd.DataFrame]
     ) -> Iterator[Batch]:
-        """Ay ay dosyalar (`month=YYYY-MM`); indirilmiş eski aylar atlanır. Hata veren ay dosya
-        bırakmaz, sonraki geri doldurma yalnızca onu yeniden ister."""
-        for month in month_starts(ctx.start, ctx.end):
+        """Ay ay dosyalar (`month=YYYY-MM`), yeniden eskiye; indirilmiş eski aylar atlanır.
+
+        Hata veren ay dosya bırakmaz, sonraki geri doldurma yalnızca onu yeniden ister. KAP art arda
+        kapatırsa çalıştırma biter (raporlardaki kural, ADR-028): kapalıyken ay ay ısrar etmek hem
+        yük bindirir hem de sıradaki ayları hiç istenmeden bitirir."""
+        failures = 0
+        for month in reversed(list(month_starts(ctx.start, ctx.end))):
             key = f"month={month:%Y-%m}"
             month_end = min(
                 ctx.end,
@@ -345,8 +349,13 @@ class KAP(Connector):
                 continue
             try:
                 yield Batch(load(month, month_end), key)
+                failures = 0
             except Exception as exc:
                 yield Batch(None, key, error=f"{type(exc).__name__}: {exc}")
+                failures += 1
+                if failures >= MAX_CONSECUTIVE_FAILURES:
+                    log.warning("KAP: %s sonrası durduruldu (%s)", type(exc).__name__, key)
+                    return
 
     def iter_financial_reports(
         self, start: date, end: date, cache: dict | None = None

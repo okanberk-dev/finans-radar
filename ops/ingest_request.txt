@@ -1,6 +1,5 @@
 # Her satır ayrı paralel iş olarak çalışır; main'e push edilince tetiklenir.
 # Biçim: finans-ingest alt komutu (run ... / schedule ...). Var olan dosyalar atlanır.
-# 21.12.2026 (ADR-043): KAP rapor takvimi 2009'dan ve bildirimlerin hata veren ayları; Massive
-# bölünme/temettü geçmişi imleç hatası yüzünden 1000 satırda kesikti, --force ile yeniden iner.
+# 22.12.2026 (ADR-043 Değişiklik 1): KAP rapor takviminin inmemiş ayları (2024-12..2026-11 ve
+# bağlantı kopmasıyla eksik kalan 25 ay) ile bildirimlerin 2024-01..03 ayları.
 run kap.report_dates kap.disclosures --backfill
-run massive.us_splits massive.us_dividends --backfill --force

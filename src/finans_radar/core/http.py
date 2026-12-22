@@ -40,8 +40,10 @@ DEFAULT_MIN_INTERVAL = 0.5
 HOST_MIN_INTERVAL: dict[str, float] = {
     "www.tcmb.gov.tr": 0.5,
     "evds3.tcmb.gov.tr": 0.5,
-    "www.kap.org.tr": 3.0,
-    "kap.org.tr": 3.0,
+    # KAP 5 dakikada ~100 istekten sonra bağlantıyı 5 dakika kapatıyor (21.12.2026 günlüğü);
+    # 3 sn tam o sınırdaydı. 5 sn = 5 dakikada en çok 60 istek (ADR-043 Değişiklik 1)
+    "www.kap.org.tr": 5.0,
+    "kap.org.tr": 5.0,
     "data.sec.gov": 0.15,  # SEC sınırı saniyede 10 istek
     "www.sec.gov": 0.15,
     "fred.stlouisfed.org": 0.5,
