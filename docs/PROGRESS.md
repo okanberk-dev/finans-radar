@@ -1,5 +1,14 @@
 # İlerleme
 
+## 2026-12-22
+
+### Canlı sonuçlar ve KAP hız sınırı (ADR-043 Değişiklik 1)
+
+- **Sonuçlar:** eksik stratejiler sinyal üretiyor; hiçbiri "Kanıt var" eşiğine ulaşmadı (`docs/STRATEJI_SONUCLAR.md`).
+- **Bulunan sorun:** KAP 5 dakikada ~100 istekten sonra bağlantıyı kesiyor. Rapor takviminde 25 ay hatalı, 2024-12..2026-11 hiç istenmemiş; gece raporu 103'te durmuş.
+- **Düzeltme:** istek aralığı 5 sn, aylar yeniden eskiye, art arda 3 kopmada dur, boşluk doldurma her gece.
+- **Açık kalan:** takvim dolunca BIST bilanço sonrası kayma yeniden ölçülecek; BIST kârlılık karnesi 10-13 gece sonra.
+
 ## 2026-12-21 (dokuzuncu tur)
 
 ### Sinyal üretmeyen stratejiler: kök nedenler ve düzeltmeler (ADR-043, ADR-042 Değişiklik 3)

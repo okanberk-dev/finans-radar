@@ -1,4 +1,47 @@
-# Strateji sinyalleri: gerçek veride ilk sonuçlar (ADR-042)
+# Strateji sinyalleri: gerçek veride sonuçlar (ADR-042)
+
+Tarama sinyalidir, yatırım tavsiyesi değildir; geçmiş performans geleceği göstermez.
+
+## Güncel sonuçlar (2026-12-21 22:21 UTC derlemesi)
+
+Kaynak: canlı sitenin derlemesi, `strateji` görevinin 2026-12-22 03:40 UTC çıktısı. Son veri günü BIST'te 2026-12-21, ABD'de 2026-12-18. Yöntem, eşikler ve dönemler değişmedi (ADR-042): 15 işlem günlük ufuk, maliyet düşülmüş, ölçüte göre fazla getiri; seçim dönemi 2024 öncesi, test dönemi 2024 ve sonrası.
+
+| Strateji | Pazar | Durum | Bugün sinyal / evren | Seçim: n / isabet / ort. net / t / DSR | Test: n / isabet / ort. net / t |
+|---|---|---|---|---|---|
+| Trend (200 gün + 3 ay) | BIST | İşe yaramadı | 90 / 100 | 24.342 / %48 / +0,09% / 0,94 / 0,00 | 3.326 / %52 / +0,64% / 1,67 |
+| Zaman serisi momentumu | BIST | İşe yaramadı | 89 / 100 | 30.038 / %49 / −0,01% / −0,03 / 0,00 | 4.020 / %53 / −0,05% / −0,13 |
+| Momentum 12-1 (oynaklığa göre) | BIST | İşe yaramadı | 89 / 100 | 12.264 / %51 / −0,12% / −0,66 / 0,00 | 1.649 / %54 / −0,32% / −0,35 |
+| Düşük oynaklık | BIST | **Kanıt zayıf** | 90 / 100 | 12.379 / %54 / +0,48% / 2,84 / 0,15 | 1.673 / %55 / +1,76% / 1,44 |
+| Kârlılık (brüt kâr / varlıklar) | BIST | Yetersiz veri | 28 / 100 | 0 | 12 / %75 / +9,75% / – |
+| Bilanço sonrası kayma | BIST | İşe yaramadı, **eksik takvimle** | 28 / 100 | 6.619 / %51 / +0,07% / −1,15 / 0,00 | 490 / %54 / +0,81% / 2,09 |
+| RSI(14) 30/70 | BIST | İşe yaramadı | 95 / 100 | 4.245 / %50 / −0,69% / −3,78 / 0,00 | 615 / %45 / −3,66% / −3,48 |
+| Trend (200 gün + 3 ay) | ABD | İşe yaramadı | 492 / 500 | 52.989 / %48 / −0,12% / −1,82 / 0,00 | 13.001 / %48 / −0,16% / −0,43 |
+| Zaman serisi momentumu | ABD | İşe yaramadı | 490 / 500 | 64.470 / %49 / −0,09% / −1,94 / 0,00 | 14.855 / %49 / +0,02% / 0,46 |
+| Momentum 12-1 (oynaklığa göre) | ABD | İşe yaramadı | 490 / 500 | 25.996 / %50 / −0,12% / −1,25 / 0,00 | 5.988 / %50 / +0,15% / 0,48 |
+| Düşük oynaklık | ABD | İşe yaramadı | 492 / 500 | 26.096 / %47 / −0,45% / −2,75 / 0,00 | 6.372 / %49 / +0,15% / −0,44 |
+| Kârlılık (brüt kâr / varlıklar) | ABD | İşe yaramadı | 175 / 500 | 9.020 / %51 / −0,07% / −0,45 / 0,00 | 2.906 / %49 / −0,54% / −1,38 |
+| Bilanço sonrası kayma | ABD | İşe yaramadı | 377 / 500 | 36.076 / %49 / −0,12% / −2,29 / 0,00 | 9.010 / %50 / −0,05% / −0,15 |
+| RSI(14) 30/70 | ABD | **Kanıt zayıf** | 497 / 500 | 6.441 / %52 / +0,25% / 1,03 / 0,00 | 1.937 / %53 / −0,03% / −0,71 |
+
+`t` günlük serinin ortalamasından, "ort. net" sinyallerin ortalamasından gelir; bu yüzden işaretleri ayrılabilir. `haber_llm` geçmişe dönük test edilmez, yalnızca ileriye kaydedilir.
+
+### Sonuç: açıkça
+
+1. **Hiçbir strateji "Kanıt var" eşiğine ulaşmadı.** Sinyaller tek başına al ya da sat gerekçesi değildir.
+2. **En iyisi yine BIST düşük oynaklık:** seçimde t 2,84, testte +1,76%. Deflated Sharpe 0,15, gereken 0,95: bu kadar deneme arasında şansla da çıkabilir.
+3. **ABD RSI "zayıf" eşiğini kıl payı geçiyor** (t 1,03, eşik 1,0) ve test döneminde eksi. Pratikte işe yaramıyor.
+4. **BIST trend artık "zayıf" değil** (t 1,34'ten 0,94'e indi). Kural ve eşik değişmedi; fark yenilenen fiyat verisinden geliyor, hangi günlerden geldiği ayrıca incelenmedi. Eşiğe bu kadar yakın bir sonuç zaten güvenilir değildi.
+5. **ABD bilanço sonrası kayma ve ABD kârlılık artık ölçüldü ve işe yaramadı.** Bilanço kayması seçim döneminde anlamlı biçimde ters yönde (t −2,29).
+6. **BIST bilanço sonrası kaymanın sonucu geçici.** KAP rapor takviminin bir kısmı inmedi (ADR-043 Değişiklik 1): 2012-02 ile 2024-11 arasında 25 ay eksik, 2024-12 ile 2026-11 arası hiç istenmedi. Test dönemi ve bugünkü sinyaller bu yüzden eksik. Takvim dolunca yeniden ölçülecek.
+7. **BIST kârlılık sinyal üretmeye başladı ama karnesi yok.** 171 hissenin rapor içeriği var, hepsi 2026-11-09 sonrası. Testteki 12 sinyalden sonuç çıkmaz.
+8. **ABD sonuçları temkinle okunmalı:** evren bugünkü endeks üyeleri, borsadan çıkanlar yok.
+9. **Canlı karne henüz boş.** BIST'te 21 Aralık'a, ABD'de 18 Aralık'a kadar kayıt var; ilk puanlar 15 işlem günü dolunca gelir.
+
+---
+
+## İlk sonuçlar (2026-12-21, geçersiz)
+
+ADR-042 Değişiklik 2 (#8) ve ADR-043'ten öncesine aittir; karşılaştırma için duruyor.
 
 Çalıştırma: 2026-12-21, canlı sitenin verisi (son veri günü 2026-12-17), `python -m app.strategies rapor --adim 15`.
 
@@ -10,11 +53,9 @@
 
 Tarama sinyalidir, yatırım tavsiyesi değildir; geçmiş performans geleceği göstermez.
 
-> **Bu tablolar ADR-042 Değişiklik 2'den (#8) öncesine aittir.** O değişiklikle ABD bilanço sonrası kayma ve ABD kârlılık açıldı, `haber_llm` yazıldı. Yeni açılan stratejiler ve artan deneme sayısı N burada yoktur; güncel karne `/sinyaller` sayfasındadır.
->
 > **Düzeltme (2026-12-21):** ilk sürümde "Kanıt var" eşiği yanlışlıkla t ≥ 2,5 yazılmıştı (doğrusu t ≥ 2,0) ve 17 Aralık kayıtlarının puanlanacağı söylenmişti (geç yazıldıkları için puanlanmazlar). Tablolardaki sayılar ve durumlar değişmedi.
 
-## Birincil ufuk (15 gün), AL ve SAT birlikte
+### Birincil ufuk (15 gün), AL ve SAT birlikte
 
 | Strateji | Pazar | Durum | Seçim: n / isabet / ort. net / t / DSR | Test: n / isabet / ort. net / t |
 |---|---|---|---|---|
@@ -33,7 +74,7 @@ Tarama sinyalidir, yatırım tavsiyesi değildir; geçmiş performans geleceği 
 
 `haber_llm` bu sürümde kapalı. `karlilik` ABD'de yok: SEC verisinde yayım tarihli brüt kâr bulunmuyor.
 
-## Ufuklara göre (seçim dönemi): ort. net / t
+### Ufuklara göre (seçim dönemi): ort. net / t
 
 | Strateji | Pazar | 5 gün | 15 gün | 21 gün |
 |---|---|---|---|---|
@@ -48,7 +89,7 @@ Tarama sinyalidir, yatırım tavsiyesi değildir; geçmiş performans geleceği 
 | Düşük oynaklık | ABD | −0,23% / −2,44 | −0,51% / −3,12 | −0,76% / −3,56 |
 | RSI(14) 30/70 | ABD | +0,05% / −1,30 | +0,14% / 0,34 | +0,05% / 0,43 |
 
-## AL sepeti ve ölçüt, yıllık bileşik (15 günlük örtüşmeyen pencereler, maliyetli)
+### AL sepeti ve ölçüt, yıllık bileşik (15 günlük örtüşmeyen pencereler, maliyetli)
 
 | Strateji | Pazar | Dönem | AL: TL / reel TL / USD | Ölçüt: TL / reel TL / USD |
 |---|---|---|---|---|
@@ -63,7 +104,7 @@ Tarama sinyalidir, yatırım tavsiyesi değildir; geçmiş performans geleceği 
 
 Tam tablo (tüm stratejiler, AL ve SAT ayrımı): `python -m app.strategies rapor`.
 
-## Sonuç: açıkça
+### O günkü sonuç
 
 1. **Hiçbir strateji "Kanıt var" eşiğine ulaşmadı** (seçim döneminde t ≥ 2,0, DSR ≥ 0,95 ve test döneminde pozitif). En yakını BIST düşük oynaklık: t ve test koşulunu geçti, DSR koşulunda kaldı (0,07). Görülen en iyi sonuç bile şansla açıklanabilir.
 2. **BIST düşük oynaklık** en umut verici olanı: seçimde +0,40%/15 gün (t 2,27), testte +1,14%, isabet %54. Ancak test döneminde anlamlı değil (t 0,83), DSR 0,07. Kazancın çoğu SAT tarafından geliyor: yüksek oynaklıklı hisseler ölçütün gerisinde kalıyor (SAT seçim +0,59%, test +1,29%). Bu sonuç, Türkiye literatüründeki pozitif IVOL bulgusuyla çelişiyor (bkz. araştırma notu); ileriye dönük kayıtta izlenmeli.

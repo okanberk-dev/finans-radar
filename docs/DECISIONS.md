@@ -453,3 +453,11 @@ Kurallar, eşikler, ufuklar, evren ve maliyetler **değişmedi**; yalnızca BIST
 - **BIST kârlılık** raporun içeriğini ister; KAP'ın yük beklentisi (ADR-028) nedeniyle gece sınırı yükseltilmedi. Evrende 20 hissenin güncel içeriği olunca sinyal üretir, karnesi geçmiş doldukça oluşur.
 - **haber_llm BIST'te kapalı:** kullanıcının ADR-040 Değişiklik 2 kararı.
 - **ABD hayatta kalma yanlılığı** sürüyor: test bugünkü endeks üyelerini kapsar.
+
+**Değişiklik 1 (2026-12-22, ilk canlı gecenin günlüğü):**
+
+- **Gözlem:** KAP, 3 saniyede bir istekle yaklaşık 5 dakika (100-120 istek) sonra bağlantıyı kesiyor, yaklaşık 5 dakika sonra yeniden açıyor. Örnekler: 21:05:57'de kesildi, 21:11'de açıktı; 21:47:29'da yeniden kesildi. **Çıkarım:** sınır 5 dakikada yaklaşık 100 istek; KAP bunu yazılı olarak duyurmuyor.
+- **Etkisi:** rapor takvimi kapalı kapıya istek atmayı sürdürdü, 25 ay hata aldı ve çalıştırıcının hata sınırında durdu; eskiden yeniye gittiği için 2024-12 ile 2026-11 arası hiç istenmedi. Rapor içeriği işi 103 raporda bitti (sınır 2000), yani ADR-028'deki gece hedefi tutmuyordu.
+- **Karar:** KAP'a istek aralığı 3 saniyeden 5 saniyeye çıktı (5 dakikada en çok 60 istek). Sınırı aşmak yerine altında kalınır; tek bağlantı ve açıklayıcı User-Agent aynı.
+- Aylık çekimler yeniden eskiye gider ve art arda 3 kopmada biter (raporlardaki kural). `kap-bosluk` haftalık yerine her gece, rapor işinden önce çalışır.
+- **Beklenti:** gecede 2000 rapor yaklaşık 3 saat; geçmiş 10-13 gecede dolar. 5 saniyede de kesilirse aralık yeniden artırılır, ısrar edilmez.
