@@ -299,7 +299,7 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
   - Arama kutusu üst bantta ikon düğmesinin açtığı pencerede; tema düğmesi yok.
 **Sonuçlar:** Sayfa şablonlarının çoğu değişmedi: bölümler kendiliğinden kart olur. Ana sayfa, portföy ve giriş sayfası yeni bileşenlerle yeniden düzenlendi. Grafikler aynı değişkenleri okur: kesikli ızgara, degrade alanlar, koyu araç ipucu. Yazıtipi dış kaynaktan yüklenir; yüklenmezse Inter ve sistem yazıtipine düşer.
 
-## ADR-040: Claude ile hisse analizi (önce portföy, sonra Nasdaq adayları; BIST şimdilik kapalı), karma düzen (2026-12-21, kabul edildi, çalışıyor)
+## ADR-040: Claude ile hisse analizi (yalnızca ABD: önce portföy, sonra Nasdaq adayları), karma düzen (2026-12-21, kabul edildi, çalışıyor; güncel ayarlar Değişiklik 3'te)
 
 **Bağlam:** Repo sahibi portföyündeki ABD hisseleri için her gün AL/TUT/SAT, bütün ABD hisselerinden aday ve anlık fiyat istedi. 2026-12-21 pilotunda (kurgusal veri, ~1,70 USD) Opus 5.5 xhigh hisse başına 32.000 çıktı token'ını düşünmeye harcayıp metin üretmedi (0,67 USD); Sonnet 5.5 medium tam analizi 0,137 USD'ye yazdı.
 **Karar:** Yalnızca ABD. Her gün portföy hisseleri ve tarama ilk 20'sine yeni girenler Sonnet 5.5 ile Batch API'den; ~5.700 hissenin taraması pipeline'da, Claude'suz; seans içi anlık fiyat Tiingo IEX (`tngoLast`, ücretsiz anahtar); haftada bir Opus 5.5 high (Batch) derin analiz ve Opus 5.5 xhigh portföy özeti. Anahtar Coolify'da `finans-radar-web` ortam değişkeni `ANTHROPIC_API_KEY`. Ayrıntılar `docs/AI_ANALIZ_PLANI.md`.
@@ -330,6 +330,22 @@ ADR-012'de ABD fiyatları yalnızca bölünmeye göre düzeltiliyordu; uzun dön
 - BIST (portföydeki BIST hisseleri ve BIST 100) şimdilik Claude analizine girmez. Yeni ayar `AI_MARKETS` (virgülle `abd`, `bist`; varsayılan `abd`). Kapatılan pazarın kuyruktaki işleri bir sonraki çalıştırmada düşer; veri tazeliği yalnızca açık pazarlara bakar (BIST verisi taze diye ABD işi gönderilmez). BIST kodu ve önceki BIST sinyalleri olduğu gibi durur; `AI_MARKETS=abd,bist` ile yeniden açılır.
 - Sıra: önce portföydeki ABD hisseleri (ağırlık sırasıyla) ve izleme listesi, sonra ABD adayları. Portföy dışı adaylar (günlük "ilk 20'ye yeni girenler" ve Pazar derin analizindeki ilk 20) yalnızca Nasdaq'ta listelenen likit hisselerden: yeni ayar `AI_CANDIDATE_EXCHANGE` (varsayılan `NASDAQ`; boş = bütün ABD evreni). Borsa bilgisi sitedeki `us_exchange` tablosundan (Nasdaq Trader dizini, `silver.us_listings`); tablo yoksa Nasdaq-100 üyeleri, o da yoksa aday yok (süzgeç sessizce genişlemez). Portföy ve izleme listesi borsadan bağımsız.
 - **İlk çalışma:** görevler Coolify'a eklenip bir kez elle çalıştırıldığında veri (17 Aralık) son kapanmış seanstan (18 Aralık) bir işlem günü geride olduğu için taze sayıldı ve ilk Batch gitti: ABD portföy hisseleri, 5 aday, 10 BIST 100; ayrılan en kötü durum 2,97 USD, gerçek maliyet 0,172 USD. Veri çekme anahtarları girilmeden sinyal üretilmemesi niyeti, eşik bir seanslık gecikmeye izin verdiği için ilk gün tutmadı; o akşam ABD verisi eskir ve iş kendiliğinden durur.
+
+**Değişiklik 3 (2026-12-24, kullanıcı kararı): yalnızca ABD, kısılmış harcama.** İstek: "sadece Amerikan hisselerini analiz etsin, BIST'i etmesin; bakiye çok az, gereksiz token harcayanların effort'unu ayarla".
+- **BIST koddan kapalı.** `config.AI_ALLOWED_MARKETS = ("abd",)`; `AI_MARKETS` ve `NEWS_LLM_MARKETS` ortam değişkenleri BIST'i açamaz. 21 Aralık'tan sonra BIST'e istek gitmemişti, ama ilk günün 10 BIST sinyali sitede duruyordu: artık kart, uyarı ve isabet tablosu yalnızca açık pazarları okur (kayıt dosyası silinmez). `haber_llm` da yalnızca ABD stratejisidir. Yeniden açmak kod değişikliği ister.
+- **Ölçülen maliyet** (21-23 Aralık, Coolify görev kayıtları): 39 incelemede 0,385 USD, hisse başına ~0,01 USD. Günlük iş ucuzdur; asıl kalem hiç çalışmamış olan Pazar işiydi (portföy + 20 aday, Opus `high`, ardından `xhigh` özet).
+
+| İş | Önce | Şimdi | Neden |
+|---|---|---|---|
+| Günlük portföy, yeni aday, seans içi bakış (Sonnet 5.5) | `medium`, 32.000 | `medium`, 16.000 | Karar burada verilir; gerçek veride zaten az düşünüyor, `low` birkaç kuruş kazandırır |
+| Haftalık derin analiz (Opus 5.5) | `high`, 48.000, portföy + 20 aday | `medium`, 24.000, yalnızca portföy ve izleme | Aday ilk 20'ye girdiği gün zaten inceleniyor; `high`'ın ölçülmüş bir kazancı yok |
+| Haftalık portföy özeti (Opus 5.5, tam fiyat) | `xhigh`, 64.000 | `low`, 16.000 | Hazır analizleri toparlar, yeniden analiz etmez |
+| Haber puanı (Haiku 5.5) | `low`, 1.024 | aynı | Zaten en ucuz ayar |
+
+- `max_tokens` bir tasarruf ayarı değil emniyet sınırıdır: düşünmeyi de kapsar ve günlük tavandan ayrılan en kötü tutarı belirler. En kötü durum hisse başına günlük 0,17 → ~0,09, haftalık 0,50 → ~0,25, yeniden bakış 0,33 → ~0,17, özet 1,31 → ~0,35 USD. Pilotta en uzun Sonnet yanıtı 11.800 token'dı; sınır yanıtı kesecek kadar kısılmadı (kesilen yanıt boşa ödenir).
+- **Kısa ve sade metin:** istem, okuyanın finans terimi bilmediğini söyler (ADR-044) ve listeleri üç maddeyle sınırlar; çıktı token'ı da azalır. Sinyalin tanımı değişmedi.
+- **Ödenen yazı artık okunuyor:** adayların yazılı incelemesi hiçbir sayfada görünmüyordu; ABD hisse sayfasına "Yapay zekâ ne diyor?" bölümü eklendi (üç aydan eskisi gösterilmez).
+- **Tahmin** (ölçüm değil): on hisselik portföyde ayda ~4-6 USD; önceki düzen, günlük tavan (2 USD) Pazar işini de sınırlasa bile ~8-12 USD olurdu, çoğu Pazar işinden. Opus `medium`'un gerçek maliyeti ilk Pazar çalışmasının kaydından okunur. Daha da kısmak için sıradaki adım, portföy hissesini her gün değil yalnızca yeni SEC bildirimi ya da belirgin fiyat hareketi olunca incelemek; "her gün" repo sahibinin isteği olduğu için yapılmadı.
 
 ## ADR-041: Canlı ortam düzeltmeleri: veri kaynaklarının sağlamlaştırılması, ABD temel veri düzeltmeleri, paylaşılan Tiingo kotası (2026-12-21)
 
@@ -414,7 +430,7 @@ Diğer durumlarda BEKLE. Kuralın gerektirdiği geçmiş yoksa sinyal üretilmez
   - **Model:** Claude Haiku 5.5 (`claude-haiku-5-5`, effort `low`), Batch API, JSON şemasıyla `score` ve `reason`; ret, kesik ya da şema dışı yanıt puan sayılmaz. Sistem istemi sabit ve önbellekli (~1.300 token); istem "yalnızca bu metni kullan, sonrasını bilmiyormuş gibi davran" der.
   - **Yalnızca ileriye:** puanlayıcının ilk açıldığı an (`news_state.json`) ve son `NEWS_LLM_MAX_AGE_HOURS` (48) saatten eski haber puanlanmaz; geri doldurma yok. Bir haber bir kez puanlanır (`news_scores.jsonl`, 0600). KAP ve SEC verisi siteye günde bir gelir (gece yarısı sonrası haberler 20-30 saat gecikebilir); geç gelen puan ancak bir sonraki günlük kayda girer ve kaydın geç kalma kontrolü ona da uygulanır.
   - **Bütçe:** ADR-040 günlük tavanının (`AI_DAILY_BUDGET_USD`) içinde, aynı defterde (`ai_jobs.json`, `kind: haber`); ayrıca haber için günlük alt sınır `NEWS_LLM_DAILY_USD` (0,25). Gönderimden önce en kötü durum ayrılır.
-  - **Kapsam:** varsayılan açık ve yalnızca portföy + izleme listesi (`NEWS_LLM_SCOPE=portfoy`; önce portföy, sonra izleme listesi, `WATCHLIST_US` dahil); `NEWS_LLM_ENABLED=0` kapatır, `AI_DAILY_BUDGET_USD` 0 ya da boşken yine istek gitmez. `likit`: bütçe kalırsa ayrıca strateji evrenindeki likit hisseler. Pazarlar `NEWS_LLM_MARKETS` (boşsa `AI_MARKETS`, şu an yalnızca ABD; KAP için `abd,bist`).
+  - **Kapsam:** varsayılan açık ve yalnızca portföy + izleme listesi (`NEWS_LLM_SCOPE=portfoy`; önce portföy, sonra izleme listesi, `WATCHLIST_US` dahil); `NEWS_LLM_ENABLED=0` kapatır, `AI_DAILY_BUDGET_USD` 0 ya da boşken yine istek gitmez. `likit`: bütçe kalırsa ayrıca strateji evrenindeki likit hisseler. Pazarlar `NEWS_LLM_MARKETS` (boşsa `AI_MARKETS`); BIST/KAP kapalıdır ve ortam değişkeniyle açılamaz (ADR-040 Değişiklik 3).
   - **Tahmini maliyet** (Haiku 5.5, Batch yarı fiyat; haber başına ~1.550 giriş, ~150 çıktı token'ı ≈ 0,000115 USD, en kötü durum ~0,00037 USD): portföy + izleme (~10 hisse, günde ~10 haber) günde ~0,001 USD, ayda ~0,02-0,04 USD; likit evren (~100 BIST + ~500 ABD, günde ~250 haber) günde ~0,03 USD, ayda ~0,9 USD.
 
 **Değişiklik 3 (2026-12-21 gece; ilk sonuçlar ve ABD'nin yeni açılan stratejilerinin canlı derlemesi görüldükten sonra):**

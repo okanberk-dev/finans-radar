@@ -1,5 +1,7 @@
 # Claude ile ABD hisse analizi: plan ve devam talimatı
 
+**Güncel düzen (2026-12-24, ADR-040 "Değişiklik 3"):** yalnızca ABD hisseleri (BIST koddan kapalı), günlük tavan 2 USD. Aşağıdaki tablo günceldir; gerçek veride hisse başına ~0,01 USD ölçüldü.
+
 Durum (2026-12-21 öğleden sonra): **kod yayında, Coolify görevleri eklendi, veri anahtarları eksik.** Kullanıcı kararıyla (ADR-040 "Değişiklik 2") günlük tavan 2 USD, BIST şimdilik kapalı (`AI_MARKETS=abd`), sıra önce portföy sonra Nasdaq'taki ABD adayları (`AI_CANDIDATE_EXCHANGE=NASDAQ`). İlk Batch 21 Aralık'ta 17 Aralık verisiyle gitti (18 sinyal, 0,172 USD). Veri çekme anahtarları (Engeller 1) girilene kadar ABD verisi eskir ve yeni sinyal üretilmez; anahtarlar gelince her işlem günü kendiliğinden sürer. Sitede `TIINGO_API_KEY` yokken seans içi fiyat çekilmez. Plan ve en kötü maliyet için `python -m app.ai_signals --kuru` (ücretsiz).
 
 ## İstenen
@@ -13,15 +15,16 @@ Durum (2026-12-21 öğleden sonra): **kod yayında, Coolify görevleri eklendi, 
 
 | İş | Ne zaman | Model / yöntem | Tahmini aylık |
 |---|---|---|---|
-| Portföyün her hissesine AL/TUT/SAT | Her işlem günü, Massive verisi gelince (08:30 TSİ) | `claude-sonnet-5-5`, effort `medium`, Batch API | ~14,5 USD (10 hisse) |
+| Portföyün her hissesine AL/TUT/SAT | Her işlem günü, Massive verisi gelince (08:30 TSİ) | `claude-sonnet-5-5`, effort `medium`, Batch API | ~2,2 USD (10 hisse; ölçülen ~0,01 USD/hisse) |
 | ~5.700 hissenin taranması | Her gün, pipeline | Mevcut tarama skoru, Claude yok | 0 |
-| AL adayı ilk 20'ye yeni girenler (~5/gün) | Her işlem günü | Sonnet 5.5, Batch API | ~7 USD |
-| Anlık fiyat, kurallı uyarılar | Seans boyunca 5-15 dk'da bir | Tiingo IEX `GET /iex` (tüm semboller, `tngoLast`), mevcut ücretsiz anahtar | 0 |
-| Uyarı tetiklenince yeniden bakış (~2/gün) | Anında | Sonnet 5.5, normal istek | ~6 USD |
-| Haftalık derin analiz (portföy + 20 aday) | Pazar | `claude-opus-5-5`, effort `high`, Batch API | ~22-44 USD |
-| Haftalık portföy özeti | Pazar | Opus 5.5, effort `xhigh`, `max_tokens` 64000, streaming | ~3-6 USD |
+| AL adayı ilk 20'ye yeni girenler (en çok 5/gün) | Her işlem günü | Sonnet 5.5, effort `medium`, Batch API | ≤ ~1,1 USD |
+| Anlık fiyat, kurallı uyarılar | Seans boyunca 10 dk'da bir | Tiingo IEX `GET /iex` (tüm semboller, `tngoLast`), mevcut ücretsiz anahtar | 0 |
+| Uyarı tetiklenince yeniden bakış (en çok 2/gün) | Anında | Sonnet 5.5, effort `medium`, normal istek | ≤ ~0,9 USD |
+| Haftalık derin analiz (yalnızca portföy ve izleme) | Pazar | `claude-opus-5-5`, effort `medium`, Batch API | ~1,5-3 USD (10 hisse; ölçülmedi) |
+| Haftalık portföy özeti | Pazar | Opus 5.5, effort `low`, `max_tokens` 16000, streaming | ~0,2 USD |
+| Haber puanı (SEC 8-K, portföy ve izleme) | Saat başı | `claude-haiku-5-5`, effort `low`, Batch API | ~0 |
 
-Toplam ~55-80 USD/ay; işlem günü başına ~2,5-3,7 USD. Her ek portföy hissesi ~2,2-2,9 USD/ay.
+Toplam on hisselik portföyde ~4-6 USD/ay (tahmin). İlk plandaki 55-80 USD, pilotun kurgusal verisindeki uzun yanıtlara dayanıyordu; gerçek veride yanıt çok daha kısa.
 
 ## Ölçümler (2026-12-21, kurgusal veriyle pilot, ~1,70 USD harcandı)
 

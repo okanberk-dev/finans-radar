@@ -26,12 +26,12 @@ tasks:
   - name: claude-sinyal
     cron: "20 6-18 * * *"        # her gün 09:20-21:20 TSİ saat başı
     command: python -m app.ai_signals
-    timeout: 1800                # Pazar portföy özeti (Opus 5.5 xhigh, akışla) uzun sürebilir
-    # Her çalıştırma biten Batch sonuçlarını toplar. Sitedeki ABD ya da BIST verisi yeni bir
-    # işlem gününe geçince o pazarın işini kuyruğa ekler (Massive 08:30 TSİ, ardından pipeline ve
-    # site senkronu); Pazar günü haftalık derin analizi, portföy sonuçları gelince özeti ekler.
+    timeout: 1800                # Pazar portföy özeti (Opus 5.5, akışla) birkaç dakika sürebilir
+    # Her çalıştırma biten Batch sonuçlarını toplar. Sitedeki ABD verisi yeni bir işlem gününe
+    # geçince işi kuyruğa ekler (Massive 08:30 TSİ, ardından pipeline ve site senkronu); Pazar
+    # günü portföyün haftalık analizini (Opus 5.5 medium), sonuçlar gelince özeti (low) ekler.
     # Kuyruktan günlük tavana (AI_DAILY_BUDGET_USD) sığanları gönderir: önce portföy, sonra
-    # Nasdaq'taki ABD adayları (AI_MARKETS=abd: BIST kapalı, AI_CANDIDATE_EXCHANGE=NASDAQ);
+    # Nasdaq'taki ABD adayları (AI_CANDIDATE_EXCHANGE=NASDAQ). BIST koddan kapalı (ADR-040);
     # sonuç gelince açılan bütçeyle sıra bir sonraki saatte sürer. Yapacak
     # iş yoksa API'ye yalnızca ücretsiz durum sorguları gider. Veri eskiyse sinyal üretmez.
 
@@ -47,7 +47,7 @@ tasks:
     cron: "50 6-21 * * *"        # her gün 09:50-00:50 TSİ saat başı (KAP gün içi, SEC 8-K NY akşamı)
     command: python -m app.news_llm
     timeout: 300
-    # Haber puanı (ADR-042 haber_llm): yeni KAP özel durum açıklamaları ve SEC 8-K başvuruları
+    # Haber puanı (ADR-042 haber_llm): yeni SEC 8-K başvuruları (KAP kapalı, ADR-040)
     # Claude Haiku 5.5 ile -1..+1 (Batch API). Varsayılan açık; NEWS_LLM_ENABLED=0 iken istek
     # atmaz ("kapalı"). Yalnızca puanlayıcı açıldıktan sonra ve son 48 saatte yayımlanan haberler; her
     # haber bir kez. Önce portföy, sonra izleme listesi (NEWS_LLM_SCOPE=likit: bütçe kalırsa
