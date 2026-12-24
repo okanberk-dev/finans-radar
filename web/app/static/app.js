@@ -139,6 +139,8 @@
         const items = [...sec.querySelectorAll('.term')];
         const hits = items.filter((el) => { el.hidden = !!q && !el.textContent.toLocaleLowerCase('tr').includes(q); return !el.hidden; });
         sec.hidden = !!q && !hits.length;
+        const box = sec.querySelector(':scope > details');
+        if (box) box.open = q ? hits.length > 0 : box === document.querySelector('.guide details');
         any ||= hits.length > 0;
       });
       document.querySelector('[data-guide-none]').hidden = any;

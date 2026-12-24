@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_macros.html" import fold %}
 {% block title %}Rehber{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -16,8 +17,7 @@
   <article>
     <p class="empty" data-guide-none hidden>Bu aramaya uyan kavram yok.</p>
     {% for id, title, keys in TERM_GROUPS %}
-    <section id="{{ id }}">
-      <h2>{{ title }}</h2>
+    {% call fold(title, keys|length ~ ' kavram', id, loop.first) %}
       {% if id == 'temel' %}
         <p style="margin:10px 0 18px">Bir yatırımın ne kadar kazandırdığının tek cevabı yoktur. Aynı hisse TL olarak ikiye katlanırken dolar olarak yerinde sayabilir, enflasyon düşülünce ise kaybettirmiş olabilir. Grafiklerdeki "TL", "Enflasyon sonrası" ve "Dolar" düğmeleri bu üç gözdür.</p>
         <div class="panel" id="realcalc" style="margin-bottom:22px">
@@ -38,7 +38,7 @@
           <p>{{ tt[2] }}</p>
         </div>
       {% endfor %}
-    </section>
+    {% endcall %}
     {% endfor %}
     <section>
       <h2>Bu site ne değildir?</h2>

@@ -42,7 +42,7 @@
   {% if stats %}
   <div class="kpi">
     <div class="kpi-head"><span class="kpi-label">Son BIST işlem günü</span><span class="kpi-ico">{{ icon('calendar') }}</span></div>
-    <p class="kpi-value">{{ stats.last_day.strftime('%d.%m.%Y') if stats.last_day else '–' }}</p>
+    <p class="kpi-value">{{ (stats.last_day | tarih).rsplit(' ', 1)[0] if stats.last_day else '–' }}</p>
     <p class="kpi-sub">{{ stats.liquid }} {{ t('liquid', 'kolay alınıp satılan') }} hisse tarandı</p>
   </div>
   {% endif %}

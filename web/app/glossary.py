@@ -82,7 +82,7 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "F/K 8 ise, şirket bugünkü kârıyla piyasa değeri kadar parayı 8 yılda kazanır. Düşük "
         "F/K ucuzluk olabileceği gibi piyasanın kârın düşeceğini beklediğini de gösterebilir. "
         "Yüksek enflasyonda muhasebe kârları (enflasyon düzeltmesi, kur farkları) dalgalandığı "
-        "için F/K'ya tek başına güvenmeyin.",
+        "için F/K'ya tek başına güvenme.",
     ),
     "pb": (
         "PD/DD (Piyasa değeri / Defter değeri)",

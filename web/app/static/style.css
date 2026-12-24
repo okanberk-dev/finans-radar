@@ -471,6 +471,7 @@ details.opts .toggles { padding-top: 12px; }
 .guide article section { scroll-margin-top: 16px; background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r-card); padding: 24px; }
 .guide article h2 { margin-bottom: 8px; }
+.guide article .fold-sec { padding: 0; } .guide article summary h2 { margin: 0; } .guide .term:first-child { border-top: 0; }
 .guide article p + p { margin-top: 8px; }
 .guide article p { color: var(--text-2); }
 .guide .short { font-size: 14px; color: var(--text) !important; font-weight: 700; margin-bottom: 6px; }
