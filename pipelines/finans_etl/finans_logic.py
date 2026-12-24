@@ -960,12 +960,13 @@ def add_composite(
             )
         ),
     )
-    rank = Window.partitionBy("liquid").orderBy(F.col("composite_score").desc())
+    rank = Window.partitionBy("liquid").orderBy(F.col("composite_score").desc_nulls_last())
+    ranked = F.col("liquid") & F.col("composite_score").isNotNull()
     return (
         df.withColumn("composite_score", composite)
         .withColumn("reasons", reasons)
         .withColumn("warnings", warnings)
-        .withColumn("rank", F.when(F.col("liquid"), F.row_number().over(rank)))
+        .withColumn("rank", F.when(ranked, F.row_number().over(rank)))
     )
 
 
@@ -1781,7 +1782,8 @@ def us_screen(
     Büyüme skoru son 12 ay satışlarının bir yıl öncesine oranından gelir (nominal USD).
     Fiyat tablosu verilirse son 12 ayın temettü verimi (`dividend_yield`) bilgi sütunu olarak
     eklenir; skorlara katılmaz. SEC sembol listesi (`tickers`) verilirse şirketin ikinci sınıf
-    hissesi de (GOOG, LEN.B) aynı bilançoyu alır.
+    hissesi de (GOOG, LEN.B) aynı bilançoyu alır. Yatırım fonları ve birleşme şirketleri (SPAC)
+    listede kalır ama kendi işleri olmadığı için not ve sıra almaz, ötekilerin sırasını da bozmaz.
     """
     feats = recent_only(features, "date")
     if prices is not None:
@@ -1823,6 +1825,10 @@ def us_screen(
             ),
         )
         .withColumn("shares_out", us_share_count())
+        .withColumn(
+            "_operating",
+            ~F.col("fund") & F.coalesce(F.col("sector") != US_BLANK_CHECK, F.lit(True)),
+        )
     )
     df = us_sec_checks(df)
     ok_sh, ok_ni = F.col("_shares_ok"), F.col("_earnings_ok")
@@ -1865,7 +1871,7 @@ def us_screen(
         )
     )
     df = us_outliers(df)
-    p = ["liquid"]
+    p = ["liquid", "_operating"]
     df = rank_columns(
         df,
         "symbol",
@@ -1913,6 +1919,8 @@ def us_screen(
         )
         .withColumn("risk_score", 1 - F.coalesce(F.col("_pr_vol_3m"), F.lit(MISSING_SCORE)))
     )
+    for part in ("value", "quality", "growth", "momentum", "risk"):
+        df = df.withColumn(f"{part}_score", F.when(F.col("_operating"), F.col(f"{part}_score")))
     out = add_composite(
         df,
         "symbol",

@@ -1845,6 +1845,12 @@ def test_us_screen_covers_listed_companies(spark):
         -1.0
     )
     assert "tutarsız" not in s["T9"]["warnings"] and s["T9"]["pe"] == pytest.approx(1.25)
+    # fon ve birleşme şirketi listede kalır, not ve sıra almaz; ötekilerin sırası boşluksuzdur
+    scores = [f"{c}_score" for c in ("value", "quality", "growth", "momentum", "risk")]
+    for sym in ("FONX", "T4"):
+        assert [s[sym][c] for c in (*scores, "composite_score", "rank")] == [None] * 7
+    ranks = sorted(r["rank"] for k, r in s.items() if k not in ("FONX", "T4"))
+    assert ranks == list(range(1, len(syms) - 1))
 
 
 def test_us_screen_skips_companies_that_stopped_filing(spark):
