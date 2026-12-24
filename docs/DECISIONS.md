@@ -42,7 +42,7 @@ TSB'de robots.txt ve otomatik erişimi yasaklayan koşul yok; dosyalar herkese a
 
 ## ADR-008: BIST fiyat düzeltmesi ve temel veriler (2026-12-18)
 
-- Düzeltilmiş kapanış, bültendeki "önceki kapanış" (kurumsal işlem gününde düzeltilmiş baz fiyat) ile bir önceki kapanışın oranından türetilir; temettü ve bedelsizler otomatik yakalanır.
+- Düzeltilmiş kapanış, bültendeki "önceki kapanış" (kurumsal işlem gününde düzeltilmiş baz fiyat) ile bir önceki kapanışın oranından türetilir; temettü ve bedelsizler otomatik yakalanır. **Düzeltme (ADR-045):** bu yalnızca Aralık 2015 - Ağustos 2016 bültenleri için doğruymuş; sonrasında bülten günü işaretler ama fiyatı düzeltmez.
 - KAP raporları TMS 29'a göre hazırlandığı için gelir/kâr kalemleri yıllıklandırılmış YTD ile kullanılır (YTD × 12 / ay); büyüme, aynı rapordaki cari ve önceki dönem YTD kolonlarından hesaplanır (aynı satın alma gücü, yani reel büyüme).
 - Piyasa değeri = kapanış × ödenmiş sermaye (BIST'te pay nominali 1 TL).
 
@@ -426,6 +426,8 @@ Kurallar, eşikler, ufuklar, evren ve maliyetler **değişmedi**; yalnızca BIST
 - Deneme sayısı N: BIST bilanço sonrası kayma zaten sayılıyordu; seçim döneminde sonuç üretmesi N'yi değiştirmez, ama Sharpe varyansı ve PBO yeniden hesaplanır, bu yüzden diğer stratejilerin Deflated Sharpe değeri biraz oynayabilir.
 - `VERSION = 3`; meta'ya strateji × pazar kapsamı (`coverage`) ve sinyal ya da karar yoksa nedeni yazılır.
 
+**Değişiklik 4 (2026-12-24; veri düzeltmesi, etkisi sonuçlarda görülmeden):** BIST `adj_close` artık Aralık 2015'ten sonraki temettüleri ve %25'ten küçük bedelsizleri de içerir (ADR-045); ön kayıttaki "temettüye göre düzeltilmiş" tanımı bu tarihe kadar gerçekte sağlanmıyordu. Kurallar, eşikler, ufuklar, evren, maliyetler ve deneme sayısı N aynıdır. Pipeline'ın ilk çalışmasından sonra BIST karnesi yeniden hesaplanır ve değişebilir.
+
 ## ADR-043: Sinyal üretmeyen stratejilerin kök nedenleri, KAP rapor takvimi (2026-12-21)
 
 **Durum:** kabul edildi. Kullanıcı isteği: sinyal üretmeyen ve çalışmayan her şeyi bulup düzeltmek. Canlı derleme (18:09 UTC) ve çalıştırıcı günlükleri incelendi.
@@ -453,3 +455,35 @@ Kurallar, eşikler, ufuklar, evren ve maliyetler **değişmedi**; yalnızca BIST
 - **BIST kârlılık** raporun içeriğini ister; KAP'ın yük beklentisi (ADR-028) nedeniyle gece sınırı yükseltilmedi. Evrende 20 hissenin güncel içeriği olunca sinyal üretir, karnesi geçmiş doldukça oluşur.
 - **haber_llm BIST'te kapalı:** kullanıcının ADR-040 Değişiklik 2 kararı.
 - **ABD hayatta kalma yanlılığı** sürüyor: test bugünkü endeks üyelerini kapsar.
+
+## ADR-044: Finans terimi bilmeyen biri için sade görünüm (2026-12-24)
+
+**Durum:** kabul edildi. Kullanıcı isteği: "terimleri bilmiyorum, hiç bilmeyenin anlayacağı gibi yap".
+
+- **Önce soru ve cevap, sonra sayı.** Hisse sayfası bir karneyle açılır (`web/app/plain.py`): "Ucuz mu, pahalı mı?", "Kâr ediyor mu?", "Borcu çok mu?" gibi sorular, bir hüküm ("Ucuz tarafta") ve bir cümle. Eski sayı tabloları silinmedi, "Bütün sayılar" altında ve kapanabilir bölümlerde durur. Listeler de "Sade" açılır.
+- **Karne yeni bir skor değildir.** Hükümler sitede zaten olan yüzdelik sıra ve ölçülerin üçte birlik dilimlerinden çıkar; karşılığı olmayan soru gösterilmez. Çıktı "tarama sinyali" olarak kalır, al-sat önerisi değildir.
+- **Terim açıklaması tek kaynaktan.** Her terim `web/app/glossary.py` sözlüğündedir; altı noktalı sözcüğe ya da "?" işaretine dokununca (bilgisayarda üstüne gelince) açıklama kutusu açılır. Tarayıcının `title` özelliği kullanılmaz: telefonda hiç görünmez. Şablonda sözlükte olmayan bir terim varsa test kırılır.
+- **Dil:** "sen" dili; üç baz her yerde "TL", "Enflasyon sonrası", "Dolar". Başlıklar mümkünse soru biçiminde.
+- **Tek ölçekli grafik:** iki ayrı dikey eksen kaldırıldı; farklı hızdaki iki artışı aynı gösteriyordu (otomobil grafiği).
+- **Sektör, temettü düzeni ve katılım uygunluğu** (`web/app/sectors.py`) zaten inen `bist.index_members` verisinden okunur: "BIST Banka" endeksindeki hisse bankadır. Yeni kaynak yok. 24.12'de 575 hissenin 538'i alt sektöre, 37'si geniş gruba eşlendi. Skorlara katılmaz.
+- **Bildirimler yinelenmez:** portföy uyarılarının metni sadeleşti ama `rule` anahtarları aynı kaldı; anahtar değişseydi eski uyarılar telefona yeniden giderdi.
+
+## ADR-045: BIST'te temettü günleri bültenin işaretinden düzeltilir (2026-12-24)
+
+**Bağlam:** ADR-008, bültendeki "önceki kapanış"ın temettü gününde düzeltilmiş geldiğini varsayıyordu. Karneye temettü eklenirken gerçek bültenlerle denetlendi:
+
+| Dönem | Bülten | Sonuç |
+|---|---|---|
+| 1998 - Kasım 2015 | Düzeltme yok, işaret de yok (2006-2015'in yedi mayıs döneminden örnek günlerde değişen oran 0) | Temettüler ve küçük bedelsizler bulunamaz |
+| Aralık 2015 - Ağustos 2016 | Düzeltilmiş baz fiyat (son görülen 24.08.2016) | Doğruydu |
+| Kasım 2016'dan beri | `OZSERMAYE HALI` sütunu günü işaretler, fiyat düzeltilmez (2025-2026'dan 60 günde 98 temettü, düzeltilen 0) | Temettüler hiçbir getiriye girmiyordu |
+
+Yani "ya alsaydım", piyasa sepeti, strateji testleri ve portföydeki geçmiş, temettü ödeyen BIST hisselerinde getiriyi eksik gösteriyordu. %25'ten küçük bedelsiz ve bedelli günleri de sahte düşüş olarak kalıyordu.
+
+**Karar:** `silver.bist_equity_daily`, işaretli günde (01 bedelli, 03 bedelsiz, 06 temettü) bülten düzeltme vermediyse oranı açılıştan tahmin eder: (açılış / önceki kapanış) ÷ (o gün işaretsiz payların aynı oranının ortancası), en çok 1. Kod `corporate_action` sütununda saklanır. 04 (örneklere göre sermaye azaltımı) fiyatı düşürmediği için dışarıdadır. İşaretsiz günlere dokunulmaz.
+
+**Doğruluk:** gerçek oranın bilindiği 137 temettüde (Mart-Ağustos 2016) gerçek ortalama %4,78, tahmin %3,97; ortalama mutlak hata %1,36, işlem hacmi yüksek yarıda %0,71. Tahmin temettünün yaklaşık %83'ünü yakalar: getiriler hâlâ biraz düşük tarafta kalır, şişmez. Pipeline fonksiyonu indirilen gerçek bültenlerde de çalıştırıldı.
+
+**Site:** günler `bist_actions` tablosuyla gelir (`web/app/payouts.py`). Gün ve ödeme sayısı kesindir; tutar yalnızca 12 aylık toplam %3'ü geçiyorsa ve "yaklaşık" diye yazılır. Getiri notu veriye bağlıdır: tablo gelene kadar "temettüler dahil değil" der.
+
+**Sınırlar ve seçenekler:** kesin tutar için kaynak gerekir. (1) KAP kâr payı bildirimleri: KAP gecede ~100 sayfadan sonra bağlantıyı kesiyor, bu sıraya bilanço geçmişinin yerine girer. (2) EODHD (ücretli; bağlayıcısı hazır). İkisi de repo sahibinin kararıdır.

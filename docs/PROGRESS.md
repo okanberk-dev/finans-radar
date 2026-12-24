@@ -1,5 +1,16 @@
 # İlerleme
 
+## 2026-12-24 (onuncu tur)
+
+### Sade görünüm ve BIST temettü düzeltmesi (ADR-044, ADR-045)
+
+- **Sade görünüm:** hisse sayfası soru-cevap karnesiyle açılır; listeler, ana sayfa, portföy, varlıklar, "Ya alsaydım?", konut, otomobil, krizler, stratejiler ve hareketler gündelik dile çevrildi. Terimlere dokununca açıklama kutusu açılır (sözlük: 68 terim). Eski sayılar "Bütün sayılar" altında.
+- **Yeni bilgi, yeni kaynak olmadan:** sektör, düzenli temettü ve katılım uygunluğu (endeks üyeliklerinden); aynı iş kolundaki şirketler; BIST'te temettü günleri ve son 12 aydaki ödeme sayısı (bültenin işaretinden).
+- **Bulunan veri hatası:** BIST temettüleri Kasım 2016'dan beri hiçbir getiriye girmiyordu, %25'ten küçük bedelsizler düşüş görünüyordu. Pipeline düzeltildi, 2016'nın gerçek düzeltmeleriyle ölçüldü. **Yayından sonra** BIST getirileri, strateji karneleri ve sıralamalar değişir.
+- **Canlı durum (24.12, salt okuma):** iki uygulama sağlıklı. KAP bilançosu 424 hissede, KAP gecede ~100 rapordan sonra bağlantıyı kesiyor: bilançosu eksik hisseler birkaç gecede tamamlanır, geçmişin dolması aylar sürer.
+- **Doğrulama:** site testleri ve PySpark testleri yeşil, ruff temiz; sayfalar 390 ve 1280 px'te ekran görüntüsüyle incelendi.
+- **Karar bekleyen:** TSB toplu kasko listesi 1 Ocak 2027'de duruyor; kesin temettü tutarı için KAP bildirimleri ya da EODHD; ABD'de kalan ~5.000 hisseye SEC bilançosu (strateji evreninin kapsamını da değiştirir).
+
 ## 2026-12-21 (dokuzuncu tur)
 
 ### Sinyal üretmeyen stratejiler: kök nedenler ve düzeltmeler (ADR-043, ADR-042 Değişiklik 3)
