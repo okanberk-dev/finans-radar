@@ -119,6 +119,11 @@ TABLES: dict[str, str] = {
         f"count(DISTINCT disclosure_index) AS filings "
         f"FROM {C}.silver.kap_report_dates GROUP BY symbol, year, period"
     ),
+    # Endeks bileşenleri, son gün: sektör, düzenli temettü ve katılım uygunluğu buradan (ADR-044)
+    "bist_index_members": (
+        f"SELECT symbol, index_code, date FROM {C}.silver.bist_index_members "
+        f"WHERE date = (SELECT max(date) FROM {C}.silver.bist_index_members)"
+    ),
     "sec_filings": (
         f"SELECT ticker, form, filing_date, report_date, accepted_ts, items, description, url "
         f"FROM {C}.silver.sec_filings"
@@ -136,6 +141,10 @@ MISSING_NOTES: dict[str, str] = {
         "KAP finansal rapor takvimi (kap.report_dates, ADR-043) istek dosyasıyla 2009'dan "
         "indirilir; ilk pipeline çalışmasından sonra gelir. Gelene kadar BIST bilanço sonrası "
         "kayma stratejisi yalnızca içeriği indirilmiş raporları görür."
+    ),
+    "bist_index_members": (
+        "Borsa İstanbul endeks bileşenleri (bist.index_members) günlük işle gelir; hisselerin "
+        "sektörü, temettü düzeni ve katılım uygunluğu bu tablodan okunur (ADR-044)."
     ),
     "sec_filings": (
         "SEC başvuruları çalıştırıcıda SEC_USER_AGENT (ad ve e-posta) tanımlıyken günlük işte "
