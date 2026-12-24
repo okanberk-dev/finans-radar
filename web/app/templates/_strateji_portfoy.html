@@ -3,7 +3,7 @@
 {% set c = strat_pf %}
 <section id="strateji" class="strat-card">
   <div class="sec-head"><div><h2>Strateji sinyalleri</h2>
-    <p>{% if not c.ready %}Henüz hesaplanmadı.{% elif c.tables %}Geçmişte kanıtı olan kurallar hisseleriniz için bugün ne diyor?{% else %}Geçmişte işe yaradığı gösterilebilen kural yok; bu yüzden sinyal listelenmiyor.{% endif %}</p></div>
+    <p>{% if not c.ready %}Henüz hesaplanmadı.{% elif c.tables %}Geçmişte kanıtı olan kurallar hisselerin için bugün ne diyor?{% else %}Geçmişte işe yaradığı gösterilebilen kural yok; bu yüzden sinyal listelenmiyor.{% endif %}</p></div>
     <a href="/sinyaller">Kuralları karşılaştır</a></div>
   {% if c.ready %}
   {% for t in c.tables %}

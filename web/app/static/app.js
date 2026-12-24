@@ -4,6 +4,7 @@
   const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(v) && Number.isFinite(v);
   const trNum = (v, d = 2) => !isNum(v) ? '–'
     : Number(v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const axisPct = (v) => (v < 0 ? '−' : '') + '%' + trNum(Math.abs(v) * 100, 0);
   const trPct = (v, d = 1) => !isNum(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + '%' + trNum(Math.abs(v) * 100, d);
   const trDate = (t) => new Date(t).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const DAY = 864e5;
@@ -298,7 +299,7 @@
           { type: state.log ? 'log' : 'value', scale: true, gridIndex: 0, ...axis(),
             axisLabel: { ...axis().axisLabel, formatter: (v) => trNum(v, v >= 100 || v === 0 ? 0 : v >= 10 ? 1 : 2) } },
           { type: 'value', gridIndex: 1, max: 0, ...axis(), splitNumber: 2,
-            axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
+            axisLabel: { ...axis().axisLabel, formatter: axisPct } },
         ],
         dataZoom: [
           { type: 'inside', xAxisIndex: [0, 1], startValue: state.t0, endValue: state.t1,
@@ -470,11 +471,12 @@
     c.setOption({
       animation: false, textStyle: { fontFamily: font }, color: palette(),
       legend: { top: 0, textStyle: { color: css('--muted'), fontFamily: font } },
-      grid: { left: 60, right: 60, top: 40, bottom: 30 },
+      grid: { left: 60, right: 20, top: 40, bottom: 30 },
       tooltip: { trigger: 'axis', valueFormatter: (v) => trNum(v, 1), ...tip() },
       xAxis: { type: 'category', data: rows.map((r) => String(r[xKey]).slice(0, 7)), ...axis() },
-      yAxis: specs.map((_, i) => ({ type: 'value', scale: true, position: i ? 'right' : 'left', ...axis() })),
-      series: specs.map(([key, name], i) => ({ name, type: 'line', yAxisIndex: i, data: rows.map((r) => r[key]), showSymbol: false })),
+      // Tek ölçek: iki eksen, farklı hızda artan iki çizgiyi aynıymış gibi gösterir
+      yAxis: { type: 'value', scale: true, ...axis() },
+      series: specs.map(([key, name]) => ({ name, type: 'line', data: rows.map((r) => r[key]), showSymbol: false })),
     });
   }
 
@@ -487,7 +489,7 @@
       grid: { left: 50, right: 20, top: 40, bottom: 80 },
       tooltip: { trigger: 'axis', valueFormatter: (v) => trPct(v), ...tip() },
       xAxis: { type: 'category', data: rows.map((r) => r[catKey]), ...axis(), axisLabel: { ...axis().axisLabel, rotate: 25, interval: 0 } },
-      yAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
+      yAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: axisPct } },
       series: specs.map(([key, name]) => ({ name, type: 'bar', data: rows.map((r) => r[key]), barMaxWidth: 18 })),
     });
   }
@@ -610,10 +612,10 @@
           formatter: (ps) => {
             const t = new Date(ps[0].value[0]);
             const when = t.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
-            return `${when} başında alıp ${h} yıl tutan<br>yıllık reel getiri: <b>${trPct(ps[0].value[1])}</b>`;
+            return `${when} başında alıp ${h} yıl tutan<br>enflasyon sonrası yıllık getiri: <b>${trPct(ps[0].value[1])}</b>`;
           } },
         xAxis: { type: 'time', ...axis(), splitLine: { show: false } },
-        yAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
+        yAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: axisPct } },
         series: [{ type: 'bar', barCategoryGap: '8%', large: true, data,
           itemStyle: { color: (q) => (q.value[1] >= 0 ? css('--gain') : css('--loss')) },
           markLine: { silent: true, symbol: 'none', label: { show: false }, lineStyle: { color: css('--ink'), width: 1 }, data: [{ yAxis: 0 }] } }],
@@ -641,8 +643,8 @@
       out.className = r > 0 ? 'pos' : r < 0 ? 'neg' : '';
       const k = 100 * (1 + n), p = 100 * (1 + i);
       verdict.textContent = r >= 0
-        ? `Bugün 100 TL ile alınan sepet bir yıl sonra ${trNum(p, 0)} TL olur; paranız ${trNum(k, 0)} TL'ye çıktığı için sepetin ${trNum(k / p, 2)} katını alabilirsiniz. Satın alma gücünüz arttı.`
-        : `Paranız ${trNum(k, 0)} TL'ye çıktı ama aynı sepet ${trNum(p, 0)} TL oldu. Sepetin yalnızca ${trNum(k / p, 2)} katını alabilirsiniz: TL artsa da satın alma gücünüz azaldı.`;
+        ? `Bugün 100 TL ile alınan sepet bir yıl sonra ${trNum(p, 0)} TL olur; paran ${trNum(k, 0)} TL'ye çıktığı için sepetin ${trNum(k / p, 2)} katını alabilirsin. Alım gücün arttı.`
+        : `Paran ${trNum(k, 0)} TL'ye çıktı ama aynı sepet ${trNum(p, 0)} TL oldu. Sepetin yalnızca ${trNum(k / p, 2)} katını alabilirsin: TL artsa da alım gücün azaldı.`;
     };
     [nom, inf].forEach((el) => el.addEventListener('input', run));
     run();

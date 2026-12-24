@@ -5,7 +5,7 @@
 <section class="page-head">
   <div>
     <h1>Sert hareketler ve nedenleri</h1>
-    <p class="lede">Hangi hisseler en çok yükseldi, hangileri en çok düştü ve o sırada ne açıklandı? Aşağıda önce seçtiğiniz dönemin uç hareketleri, sonra piyasanın tarihindeki en sert günler ve o günlerde yaşananlar yer alır.</p>
+    <p class="lede">Hangi hisseler en çok yükseldi, hangileri en çok düştü ve o sırada ne açıklandı? Aşağıda önce seçtiğin dönemin uç hareketleri, sonra piyasanın tarihindeki en sert günler ve o günlerde yaşananlar yer alır.</p>
   </div>
 </section>
 
@@ -82,7 +82,7 @@
 {% if catalog %}
 <section id="tarihce">
   <div class="sec-head"><div><h2>{{ 'Borsa İstanbul' if p == 'bist' else 'ABD borsaları' }} tarihinden sert günler: ne olmuştu?</h2>
-    <p>{{ 'BIST 100' if p == 'bist' else 'S&P 500' }} endeksinin en sert hareket ettiği günlerden, nedeni kaynağıyla belgelenebilenler. Yüzde, resmi endeksin o günkü değişimidir; doğrulanamayan günlerde gösterilmez. Notlar yalnızca gösterilen kaynakta yazanı aktarır. Liste elle derlenmiştir ve eksiksiz değildir; her satırdaki bağlantıdan o günlerin haberlerine ulaşabilirsiniz.</p></div></div>
+    <p>{{ 'BIST 100' if p == 'bist' else 'S&P 500' }} endeksinin en sert hareket ettiği günlerden, nedeni kaynağıyla belgelenebilenler. Yüzde, resmi endeksin o günkü değişimidir; doğrulanamayan günlerde gösterilmez. Notlar yalnızca gösterilen kaynakta yazanı aktarır. Liste elle derlenmiştir ve eksiksiz değildir; her satırdaki bağlantıdan o günlerin haberlerine ulaşabilirsin.</p></div></div>
   {% for g in catalog %}
   <details class="years"{{ ' open' if loop.index <= 3 }}>
     <summary><b>{{ g.year }}</b> <span class="muted">{{ g.rows|length }} gün</span></summary>

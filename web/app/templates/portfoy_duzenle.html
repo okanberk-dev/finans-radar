@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Pozisyonları düzenle{% endblock %}
+{% from "_macros.html" import t, q %}
+{% block title %}Hisselerini düzenle{% endblock %}
 {% block content %}
 <section class="pf-head">
   <div>
-    <h1>Pozisyonları düzenle</h1>
+    <h1>Hisselerini düzenle</h1>
     <p class="lede">
       Sembol ve adet yeterli; diğer alanlar isteğe bağlı. Ondalık için virgül ya da nokta
       kullanabilirsin (12,5). Adedi 0 olan semboller izleme listesine girer.
@@ -27,10 +28,10 @@
           <th class="l">Sembol</th>
           <th class="l">Piyasa</th>
           <th>Adet</th>
-          <th>Ortalama maliyet</th>
+          <th>Ortalama alış fiyatı</th>
           <th>Alış tarihi</th>
-          <th>Zarar-kes</th>
-          <th>Hedef</th>
+          <th>{{ t('stop', 'Zarar-kes') }}</th>
+          <th>{{ t('target', 'Hedef') }}</th>
           <th>Alım seviyesi</th>
           <th>Son fiyat</th>
           <th class="l">Not</th>
@@ -47,7 +48,7 @@
             </select>
           </td>
           <td><input name="qty" inputmode="decimal" value="{{ fv(h.qty) if h.symbol else '' }}" aria-label="Adet"></td>
-          <td><input name="cost" inputmode="decimal" value="{{ fv(h.cost) }}" aria-label="Ortalama maliyet"></td>
+          <td><input name="cost" inputmode="decimal" value="{{ fv(h.cost) }}" aria-label="Ortalama alış fiyatı"></td>
           <td><input name="bought" type="date" value="{{ fv(h.bought) }}" aria-label="Alış tarihi"></td>
           <td><input name="stop" inputmode="decimal" value="{{ fv(h.stop) }}" aria-label="Zarar-kes seviyesi"></td>
           <td><input name="target" inputmode="decimal" value="{{ fv(h.target) }}" aria-label="Hedef fiyat"></td>
@@ -76,7 +77,7 @@
   <details class="explain">
     <summary>Alanlar ne işe yarıyor?</summary>
     <div class="body">
-      <p><b>Ortalama maliyet</b> ve <b>alış tarihi</b>: kâr/zararı ve getiriyi nominal TL, reel TL ve dolar bazında hesaplamak için.</p>
+      <p><b>Ortalama alış fiyatı</b> ve <b>alış tarihi</b>: kazancını TL, enflasyon sonrası ve dolar olarak hesaplamak için.</p>
       <p><b>Zarar-kes</b>, <b>hedef</b> ve <b>alım seviyesi</b>: fiyat bu seviyelere geldiğinde Portföyüm sayfasında uyarı çıkar. Seviyeler hissenin kendi para birimiyle.</p>
       <p><b>Son fiyat</b>: yalnızca sitede fiyat verisi olmayan semboller için; veri geldiğinde onun yerine geçer.</p>
     </div>

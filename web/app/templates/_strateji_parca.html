@@ -1,5 +1,6 @@
 {# Strateji ekranlarının ortak parçaları (ADR-042). Rozet yalnızca sinyaldir; durum nokta ve yazıdır,
    kırmızı SAT ile kırmızı "İşe yaramadı" karışmasın. #}
+{% from "_macros.html" import t %}
 {% macro durum(label, tone) %}<span class="st-status {{ tone or 'none' }}">{{ label }}</span>{% endmacro %}
 
 {# İki basamakta sıfıra yuvarlanan fark ne yeşil ne kırmızıdır. #}
@@ -11,4 +12,5 @@
 {# Haber puanı (Claude): yalnızca geçerli AL ya da SAT varken görünür #}
 {% macro haber(rows) %}{% if rows %}<div class="st-news"><h3>Haberlerden</h3>{% for r in rows %}<p><span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span><span>{% if r.symbol %}<a class="sym" href="{{ r.href }}">{{ r.symbol }}</a> {% endif %}{{ r.why }}</span></p>{% endfor %}</div>{% endif %}{% endmacro %}
 
-{% macro alt(c) %}<p class="small muted st-gap">{{ c.note }}{% if c.built_at %} Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }}.{% endif %}</p>{% endmacro %}
+{# Telefonda sütun başlıkları gizli: iki ölçünün açıklaması burada da bulunur #}
+{% macro alt(c) %}<p class="small muted st-gap">Ne demek: {{ t('hit', 'haklı çıkma') }}, {{ t('excess', 'piyasaya göre fark') }}. {{ c.note }}{% if c.built_at %} Son güncelleme {{ c.built_at.strftime('%d.%m.%Y %H:%M') }}.{% endif %}</p>{% endmacro %}

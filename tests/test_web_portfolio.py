@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 import webdata
-from app import config, portfolio
+from app import config, glossary, portfolio
 
 
 @pytest.fixture
@@ -135,8 +135,14 @@ def test_portfolio_pages(client, pf_file):
     assert r.status_code == 200
     assert "Uyarılar" in r.text and us[0] in r.text and "tarama sinyali" in r.text
     assert 'href="/portfoy" class="on"' in r.text
-    assert "Bu portföy son bir yılda" in r.text and "data-history=" in r.text
-    assert "Geçmiş krizlerde bu hisseler" in r.text and "Son 3 ayın aralığında" in r.text
+    assert "Bu portföy son bir yılda ne yapardı?" in r.text and "data-history=" in r.text
+    assert "Geçmiş krizlerde bu hisseler ne yaptı?" in r.text and 'class="pf-range"' in r.text
+    # Uyarılar özetin hemen altında, risk ve geçmişten önce; terimler açıklama kutucuğuna bağlı
+    assert (
+        r.text.index('id="h-uyari"') < r.text.index('id="h-analiz"') < r.text.index('id="h-gecmis"')
+    )
+    for term in ("effective_n", "ma200", "vol", "max_dd", "bad_day", "beta", "stop"):
+        assert f'data-term="{term}"' in r.text, term
     home = client.get("/")
     assert home.status_code == 200 and 'class="pf-strip"' in home.text
     r = client.get("/portfoy/duzenle")
@@ -208,9 +214,9 @@ def test_chart_series_signal_and_correlation():
     assert len(short["p"]) == 150 and all(m is None for m in short["m"])
 
     p = {"symbol": "ABCD", "chart": s, "dist_ma200": 0.1, "ret_3m": 0.05}
-    assert portfolio.signal(p)["label"] == "Güçlü trend"
+    assert portfolio.signal(p)["label"] == "Yükseliş eğiliminde"
     assert portfolio.signal({**p, "dist_ma200": -0.1, "ret_3m": -0.2})["tone"] == "neg"
-    assert portfolio.signal({**p, "ret_3m": -0.01})["label"] == "Kararsız"
+    assert portfolio.signal({**p, "ret_3m": -0.01})["label"] == "Yönü kararsız"
     assert portfolio.signal({**p, "dist_ma200": None})["label"] == "Veri yetersiz"
     assert portfolio.signal({"symbol": "ABCD", "chart": None})["label"] == "Fiyat geçmişi yok"
 
@@ -237,8 +243,9 @@ def test_analysis_tiles_and_findings(pf_file):
     v = portfolio.view(today=date(2026, 12, 20))
     a = v["analysis"]
     labels = [t["label"] for t in a["tiles"]]
-    assert labels[:2] == ["Etkin hisse sayısı", "En büyük iki pozisyon"]
-    assert "200 günlük ortalamanın altında" in labels and "Ortalama oynaklık (yıllık)" in labels
+    assert labels[:2] == ["Paran kaç hisseye yayılmış?", "En büyük iki hissenin payı"]
+    assert "Düşüş eğilimindeki hisseler" in labels and "Fiyatlar ne kadar oynuyor?" in labels
+    assert all(t["term"] in glossary.TERMS for t in a["tiles"] if "term" in t)
     eff = 1 / sum(p["weight"] ** 2 for p in v["held"])
     assert a["tiles"][0]["value"] == portfolio._num(eff, 1)
     titles = [f["title"] for f in a["findings"]]
@@ -255,13 +262,11 @@ def test_analysis_tiles_and_findings(pf_file):
     # Payı olan göstergeler risk çubuğu için 0-1 arası bir oran taşır
     tiles = {t["label"]: t for t in a["tiles"]}
     top2 = sum(p["weight"] for p in v["held"][:2])
-    assert tiles["En büyük iki pozisyon"]["share"] == pytest.approx(top2)
+    assert tiles["En büyük iki hissenin payı"]["share"] == pytest.approx(top2)
     trend = [p for p in v["held"] if p.get("dist_ma200") is not None]
     below = [p for p in trend if p["dist_ma200"] < 0]
-    assert tiles["200 günlük ortalamanın altında"]["share"] == pytest.approx(
-        len(below) / len(trend)
-    )
-    assert "share" not in tiles["Etkin hisse sayısı"]
+    assert tiles["Düşüş eğilimindeki hisseler"]["share"] == pytest.approx(len(below) / len(trend))
+    assert "share" not in tiles["Paran kaç hisseye yayılmış?"]
 
 
 def test_leaders_best_and_worst_12m():

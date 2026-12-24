@@ -1,6 +1,7 @@
 {# Hisse sayfası: "Strateji sinyalleri" kartı (ADR-042). base.html'den, strat_card varsa eklenir.
    Yalnızca kanıtı olan kurallar açıkta; ötekiler kapalı listede, eksik verinin nedeni görev çıktısında. #}
 {% import "_strateji_parca.html" as st with context %}
+{% from "_macros.html" import q %}
 {% set c = strat_card %}
 <section id="strateji" class="strat-card">
   <div class="sec-head"><div><h2>Strateji sinyalleri</h2>
@@ -9,7 +10,7 @@
   {% if c.ready %}
   {% if c.backed %}
   <div class="st-list st-stock">
-    <div class="st-grid st-h" aria-hidden="true"><span>Bugün</span><span>Kural</span><span>Son 5 yılda haklı</span><span>Piyasaya göre fark</span></div>
+    <div class="st-grid st-h"><span>Bugün</span><span>Kural</span><span>Son 5 yılda haklı{{ q('hit') }}</span><span>Piyasaya göre fark{{ q('excess') }}</span></div>
     {% for r in c.backed %}
     <div class="st-row st-grid">
       <span class="st-sig"><span class="pf-verdict {{ r.tone }}">{{ r.signal }}</span></span>
@@ -27,7 +28,7 @@
     <ul>{% for r in c.other %}<li title="{{ r.record }}"><b>{{ r.short }}</b><span class="{{ 'st-faint ' ~ r.tone if r.tone else 'st-wait' }}">{{ r.signal if r.tone else 'Bekle' }}</span>{{ st.durum(r.status_label, r.status_tone) }}</li>{% endfor %}</ul></details>
   {% endif %}
   {{ st.haber(c.news) }}
-  {% if c.in_universe == false %}<p class="small warn st-gap">Bu hisse testteki {{ 'en likit 100 BIST' if c.market == 'bist' else 'en likit 500 ABD' }} hissesi arasında değil; geçmiş sonuçlar başka hisselerden geliyor.</p>{% endif %}
+  {% if c.in_universe == false %}<p class="small warn st-gap">Bu hisse testteki {{ 'en çok işlem gören 100 BIST' if c.market == 'bist' else 'en çok işlem gören 500 ABD' }} hissesi arasında değil; geçmiş sonuçlar başka hisselerden geliyor.</p>{% endif %}
   {{ st.alt(c) }}
   {% endif %}
 </section>

@@ -6,8 +6,8 @@
     <div>
       <h1>{{ title }}</h1>
       <p class="lede">
-        {% if code == 404 %}{{ message or 'Aradığınız sayfa yok.' }}
-        {% elif code == 503 %}{{ message or 'Veri henüz yüklenmedi.' }} İlk senkron birkaç dakika sürer; durumu Veri sayfasında görebilirsiniz.
+        {% if code == 404 %}{{ message or 'Aradığın sayfa yok.' }}
+        {% elif code == 503 %}{{ message or 'Veri henüz yüklenmedi.' }} İlk senkron birkaç dakika sürer; durumu Veri sayfasında görebilirsin.
         {% else %}{{ message or 'İstek tamamlanamadı.' }}{% endif %}
       </p>
     </div>

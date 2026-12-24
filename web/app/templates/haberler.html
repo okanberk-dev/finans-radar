@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_macros.html" import explain %}
+{# "q" bu sayfada arama metnidir; "?" düğmesi bu yüzden başka adla alınır #}
+{% from "_macros.html" import q as soru %}
 {% block title %}Haberler{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -10,7 +11,7 @@
 </section>
 
 <section>
-  <div class="sec-head"><div><h2>KAP bildirimleri</h2><p>{{ TERMS['kap'][2] }}</p></div></div>
+  <div class="sec-head"><div><h2>KAP bildirimleri {{ soru('kap') }}</h2><p>{{ TERMS['kap'][2] }}</p></div></div>
   <form class="controls" method="get">
     <div class="seg" role="group" aria-label="Bildirim türü">
       {% for code, label in [('ODA', 'Özel durum'), ('DG', 'Diğer'), ('FR', 'Finansal rapor'), ('', 'Tümü')] %}
@@ -43,7 +44,7 @@
 </section>
 
 <section>
-  <div class="sec-head"><div><h2>SEC başvuruları</h2><p>{{ TERMS['sec'][2] }}</p></div></div>
+  <div class="sec-head"><div><h2>SEC başvuruları {{ soru('sec') }}</h2><p>{{ TERMS['sec'][2] }}</p></div></div>
   {% if sec is none %}
     <p class="empty">SEC haber akışı henüz yüklenmedi.</p>
   {% elif not sec %}

@@ -200,7 +200,7 @@ a.kpi:hover { border-color: var(--surface-3); background: #171717; }
 .seg button.on, .seg a.on { background: var(--surface-3); color: var(--text); font-weight: 700; }
 .seg button[data-c]::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--lc); }
 /* Anahtar (Toggle): açık = yeşil */
-.toggles { display: inline-flex; gap: 6px 16px; flex-wrap: wrap; }
+.toggles { display: inline-flex; gap: 6px 16px; flex-wrap: wrap; } .toggles > span { display: inline-flex; align-items: center; }
 .toggle { position: relative; display: inline-flex; align-items: center; gap: 8px; border: 0; background: none;
   color: var(--text-2); padding: 4px 0; font: inherit; font-size: 12px; cursor: pointer; }
 .toggle::before { content: ""; width: 44px; height: 24px; border-radius: 12px; background: var(--surface-3); flex: none;
@@ -307,6 +307,7 @@ details.explain .body { margin-top: 10px; padding: 14px 16px; border-left: 2px s
 .q { position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 4px; border-radius: 50%; flex: none;
   background: var(--surface-3); color: var(--text-2); font: 700 10px/1 var(--font); letter-spacing: 0; text-decoration: none;
   vertical-align: 1px; cursor: help; }
+button.q { border: 0; padding: 0; }
 .q::after { content: ""; position: absolute; inset: -10px; } /* parmakla basılabilir alan */
 .q:hover, .q[aria-expanded=true] { background: var(--growth); color: var(--canvas); }
 .tip { position: absolute; z-index: 60; width: min(340px, calc(100vw - 24px)); padding: 16px 18px; border-radius: var(--r-card);
@@ -745,7 +746,7 @@ table.pf-holdings { width: 100%; border-collapse: collapse; font-variant-numeric
 .pf-signal-text { color: var(--text-2); font-size: 13px; }
 .pf-rules { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; color: var(--text-2); margin-top: auto; }
 .pf-rules b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
-.pf-rules a { color: var(--growth); text-decoration: none; }
+.pf-rules a:not(.t) { color: var(--growth); text-decoration: none; }
 /* Claude tarama sinyali (ADR-040) */
 .pf-ai { display: grid; gap: 6px; justify-items: start; padding-top: 12px; border-top: 1px solid var(--border); }
 .pf-ai .explain { margin-top: 0; }
@@ -861,6 +862,7 @@ table.pf-edit { border-collapse: collapse; width: 100%; font-variant-numeric: ta
   .feed li { grid-template-columns: 1fr; }
   .cols.wide { grid-template-columns: minmax(0, 1fr); }
   .sec-head > a, .card-head > a { white-space: normal; }
+  .card-head .seg { width: 100%; } .card-head .seg button { flex: 1; justify-content: center; padding: 8px 2px; }
   ol.daylist > li { grid-template-columns: 1fr; }
   ol.daylist .when { flex-direction: row; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   table.rank td.bar-col, table.rank th.bar-col { display: none; }
@@ -905,6 +907,14 @@ table.pf-edit { border-collapse: collapse; width: 100%; font-variant-numeric: ta
   .controls .seg { width: 100%; } .controls .seg button { flex: 1; justify-content: center; padding: 8px 6px; }
   .toolbar { gap: 12px; } .toolbar input.filter, .toolbar .inline-search { width: 100%; min-width: 0; }
   .toolbar label { font-size: 13px; }
+  table.data:not(.simple) th { white-space: normal; letter-spacing: 0.4px; line-height: 1.35; vertical-align: bottom; }
+  /* Hareketler: bildirimler yan sütunda ekranın dışında kalmasın, hissenin altına insin */
+  table.movers :is(thead, tbody) { display: block; }
+  table.movers tr { display: grid; grid-template-columns: minmax(0, 1fr) 72px 84px; border-bottom: 1px solid var(--border); }
+  table.movers tr > * { border-bottom: 0; } table.movers th:nth-child(4) { display: none; }
+  table.movers td.l { white-space: normal; }
+  table.data.movers td.note { grid-column: 1 / -1; min-width: 0; max-width: none; padding: 0 4px 12px; }
+  table.data.movers td.heat { display: grid; place-content: start end; }
   input, select { font-size: 16px !important; } /* iOS 16 px'in altında sayfayı yakınlaştırır */
 }
 @media (max-width: 1000px) { .what-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -916,6 +926,7 @@ table.pf-edit { border-collapse: collapse; width: 100%; font-variant-numeric: ta
   .pf-chart { height: 150px; }
   .pf-stress td.l { min-width: 0; }
   .pf-holdings th, .pf-holdings td { padding-left: 8px; padding-right: 8px; }
+  .pf-holdings th { white-space: normal; letter-spacing: 0.4px; vertical-align: bottom; line-height: 1.35; }
   .pf-holdings .opt { display: none; }
   .pf-card-price .px { font-size: 22px; }
   .pf-push-actions .btn { flex: 1 1 100%; }

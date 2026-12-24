@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_strateji_parca.html" as st with context %}
+{% from "_macros.html" import t, q %}
 {% block title %}Strateji sinyalleri{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -25,9 +26,9 @@
 {% if rows %}
 <section>
   <div class="sec-head"><div><h2>Kurallar</h2>
-    <p>2005–2023 sonuçları, sinyalden {{ h }} işlem günü sonra. AL diyen hisseler için kurala tıklayın.</p></div></div>
+    <p>2005–2023 sonuçları, sinyalden {{ h }} işlem günü sonra. AL dediği hisseleri görmek için kurala dokun.</p></div></div>
   <div class="st-list st-compare">
-    <div class="st-grid st-h" aria-hidden="true"><span>Kural</span><span>Sonuç</span><span>Haklı çıkma</span><span>Piyasaya göre fark</span><span>Bugün AL / SAT</span><span></span></div>
+    <div class="st-grid st-h"><span>Kural</span><span>Sonuç</span><span>Haklı çıkma{{ q('hit') }}</span><span>Piyasaya göre fark{{ q('excess') }}</span><span>Bugün AL / SAT</span><span></span></div>
     {% for r in rows %}
     <details class="st-row">
       <summary class="st-grid">
@@ -50,7 +51,7 @@
   </div>
   {% if waiting %}<p class="small muted st-gap">Henüz sonucu olmayanlar: {{ waiting|map(attribute='short')|join(', ') }}.</p>{% endif %}
   <details class="explain"><summary>Nasıl ölçüldü?</summary><div class="body">
-    <p>2005–2023 arasında her {{ step }} işlem gününde bir, en likit {{ top }} hissede o güne kadarki veriyle sinyal üretildi. {{ h }} işlem günü sonra hisse {{ bench }} ile karşılaştırıldı; sinyal her değiştiğinde alım ve satım için toplam %{{ (cost * 200)|num(2) }} maliyet düşüldü. %50 haklı çıkma yazı turaya eşittir.</p>
+    <p>2005–2023 arasında her {{ step }} işlem gününde bir, en çok işlem gören {{ top }} hissede o güne kadarki veriyle sinyal üretildi. {{ h }} işlem günü sonra hisse {{ bench }} ile karşılaştırıldı; sinyal her değiştiğinde alım ve satım için toplam %{{ (cost * 200)|num(2) }} maliyet düşüldü. %50 haklı çıkma yazı turaya eşittir.</p>
     <p>{{ holdout.year }} ve sonrası ayrı tutuldu: “Kanıt var” için kuralın orada da artıda kalması ve {{ trials }} deneme arasında şansla açıklanamaması gerekir.</p></div></details>
 </section>
 {% endif %}
@@ -62,12 +63,12 @@
   <div class="controls" id="sig-chart-controls">
     {% if market == 'bist' %}
     <div class="seg" role="group" aria-label="Mercek">
-      <button type="button" data-lens="n" data-c="nom" class="on">Nominal TL</button>
-      <button type="button" data-lens="r" data-c="real">Reel TL</button>
+      <button type="button" data-lens="n" data-c="nom" class="on">TL</button>
+      <button type="button" data-lens="r" data-c="real">Enflasyon sonrası</button>
       <button type="button" data-lens="u" data-c="usd">Dolar</button>
     </div>
     {% endif %}
-    <div class="toggles"><button type="button" class="toggle on" data-log>Log ölçek</button></div>
+    <div class="toggles"><span><button type="button" class="toggle on" data-log>Logaritmik ölçek</button>{{ q('log') }}</span></div>
   </div>
   <div class="chart" id="sig-chart" style="height:420px" role="img" aria-label="Kuralların AL sepetleri ve piyasa"></div>
   <script>window.addEventListener('load', () => FR.scenario('sig-chart', {{ chart|tojs }}, { log: 'auto' }));</script>
@@ -80,7 +81,7 @@
   {% if paper.scored %}
   <div class="panel flush table-wrap">
     <table class="data st-roomy">
-      <thead><tr><th class="l">Kural</th><th>Sonuçlanan sinyal</th><th>Haklı çıkma</th><th>Piyasaya göre fark</th></tr></thead>
+      <thead><tr><th class="l">Kural</th><th>Sonuçlanan sinyal</th><th>{{ t('hit', 'Haklı çıkma') }}</th><th>{{ t('excess', 'Piyasaya göre fark') }}</th></tr></thead>
       <tbody>{% for r in rows + waiting if r.live %}<tr><td class="l">{{ r.short }}</td><td>{{ r.live.n|num(0) }}</td><td>{{ r.live.hit|pct(0) }}</td><td>{{ st.yuzde(r.live.avg) }}</td></tr>{% endfor %}</tbody>
     </table>
   </div>

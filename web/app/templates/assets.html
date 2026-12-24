@@ -1,34 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Varlık sınıfları{% endblock %}
-{% block content %}
-<section class="hero">
-  <div>
-    <h1>Hangi varlık enflasyonu yendi?</h1>
-    <p class="muted">Nominal TL, TÜFE ile reel TL ve USD bazında getiriler. TÜFE bir ay gecikmeli yayımlandığı için reel getiriler son yayımlanan aya göredir. 2005 öncesi TÜFE OECD serisinden zincirlenmiştir.</p>
-  </div>
-</section>
-
-<section class="card">
-  <div class="card-head">
-    <h2>Reel değer endeksi <small class="muted">({{ baslangic }} = 100, TÜFE ile)</small></h2>
-    <form class="seg" method="get">
-      {% for y in [2000, 2005, 2010, 2015, 2020, 2023] %}<button name="baslangic" value="{{ y }}" class="{{ 'on' if y == baslangic }}">{{ y }}</button>{% endfor %}
-      <button type="button" data-log="1" data-chart="realidx">Log</button>
-    </form>
-  </div>
-  <div class="chart" id="realidx" style="height:440px"></div>
-  <script>window.addEventListener('load', () => FR.multiline('realidx', {{ chart|tojs }}, 'asset', 'month', 'idx'));</script>
-</section>
-
-{% for key, label in [('real_try', 'Reel TL getirisi'), ('usd', 'USD bazlı getiri'), ('nominal_try', 'Nominal TL getirisi')] %}
-<section class="card">
-  <h2>{{ label }}</h2>
+{% from "_macros.html" import t, q, fold %}
+{% block title %}Hangisi enflasyonu yendi?{% endblock %}
+{% macro getiri(key) %}
   <div class="table-wrap">
   <table class="data sortable compact">
     <thead><tr><th>Varlık</th>{% for h in horizons %}<th data-type="num">{% if h < 12 %}{{ h }} ay{% else %}{{ h // 12 }} yıl{% endif %}</th>{% endfor %}<th>Son ay</th></tr></thead>
     <tbody>
     {% for a in assets %}
-      <tr><td class="name">{{ a }}</td>
+      <tr><td class="name">{{ ASSET_NAMES.get(a, a) }}</td>
       {% for h in horizons %}{% set r = grid.get((a, h)) %}{% set v = r[key] if r else None %}
         <td data-v="{{ v if v is not none else '' }}" class="{{ v|sign }}">{{ v|pct(0 if h >= 36 else 1) }}</td>
       {% endfor %}
@@ -37,6 +16,37 @@
     </tbody>
   </table>
   </div>
+{% endmacro %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Hangisi enflasyonu yendi?</h1>
+    <p class="lede">Altın, dolar, hisse, ev, otomobil ya da faiz: paranın alım gücünü hangisi korudu? Artı görünen satır enflasyondan fazla kazandırmış, eksi görünen satır alım gücü kaybettirmiştir.</p>
+  </div>
 </section>
-{% endfor %}
+
+<section class="card">
+  <div class="card-head">
+    <h2>{{ baslangic }} başındaki 100 TL ne oldu?</h2>
+    <form class="seg" method="get" aria-label="Başlangıç yılı">
+      {% for y in [2000, 2005, 2010, 2015, 2020, 2023] %}<button name="baslangic" value="{{ y }}" class="{{ 'on' if y == baslangic }}">{{ y }}</button>{% endfor %}
+    </form>
+  </div>
+  <p class="muted" style="margin-bottom:12px">Paranın {{ t('reel', 'alım gücü') }}: çizgi 100'ün üstündeyse o varlık enflasyonu yendi, altındaysa yenildi. Adlara dokunarak çizgileri açıp kapatabilirsin.</p>
+  <div class="toggles" style="margin-bottom:8px"><span><button type="button" class="toggle" data-log="1" data-chart="realidx">Logaritmik ölçek</button>{{ q('log') }}</span></div>
+  <div class="chart" id="realidx" style="height:440px"></div>
+  <script>window.addEventListener('load', () => FR.multiline('realidx', {{ chart|tojs }}, 'asset', 'month', 'idx'));</script>
+</section>
+
+<section class="card">
+  <h2>Enflasyon düşüldükten sonra ne kazandırdı? {{ q('reel') }}</h2>
+  <p class="muted" style="margin:4px 0 12px">Toplam kazanç, bugünkü alım gücüyle. Asıl bakılması gereken tablo budur.</p>
+  {{ getiri('real_try') }}
+</section>
+{% call fold('Dolar olarak ne kazandırdı?', 'Aynı kazancın dolar karşılığı; kur artışı düşülmüş hali.', 'dolar') %}{{ getiri('usd') }}{% endcall %}
+{% call fold('TL olarak ne kazandırdı?', 'Enflasyon düşülmemiş hali; yüksek görünür ama yanıltıcı olabilir.', 'tl') %}{{ getiri('nominal_try') }}{% endcall %}
+
+<section>
+  <p class="small muted" style="max-width:86ch">Enflasyon (TÜFE) bir ay gecikmeyle açıklandığı için enflasyon sonrası sayılar son açıklanan aya göredir. 2005 öncesi enflasyon OECD'nin aynı serisinden gelir. {{ DISCLAIMER }}</p>
+</section>
 {% endblock %}

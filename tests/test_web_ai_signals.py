@@ -854,7 +854,7 @@ def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
     tut = next(s for s in us["stats"] if s["signal"] == "TUT")
     assert tut["n"] == 1 and tut["n_21"] == 0 and "hit_21" not in tut
     page = client.get("/strateji").text
-    assert "Claude sinyallerinin ileriye dönük isabeti" in page
+    assert "Claude sinyalleri haklı çıktı mı?" in page
     assert 'href="/abd/U000"' in page and "tesadüften ayırt edilemez" in page
     # BIST: eşit ağırlıklı sepete göre, TL getiri reel TL ve USD bazında da
     ai._append([_sig("BBB02", "AL", "2025-06-02", market="bist", kind="bist100")])
@@ -875,7 +875,7 @@ def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
     bret = ew[px[21]["date"]] / ew[px[0]["date"]] - 1
     assert row["ex_21"] == pytest.approx((1 + ret) / (1 + bret) - 1)
     page = client.get("/strateji").text
-    assert 'href="/bist/BBB02"' in page and "Reel TL" in page
+    assert 'href="/bist/BBB02"' in page and "Enflasyon sonrası" in page
 
 
 def test_portfolio_weight_uses_whole_portfolio_and_unscreened_holdings(ai_dir, monkeypatch):

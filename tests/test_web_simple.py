@@ -209,6 +209,27 @@ def test_home_is_plain_and_keeps_the_disclaimer(client, site):
     assert all(f["plain"] and not f["title"].startswith("Son ") for f in facts)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        *("/", "/portfoy", "/portfoy/duzenle", "/bist", "/abd", "/abd?q=u0", "/cikarimlar"),
+        *("/haberler?q=rapor", "/senaryo", "/hareketler", "/krizler", "/sinyaller", "/strateji"),
+        *("/varliklar", "/konut", "/otomobil?q=toyota", "/rehber", "/veri"),
+        *("/bist/AAA01", "/abd/U000"),
+    ],
+)
+def test_pages_open_without_template_leftovers(client, path):
+    """Şablonda makro adı sayfa değişkeniyle çakışınca ekrana "<Macro 'q'>" yazılıyordu."""
+    r = client.get(path)
+    assert r.status_code == 200
+    assert "Macro &#39;" not in r.text and "<Macro" not in r.text and "Undefined" not in r.text
+
+
+def test_search_text_survives_in_the_box(client):
+    assert 'name="q" value="TOYOTA"' in client.get("/otomobil", params={"q": "TOYOTA"}).text
+    assert 'name="q" value="rapor"' in client.get("/haberler", params={"q": "rapor"}).text
+
+
 def test_navigation_reaches_every_page(client):
     page = client.get("/rehber").text
     nav = page.split('<nav class="main"')[1].split("</nav>")[0]

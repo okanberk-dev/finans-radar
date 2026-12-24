@@ -5,23 +5,23 @@ from __future__ import annotations
 # anahtar -> (başlık, kısa açıklama, uzun açıklama ve örnek)
 TERMS: dict[str, tuple[str, str, str]] = {
     "nominal": (
-        "Nominal getiri",
+        "TL olarak getiri (nominal)",
         "Fiyatın TL (ya da dolar) olarak ne kadar değiştiği. Enflasyonu hesaba katmaz.",
-        "100 TL'ye aldığınız hisse 150 TL olduysa nominal getiri %50'dir. Ekranda gördüğünüz "
-        "fiyat değişimi budur. Ama aynı sürede her şeyin fiyatı da arttıysa, bu %50 sizi "
-        "gerçekte zenginleştirmemiş olabilir. Bunu reel getiri gösterir.",
+        "100 TL'ye aldığın hisse 150 TL olduysa getirin %50'dir. Ama aynı sürede her şeyin fiyatı "
+        "da arttıysa bu %50 seni gerçekte zenginleştirmemiş olabilir. Bunu 'enflasyon sonrası' "
+        "getiri gösterir.",
     ),
     "reel": (
-        "Reel getiri",
-        "Enflasyondan arındırılmış getiri: paranızın satın alma gücü ne kadar değişti?",
-        "Hesap: (1 + nominal getiri) ÷ (1 + enflasyon) − 1. Örnek: hisse bir yılda %50 "
-        "kazandırdı, aynı yıl fiyatlar (TÜFE) %60 arttı. 1,50 ÷ 1,60 − 1 = −%6,25. Cebinizdeki "
-        "TL artmış ama onunla alabildiğiniz şey azalmış; reel olarak kaybetmişsiniz. Grafikte "
+        "Enflasyon sonrası getiri (reel)",
+        "Enflasyon düşüldükten sonra kalan kazanç: paranın alım gücü ne kadar değişti?",
+        "Örnek: hisse bir yılda %50 kazandırdı, aynı yıl fiyatlar (TÜFE) %60 arttı. Cebindeki TL "
+        "artmış ama onunla alabildiğin şey azalmış: 1,50 ÷ 1,60 − 1 = −%6,25. Yani TL olarak "
+        "kazanmış görünürken gerçekte kaybetmişsin. Grafikte "
         "'Enflasyon sonrası' seçince geçmiş fiyatlar bugünün TL'sine çevrilir: 2010'daki 5 TL, bugünün "
         "fiyatlarıyla kaç TL ediyorsa o gösterilir. Yükselen bir reel çizgi gerçek kazançtır.",
     ),
     "usd": (
-        "Dolar bazlı getiri",
+        "Dolar olarak getiri",
         "Değeri her gün o günkü dolar kuruna bölerek hesaplanan getiri.",
         "TL değer kaybederken hisse fiyatları TL olarak yükselir; bu yükselişin bir kısmı "
         "yalnızca kur etkisidir. Dolar bazında bakmak, 'TL'yi dolara çevirip tutsaydım ne "
@@ -140,8 +140,8 @@ TERMS: dict[str, tuple[str, str, str]] = {
     "adjusted": (
         "Düzeltilmiş fiyat",
         "Bedelsiz, bölünme ve temettü sonrası fiyat kırılmaları giderilmiş fiyat.",
-        "%100 bedelsizde hisse fiyatı yarıya iner ama sizin hisse sayınız iki katına çıkar; "
-        "servetiniz değişmez. Düzeltme yapılmasa grafik o gün −%50 gösterirdi. Düzeltilmiş "
+        "%100 bedelsizde hisse fiyatı yarıya iner ama senin hisse sayın iki katına çıkar; "
+        "servetin değişmez. Düzeltme yapılmasa grafik o gün −%50 gösterirdi. Düzeltilmiş "
         "fiyat, hisseyi baştan beri tutan birinin gerçek getirisini gösterir.",
     ),
     "market": (
@@ -201,7 +201,7 @@ TERMS: dict[str, tuple[str, str, str]] = {
     ),
     "whatif": (
         "Ya alsaydım? hesabı",
-        "Geçmişteki bir günün fiyatından alıp bugüne kadar hiç satmadan tutmuş olsaydınız ne olurdu?",
+        "Geçmişteki bir günün fiyatından alıp bugüne kadar hiç satmadan tutmuş olsaydın ne olurdu?",
         "Seçilen gün piyasa kapalıysa izleyen ilk işlem gününün kapanış fiyatı kullanılır. Hisselerde "
         "bedelli, bedelsiz ve temettüye göre düzeltilmiş fiyat alınır; yani temettüler yeniden "
         "yatırılmış sayılır. Alım satım komisyonu ve vergi düşülmez. Reel sonuç için yatırılan her "

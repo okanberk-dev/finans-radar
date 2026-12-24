@@ -496,15 +496,15 @@ def signal(p: dict[str, Any]) -> dict[str, str]:
         return {
             "label": "Veri yetersiz",
             "tone": "none",
-            "text": "Trend için en az 200 işlem günlük fiyat geçmişi gerekir.",
+            "text": "Yönünü söylemek için en az 200 işlem günlük fiyat geçmişi gerekir.",
         }
-    side = f"200 günlük ortalamanın {pct(abs(d), 0)} {'üstünde' if d >= 0 else 'altında'}"
+    side = f"son 200 günün ortalamasının {pct(abs(d), 0)} {'üstünde' if d >= 0 else 'altında'}"
     text = f"Fiyat {side}; son 3 ayda {pct(r3, 0, sign=True)}."
     if d > 0 and r3 > 0:
-        return {"label": "Güçlü trend", "tone": "pos", "text": text}
+        return {"label": "Yükseliş eğiliminde", "tone": "pos", "text": text}
     if d < 0 and r3 < 0:
-        return {"label": "Zayıf trend", "tone": "neg", "text": text}
-    return {"label": "Kararsız", "tone": "warn", "text": text}
+        return {"label": "Düşüş eğiliminde", "tone": "neg", "text": text}
+    return {"label": "Yönü kararsız", "tone": "warn", "text": text}
 
 
 def _names(items: list[str]) -> str:
@@ -530,48 +530,50 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
     tiles: list[dict[str, Any]] = []
     if len(ws) > 1:
         tone, verdict = (
-            ("warn", "Yoğunlaşma yüksek")
+            ("warn", "Az hisseye toplanmış")
             if eff < 4
-            else ("none", "Orta düzey")
+            else ("none", "Orta düzeyde dağılmış")
             if eff < 8
-            else ("pos", "Dağılmış")
+            else ("pos", "İyi dağılmış")
         )
         tiles.append(
             {
-                "label": "Etkin hisse sayısı",
+                "label": "Paran kaç hisseye yayılmış?",
+                "term": "effective_n",
                 "value": _num(eff, 1),
                 "verdict": verdict,
                 "tone": tone,
-                "note": f"{len(ws)} hisse var; ağırlıklar eşit olmadığı için portföy "
-                f"{_num(eff, 1)} eşit ağırlıklı hisse kadar dağınık.",
+                "note": f"{len(ws)} hissen var ama payları eşit değil: risk açısından eşit paylı "
+                f"{_num(eff, 1)} hisse gibi davranıyor.",
             }
         )
         tiles.append(
             {
-                "label": "En büyük iki pozisyon",
+                "label": "En büyük iki hissenin payı",
                 "value": pct(top_w, 0),
                 "share": top_w,
                 "verdict": f"{top[0]['symbol']} sınırın üstünde" if over else "Sınırın içinde",
                 "tone": "warn" if over else "pos",
-                "note": f"{_names([p['symbol'] for p in top])}; tek hisse sınırın "
+                "note": f"{_names([p['symbol'] for p in top])}. Tek hisse için koyduğun sınır "
                 f"{pct(rules['max_weight'], 0)}.",
             }
         )
     if trend:
         share = len(below) / len(trend)
         tone, verdict = (
-            ("neg", "Trend zayıf")
+            ("neg", "Gidişat zayıf")
             if share > 0.5
-            else ("pos", "Trend güçlü")
+            else ("pos", "Gidişat iyi")
             if not below
             else ("warn", "Karışık")
         )
-        note = "Fiyat geçmişi olan hisselerde"
+        note = "Fiyatı son 200 günün ortalamasının altında olan hisseler"
         if missing:
             note += f"; {_names([p['symbol'] for p in missing])} için veri yok"
         tiles.append(
             {
-                "label": "200 günlük ortalamanın altında",
+                "label": "Düşüş eğilimindeki hisseler",
+                "term": "ma200",
                 "value": f"{len(below)} / {len(trend)}",
                 "share": share,
                 "verdict": verdict,
@@ -591,12 +593,13 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
         )
         tiles.append(
             {
-                "label": "Ortalama oynaklık (yıllık)",
+                "label": "Fiyatlar ne kadar oynuyor?",
+                "term": "vol",
                 "value": pct(vol, 0),
                 "verdict": verdict,
                 "tone": tone,
-                "note": "Son 3 ayın günlük hareketlerinden; geniş piyasa endekslerinde genelde "
-                "%15–25.",
+                "note": "Yıllık oynaklık, son 3 ayın günlük hareketlerinden. Borsanın genelinde "
+                "çoğunlukla %15–25 olur.",
             }
         )
 
@@ -615,19 +618,19 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
     if corr is not None:
         if corr >= 0.6:
             level, tone = (
-                "büyük ölçüde birlikte hareket ediyor; çeşitlendirmenin koruması zayıf",
+                "büyük ölçüde birlikte hareket ediyor; biri düşerken ötekiler korumuyor",
                 "warn",
             )
         elif corr >= 0.3:
             level, tone = "kısmen birlikte hareket ediyor", "none"
         else:
-            level, tone = "birbirinden bağımsız hareket ediyor; çeşitlendirme işe yarıyor", "pos"
+            level, tone = "birbirinden bağımsız hareket ediyor; parayı bölmek işe yarıyor", "pos"
         findings.append(
             {
                 "tone": tone,
                 "title": "Hisseler birlikte mi hareket ediyor?",
-                "text": f"Fiyat geçmişi olan {n_corr} hissenin son altı aydaki günlük getirileri "
-                f"arasındaki ortalama korelasyon {_num(corr, 2)}: hisseler {level}.",
+                "text": f"Son altı ayda, fiyat geçmişi olan {n_corr} hisse {level}. Ortalama "
+                f"korelasyon {_num(corr, 2)}; 1 hep birlikte, 0 birbirinden bağımsız demektir.",
             }
         )
     if trend:
@@ -638,19 +641,19 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
         )
         if below:
             text = (
-                f"{len(trend)} hissenin {ek(len(below))} uzun dönem ortalamasının altında "
+                f"{len(trend)} hissenin {ek(len(below))} son 200 günün ortalamasının altında "
                 f"({_names([p['symbol'] for p in below])})."
             )
             tone = "neg" if len(below) * 2 > len(trend) else "warn"
         else:
-            text = "Fiyat geçmişi olan hisselerin hepsi uzun dönem ortalamasının üstünde."
+            text = "Fiyat geçmişi olan hisselerin hepsi son 200 günün ortalamasının üstünde."
             tone = "pos"
         if deep and deep["from_high"] <= -0.2:
             text += (
-                f" En derin düşüş {deep['symbol']}: 52 haftalık zirvesinin "
+                f" En çok gerileyen {deep['symbol']}: son bir yılın en yüksek fiyatının "
                 f"{pct(-deep['from_high'], 0)} altında."
             )
-        findings.append({"tone": tone, "title": "Trend", "text": text})
+        findings.append({"tone": tone, "title": "Fiyatların gidişatı", "text": text})
     if missing:
         mw = sum(p["weight"] for p in missing)
         findings.append(
@@ -658,8 +661,8 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
                 "tone": "none",
                 "title": "Eksik veri",
                 "text": f"{_names([p['symbol'] for p in missing])} için fiyat geçmişi yok "
-                f"(portföyün {ek(pct(mw, 0))}). Bu hisselerde trend, oynaklık ve korelasyon "
-                "hesaplanamıyor; değer elle girilen fiyatla hesaplanıyor.",
+                f"(portföyün {ek(pct(mw, 0))}). Bu hisselerin gidişatı ve oynaklığı "
+                "hesaplanamıyor; değeri elle girilen fiyatla hesaplanıyor.",
             }
         )
     # Dengeleme: sınırı aşan pozisyonda ne kadar satılırsa sınıra iner (satış parası portföyde kalırsa)
@@ -1020,12 +1023,14 @@ def risk_view(
     tiles.append(
         {
             "label": "En büyük düşüş",
+            "term": "max_dd",
             "value": pct(dd, 0),
             "verdict": "Derin" if dd < -0.3 else "Orta" if dd < -0.15 else "Sınırlı",
             "tone": "neg" if dd < -0.3 else "warn" if dd < -0.15 else "pos",
-            "note": f"{_day(h['peak'])} zirvesinden {_day(h['trough'])} dibine."
+            "note": f"{_day(h['peak'])} günkü en yüksek değerinden {_day(h['trough'])} günkü "
+            "en düşüğüne."
             if dd < 0
-            else "Dönem boyunca zirveden düşüş olmadı.",
+            else "Dönem boyunca en yüksek değerinden düşmedi.",
         }
     )
     bad = h.get("bad_day")
@@ -1033,10 +1038,11 @@ def risk_view(
         tiles.append(
             {
                 "label": "Kötü bir gün",
+                "term": "bad_day",
                 "value": pct(bad, 1),
                 "verdict": f"≈ {money(bad * value, m, 0)}" if value else "",
                 "tone": "neg" if bad < -0.04 else "warn" if bad < -0.02 else "none",
-                "note": "20 işlem gününden birinde kayıp bundan büyük oldu (en kötü %5).",
+                "note": "Yaklaşık ayda bir gün, kayıp bundan büyük oldu.",
             }
         )
     beta = h.get("beta")
@@ -1044,14 +1050,15 @@ def risk_view(
         tiles.append(
             {
                 "label": "Piyasaya duyarlılık",
+                "term": "beta",
                 "value": _num(beta, 2),
-                "verdict": "Piyasadan sert"
+                "verdict": "Piyasadan sert oynuyor"
                 if beta > 1.2
-                else "Piyasaya yakın"
+                else "Piyasa kadar oynuyor"
                 if beta > 0.8
                 else "Piyasadan sakin",
                 "tone": "warn" if beta > 1.2 else "none" if beta > 0.8 else "pos",
-                "note": f"Beta: {bench} %1 oynadığında portföy ortalama %{_num(beta, 1)} oynadı.",
+                "note": f"{bench} %1 oynadığında portföy ortalama %{_num(beta, 1)} oynadı.",
             }
         )
     parts = []
@@ -1067,12 +1074,14 @@ def risk_view(
         )
     if dd < -0.15:
         parts.append(
-            f"Yolculuk sarsıntılıydı: zirveden dibe {pct(dd, 0)} düştü"
+            f"Yol sarsıntılıydı: en yüksekten en düşüğe {pct(dd, 0)} düştü"
             + f" ({money(h['dd_amount'], m, 0)})"
             + "."
         )
     if h.get("vol") is not None:
-        parts.append(f"Yıllık oynaklık {pct(h['vol'], 0)}; geniş endekslerde genelde %15–25.")
+        parts.append(
+            f"Yıllık oynaklık {pct(h['vol'], 0)}; borsanın genelinde çoğunlukla %15–25 olur."
+        )
     missing = [p["symbol"] for p in held if p["symbol"] not in h["symbols"] and p.get("weight")]
     note = f"Hesap portföyün {ek(pct(h['coverage'], 0), belirtme=True)} kapsıyor ({_names(h['symbols'])})."
     if missing:
@@ -1129,7 +1138,7 @@ def alerts(
                         s,
                         f"{s} zarar-kes seviyesinin altında",
                         f"Son fiyat {money(price, m)}, senin belirlediğin seviye "
-                        f"{money(h.stop, m)}. Kendi kuralın bu durumda satışı öngörüyor.",
+                        f"{money(h.stop, m)}. Kendi kuralın, zarar büyümeden satmayı düşünmekti.",
                         "Zarar-kes (senin kuralın)",
                     )
                 )
@@ -1150,8 +1159,8 @@ def alerts(
                     "pos",
                     s,
                     f"{s} hedef fiyata ulaştı",
-                    f"Son fiyat {money(price, m)}, hedefin {money(h.target, m)}. Kendi kuralın bu "
-                    "noktada kâr almayı ya da hedefi yeniden düşünmeyi öngörüyor.",
+                    f"Son fiyat {money(price, m)}, hedefin {money(h.target, m)}. Satıp kârı almayı "
+                    "ya da hedefi yükseltmeyi düşünme zamanı.",
                     "Hedef fiyat (senin kuralın)",
                 )
             )
@@ -1183,9 +1192,9 @@ def alerts(
                 _alert(
                     "neg",
                     s,
-                    f"{s} 200 günlük ortalamanın altına indi",
-                    f"Fiyat uzun dönem ortalamasının {pct(-p['dist_ma200'])} altında. Trend "
-                    "izleyen yaklaşımlar bunu zayıflama işareti sayar.",
+                    f"{s} son 200 günün ortalamasının altına indi",
+                    f"Fiyat ortalamanın {pct(-p['dist_ma200'])} altında. Uzun süren yükselişin "
+                    "zayıfladığına işaret sayılır; tek başına kesin değildir.",
                     "200 günlük ortalama",
                 )
             )
@@ -1194,9 +1203,9 @@ def alerts(
                 _alert(
                     "pos",
                     s,
-                    f"{s} 200 günlük ortalamanın üzerine çıktı",
-                    f"Fiyat uzun dönem ortalamasının {pct(p['dist_ma200'])} üzerinde. Trend "
-                    "izleyen yaklaşımlar bunu güçlenme işareti sayar.",
+                    f"{s} son 200 günün ortalamasının üstüne çıktı",
+                    f"Fiyat ortalamanın {pct(p['dist_ma200'])} üstünde. Gidişatın "
+                    "güçlendiğine işaret sayılır; tek başına kesin değildir.",
                     "200 günlük ortalama",
                 )
             )
@@ -1207,8 +1216,8 @@ def alerts(
                     "warn",
                     s,
                     f"{s} zirvesinin {pct(-fh, 0)} altında",
-                    f"52 haftalık en yüksek seviye {money(p['high_52w'], m)} (düzeltilmiş); "
-                    f"son fiyat bunun {pct(-fh)} altında.",
+                    f"Son bir yılın en yüksek fiyatı {money(p['high_52w'], m)} idi (temettü ve "
+                    f"bölünmeye göre düzeltilmiş); son fiyat bunun {pct(-fh)} altında.",
                     "Zirveden düşüş",
                 )
             )
@@ -1217,8 +1226,8 @@ def alerts(
                 _alert(
                     "pos",
                     s,
-                    f"{s} 52 haftanın zirvesinde",
-                    "Son kapanış son bir yılın en yükseği.",
+                    f"{s} son bir yılın zirvesinde",
+                    "Son günün fiyatı, son bir yılın en yükseği.",
                     "52 haftalık zirve",
                 )
             )
@@ -1229,9 +1238,9 @@ def alerts(
                     "neg",
                     s,
                     f"{s} son 3 ayın en düşüğüne indi",
-                    f"Son kapanış {money(p['hist'][-1]['c'], m)}; önceki 3 ayın en "
-                    f"düşüğü {money(p['levels']['prev_low'], m)} idi. Trend izleyen yaklaşımlar destek "
-                    "kırılımını satış tarafında okur.",
+                    f"Son fiyat {money(p['hist'][-1]['c'], m)}; önceki 3 ayın en "
+                    f"düşüğü {money(p['levels']['prev_low'], m)} idi. Düşüşün sürebileceğine "
+                    "işaret sayılır; tek başına kesin değildir.",
                     "3 aylık kırılım",
                 )
             )
@@ -1241,9 +1250,9 @@ def alerts(
                     "pos",
                     s,
                     f"{s} son 3 ayın zirvesine çıktı",
-                    f"Son kapanış {money(p['hist'][-1]['c'], m)}; önceki 3 ayın en "
-                    f"yükseği {money(p['levels']['prev_high'], m)} idi. Trend izleyen yaklaşımlar direnç "
-                    "kırılımını alış tarafında okur.",
+                    f"Son fiyat {money(p['hist'][-1]['c'], m)}; önceki 3 ayın en "
+                    f"yükseği {money(p['levels']['prev_high'], m)} idi. Yükselişin sürebileceğine "
+                    "işaret sayılır; tek başına kesin değildir.",
                     "3 aylık kırılım",
                 )
             )
@@ -1254,7 +1263,7 @@ def alerts(
                     "pos" if d > 0 else "neg",
                     s,
                     f"{s} son işlem gününde {pct(d, sign=True)}",
-                    f"Günlük hareket {pct(rules['move'], 0)} eşiğini aştı "
+                    f"Bir günde {pct(rules['move'], 0)} eşiğinden fazla oynadı "
                     f"({p['price_date'].strftime('%d.%m.%Y') if p['price_date'] else ''}"
                     f"{', seans içi ' + p['price_time'] + ' New York' if p.get('price_time') else ''}).",
                     "Sert günlük hareket",
@@ -1283,8 +1292,8 @@ def alerts(
                 "info",
                 None,
                 "Portföyün tamamı dolar cinsinden",
-                "TL bazında sonuç kura da bağlı: dolar TL karşısında enflasyondan az yükselirse "
-                "hisseler yerinde saysa bile TL bazında reel kayıp oluşur.",
+                "TL olarak sonucun kura da bağlı: dolar enflasyondan yavaş yükselirse, hisseler "
+                "yerinde saysa bile paranın Türkiye'deki alım gücü azalır.",
                 "Para birimi",
             )
         )

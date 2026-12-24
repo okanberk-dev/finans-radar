@@ -47,7 +47,7 @@ CLASSES: tuple[AssetDef, ...] = (
     AssetDef(
         "bist",
         "Borsa İstanbul (piyasa)",
-        "Borsa İstanbul'un en likit 100 hissesine",
+        "Borsa İstanbul'un en çok işlem gören 100 hissesine",
         "Her ay en çok işlem gören 100 hissenin eşit ağırlıklı sepeti; temettüler dahil.",
         ("daily", "bist_ew"),
     ),
@@ -61,7 +61,7 @@ CLASSES: tuple[AssetDef, ...] = (
     AssetDef(
         "abd",
         "ABD hisseleri (piyasa)",
-        "ABD'nin en likit 500 hissesine",
+        "ABD'nin en çok işlem gören 500 hissesine",
         "Her ay en çok işlem gören 500 ABD hissesinin eşit ağırlıklı sepeti, TL karşılığı; "
         "bugünkü endeks üyelerinden kurulduğu için geçmiş getiriyi olduğundan iyi gösterir.",
         ("daily_usd", "us_ew"),

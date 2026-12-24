@@ -14,8 +14,8 @@ from . import crises, db
 
 DAYS = 252
 BENCH = {
-    "abd": ("us_ew", "ABD hisseleri (en likit 500, eşit ağırlıklı)"),
-    "bist": ("bist_ew", "Borsa İstanbul (en likit 100, eşit ağırlıklı)"),
+    "abd": ("us_ew", "ABD hisseleri (en çok işlem gören 500, eşit paylı)"),
+    "bist": ("bist_ew", "Borsa İstanbul (en çok işlem gören 100, eşit paylı)"),
 }
 PRICE = {"abd": ("us_prices", "ticker"), "bist": ("bist_prices", "symbol")}
 

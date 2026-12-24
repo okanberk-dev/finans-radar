@@ -5,13 +5,13 @@
 <section class="page-head">
   <div>
     <h1>Krizler ve piyasalar</h1>
-    <p class="lede">Türkiye'yi ve dünyayı sarsan şoklarda Borsa İstanbul ve ABD hisseleri ne yaşadı, ne kadar sürede toparlandı? Getiriler, her ay en çok işlem gören hisselerden kurulan eşit ağırlıklı sepetlerle (Borsa İstanbul'da 100, ABD'de 500 hisse) hesaplanır. Pencereler yaklaşıktır: başlangıç şokun ilk günü, bitiş piyasanın dip yaptığı ya da politika yanıtının geldiği gündür.</p>
+    <p class="lede">Türkiye'yi ve dünyayı sarsan şoklarda Borsa İstanbul ve ABD hisseleri ne yaşadı, ne kadar sürede toparlandı? Getiriler, her ay en çok işlem gören hisselerden kurulan eşit ağırlıklı sepetlerle (Borsa İstanbul'da 100, ABD'de 500 hisse) hesaplanır. Tarihler yaklaşıktır: başlangıç şokun ilk günü, bitiş piyasanın dip yaptığı ya da politika yanıtının geldiği gündür.</p>
   </div>
 </section>
 
 {% if bist %}
 <section>
-  <div class="sec-head"><div><h2>Borsa İstanbul</h2><p>Dolar merceği, TL'nin değer kaybını ayıklayarak krizlerin gerçek tahribatını gösterir.</p></div></div>
+  <div class="sec-head"><div><h2>Borsa İstanbul</h2><p>“Dolar” düğmesi TL'nin değer kaybını ayıklar ve krizlerin asıl kaybını gösterir.</p></div></div>
   {{ stock_chart('kb', bist.chart, bist.lenses, 'bist', crisis_list|selectattr('region', 'ne', 'US')|list, 460, None, 'Tümü', False, True) }}
 </section>
 {% endif %}
@@ -25,13 +25,13 @@
 
 <section>
   <div class="sec-head"><div><h2>Kriz takvimi</h2>
-    <p>Pencere boyunca getiri, pencere içindeki en derin düşüş ve krizin sonunda alan birinin bir yıl sonraki getirisi.</p></div></div>
+    <p>Kriz boyunca borsa ne kadar değişti, en kötü anda ne kadar düştü ve tam krizin sonunda alan biri bir yıl sonra ne kazandı?</p></div></div>
   <div class="panel flush table-wrap">
     <table class="data">
       <thead><tr>
-        <th class="l">Olay</th><th class="l">Pencere</th><th>Gün</th>
-        <th>BIST (TL)</th><th>BIST ($)</th><th>BIST en derin</th><th>BIST 1 yıl sonra</th>
-        <th>ABD ($)</th><th>ABD en derin</th><th>ABD 1 yıl sonra</th>
+        <th class="l">Olay</th><th class="l">Tarih</th><th>Gün</th>
+        <th>BIST (TL)</th><th>BIST ($)</th><th>{{ t('max_dd', 'BIST en derin') }}</th><th>{{ t('after_1y', 'BIST 1 yıl sonra') }}</th>
+        <th>ABD ($)</th><th>{{ t('max_dd', 'ABD en derin') }}</th><th>{{ t('after_1y', 'ABD 1 yıl sonra') }}</th>
       </tr></thead>
       <tbody>
       {% for c in rows %}

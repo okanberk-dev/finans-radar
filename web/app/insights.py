@@ -422,11 +422,15 @@ def _market(group: str, table: str, name: str, link: str, usd_based: bool) -> li
 
 
 def bist_market() -> list[Insight]:
-    return _market("bist", "bist_ew", "Borsa İstanbul (en likit 100 hisse)", "/", usd_based=False)
+    return _market(
+        "bist", "bist_ew", "Borsa İstanbul (en çok işlem gören 100 hisse)", "/", usd_based=False
+    )
 
 
 def us_market() -> list[Insight]:
-    return _market("abd", "us_ew", "ABD borsası (en likit 500 hisse)", "/abd", usd_based=True)
+    return _market(
+        "abd", "us_ew", "ABD borsası (en çok işlem gören 500 hisse)", "/abd", usd_based=True
+    )
 
 
 def bist_breadth() -> list[Insight]:
@@ -731,7 +735,7 @@ def strategies() -> list[Insight]:
             text,
             metric=f"{num((best[2] or 0) * 100, 1)} puan",
             tone="neutral",
-            basis="Her ay en likit 100 BIST hissesi, 20 hisselik eşit ağırlıklı sepetler",
+            basis="Her ay en çok işlem gören 100 BIST hissesi, 20 hisselik eşit paylı sepetler",
             link="/strateji",
             items=[
                 {
@@ -758,7 +762,7 @@ def data_warnings(today: date | None = None) -> list[Insight]:
                 "Fiyatlar güncel değil",
                 f"{worst['label']} en son {gun(worst['last'])} tarihli ({worst['days_old']} gün önce). "
                 "Bu sayfadaki hesaplar o güne göredir; veri çekme çalıştırıcısı durumunu Veri "
-                "sayfasında görebilirsiniz.",
+                "sayfasında görebilirsin.",
                 tone="warn",
                 link="/veri",
                 plain=f"Fiyatlar {worst['days_old']} gün önceki güne ait; veri akışı gecikmiş.",

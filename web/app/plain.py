@@ -245,6 +245,19 @@ def chips(
     return out[:limit]
 
 
+def holding_labels(
+    items: list[tuple[str, str]], inflation: float | None = None, limit: int = 4
+) -> dict[tuple[str, str], list[dict[str, str]]]:
+    """(pazar, sembol) listesi için etiketler; tarama tablosunda olmayan hisse sözlüğe girmez."""
+    want = set(items)
+    return {
+        (m, r["symbol"]): chips(r, m, inflation, limit)
+        for m in {m for m, _ in want}
+        for r in _universe(m)["rows"]
+        if (m, r["symbol"]) in want
+    }
+
+
 # ------------------------------------------------------------------ karne
 def _check(
     key: str, question: str, verdict: Verdict | None, text: str, term: str | None

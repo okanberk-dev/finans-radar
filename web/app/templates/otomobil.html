@@ -1,27 +1,30 @@
 {% extends "base.html" %}
+{# "q" bu sayfada arama metnidir #}
+{% from "_macros.html" import t %}
 {% block title %}Otomobil{% endblock %}
 {% block content %}
 <section class="hero">
   <div>
     <h1>Otomobil fiyatları</h1>
-    <p class="muted">TSB kasko değer listesi: her marka, model ve model yılı için aylık değer. Endeks, aynı model ve yılın aydan aya değişiminden zincirlenir; reel seri TÜFE ile düzeltilmiştir.</p>
+    <p class="muted">Hangi araç değerini koruyor? Değerler, sigortacıların her ay yayımladığı {{ t('kasko', 'kasko değer listesinden') }} (TSB) gelir; ilan ya da galeri fiyatı değildir.</p>
   </div>
 </section>
 
 {% if idx %}
 <section class="card">
-  <h2>Otomobil değer endeksi</h2>
+  <h2>Araç değerleri nasıl değişti?</h2>
+  <p class="muted" style="margin:4px 0 12px">İlk ay = 100. Aynı model ve model yılının aydan aya değişiminden hesaplanır. “Enflasyon sonrası” çizgisi 100'ün altındaysa araçlar alım gücü kaybetmiştir.</p>
   <div class="chart" id="kasko" style="height:380px"></div>
-  <script>window.addEventListener('load', () => FR.lines('kasko', {{ idx|tojs }}, 'month', [['nominal','Nominal'],['real','Reel (ilk ay = 100)']]));</script>
+  <script>window.addEventListener('load', () => FR.lines('kasko', {{ idx|tojs }}, 'month', [['nominal','TL olarak'],['real','Enflasyon sonrası']]));</script>
 </section>
 {% endif %}
 
 <section class="card">
-  <h2>Değerini en iyi koruyan markalar <small class="muted">(1–5 yaş, 12 ay medyan)</small></h2>
+  <h2>Değerini en iyi koruyan markalar <small class="muted">(1–5 yaşındaki araçlar, ortadaki model)</small></h2>
   {% if brands %}
   <div class="table-wrap">
   <table class="data sortable compact">
-    <thead><tr><th>Marka</th><th data-type="num">Reel 12 ay</th><th data-type="num">USD 12 ay</th><th data-type="num">Medyan değer</th><th data-type="num">Model sayısı</th></tr></thead>
+    <thead><tr><th>Marka</th><th data-type="num">{{ t('reel', '1 yılda enflasyon sonrası') }}</th><th data-type="num">1 yılda dolar</th><th data-type="num">Ortadaki değer</th><th data-type="num">Model sayısı</th></tr></thead>
     <tbody>
     {% for b in brands %}
       <tr><td class="name">{{ b.brand }}</td>
@@ -37,14 +40,14 @@
 </section>
 
 <section class="card">
-  <h2>Model bazında</h2>
+  <h2>Kendi aracını bul</h2>
   <form class="toolbar" method="get">
     <input name="q" value="{{ q }}" placeholder="Marka veya model (ör. TOYOTA COROLLA)">
-    <button>Ara</button>
+    <button class="btn">Ara</button>
   </form>
   <div class="table-wrap tall">
   <table class="data sortable compact">
-    <thead><tr><th>Marka</th><th>Model</th><th data-type="num">Model yılı</th><th data-type="num">Yaş</th><th data-type="num">Değer (TL)</th><th data-type="num">12 ay nominal</th><th data-type="num">12 ay reel</th><th data-type="num">12 ay USD</th></tr></thead>
+    <thead><tr><th>Marka</th><th>Model</th><th data-type="num">Model yılı</th><th data-type="num">Yaş</th><th data-type="num">Değer (TL)</th><th data-type="num">1 yılda TL</th><th data-type="num">{{ t('reel', '1 yılda enflasyon sonrası') }}</th><th data-type="num">1 yılda dolar</th></tr></thead>
     <tbody>
     {% for m in models %}
       <tr><td>{{ m.brand }}</td><td class="name">{{ m.model }}</td><td>{{ m.model_year }}</td><td>{{ m.age_years }}</td>
@@ -56,6 +59,6 @@
     </tbody>
   </table>
   </div>
-  <p class="muted small">En fazla 400 satır gösterilir; aramayı daraltın.</p>
+  <p class="muted small">En fazla 400 satır gösterilir; aramayı daralt.</p>
 </section>
 {% endblock %}

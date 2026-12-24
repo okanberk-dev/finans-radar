@@ -451,8 +451,8 @@ LENSES = {
 }
 BENCH = {"bist": "bist_ew", "abd": "us_ew"}
 BENCH_LABEL = {
-    "bist": "Piyasa (en likit 100 BIST hissesi)",
-    "abd": "Piyasa (en likit 500 ABD hissesi)",
+    "bist": "Piyasa (en çok işlem gören 100 BIST hissesi)",
+    "abd": "Piyasa (en çok işlem gören 500 ABD hissesi)",
 }
 
 
@@ -1296,11 +1296,11 @@ def news_page(request: Request, sinif: str = "ODA", q: str = "") -> HTMLResponse
 
 # (işlem günü sayısı, etiket)
 PERIODS = {
-    "1g": (1, "Son işlem günü"),
-    "1h": (5, "Son 1 hafta"),
-    "1a": (21, "Son 1 ay"),
-    "3a": (63, "Son 3 ay"),
-    "1y": (252, "Son 1 yıl"),
+    "1g": (1, "Son gün"),
+    "1h": (5, "1 hafta"),
+    "1a": (21, "1 ay"),
+    "3a": (63, "3 ay"),
+    "1y": (252, "1 yıl"),
 }
 MOVER_MARKETS = {
     # tablo, anahtar, hacim, likit sayılan hisse sayısı, endeks, haber tablosu, tarama tablosu
@@ -1481,12 +1481,16 @@ def assets(request: Request, baslangic: int = 2010) -> HTMLResponse:
             """,
             [baslangic],
         )
-    horizons = sorted({r["horizon"] for r in table})
-    assets_ = sorted({r["asset"] for r in table})
+    # Telefonda ilk sütunlar görünür: bir yıl ve sonrası önce, kısa dönemler sonda
+    horizons = sorted({r["horizon"] for r in table}, key=lambda h: (h < 12, h if h >= 12 else -h))
+    assets_ = sorted({r["asset"] for r in table}, key=lambda a: ASSET_NAMES.get(a, a))
+    for r in chart:
+        r["asset"] = ASSET_NAMES.get(r["asset"], r["asset"])
     grid = {(r["asset"], r["horizon"]): r for r in table}
     return render(
         request,
         "assets.html",
+        ASSET_NAMES=ASSET_NAMES,
         grid=grid,
         horizons=horizons,
         assets=assets_,
@@ -1573,10 +1577,18 @@ def portfolio_page(request: Request) -> HTMLResponse:
     except OSError:
         log.exception("bildirim ayarları okunamadı")
         push = None
+    v = portfolio.view(deep=True)
+    infl = inflation_12m()
+    labels = plain.holding_labels(
+        [(p["market"], p["symbol"]) for p in v["held"] + v["watch"]],
+        infl["yoy"] if infl else None,
+    )
+    for p in v["held"] + v["watch"]:
+        p["chips"] = labels.get((p["market"], p["symbol"]), [])
     return render(
         request,
         "portfoy.html",
-        v=portfolio.view(deep=True),
+        v=v,
         strat_pf=strategy_view.portfolio_card(
             [(h.market, h.symbol) for h in portfolio.load().holdings]
         ),
