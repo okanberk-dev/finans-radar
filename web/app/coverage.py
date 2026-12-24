@@ -27,6 +27,7 @@ KNOWN: dict[str, tuple[str, str | None, str | None]] = {
     "us_fundamentals": ("ABD temel veriler (son)", None, "ticker"),
     "bist_screen": ("BIST tarama (bugün)", "trade_date", "symbol"),
     "bist_index_members": ("BIST endeks bileşenleri (sektör, temettü)", "date", "symbol"),
+    "bist_actions": ("BIST temettü ve bedelsiz günleri", "date", "symbol"),
     "us_screen": ("ABD tarama (bugün)", "date", "ticker"),
     "opportunities": ("Öne çıkanlar listesi", None, "symbol"),
     "asset_returns": ("Varlık getirileri", "month", "asset"),

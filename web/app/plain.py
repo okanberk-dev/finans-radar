@@ -13,7 +13,7 @@ import math
 from statistics import median
 from typing import Any
 
-from . import db, sectors
+from . import db, payouts, sectors
 
 LOW, HIGH = 1 / 3, 2 / 3  # yüzdelik sıra üçte birleri
 MIN_PEERS = 5  # sektör ortancası bu sayının altında gösterilmez
@@ -389,6 +389,25 @@ def _fscore(s: dict) -> dict | None:
     return _check("fscore", "Bilançosu güçleniyor mu?", verdict, text, "fscore")
 
 
+def _paid_text(p: payouts.Paid, index_years: int | None) -> tuple[Verdict, str]:
+    """Temettü günlerinden hüküm ve cümle; günler kesin, tutar tahmindir (ADR-045)."""
+    if p.last is None:
+        return ("Dağıtmıyor", "none", ""), "2015'ten beri temettü ödediği bir gün yok."
+    day = p.last.strftime("%d.%m.%Y")
+    if not p.count:
+        text = f"Son 12 ayda temettü ödemedi; son ödeme günü {day}."
+        return ("Son 1 yılda dağıtmadı", "none", ""), text
+    text = f"Son 12 ayda {p.count} kez temettü ödedi, sonuncusu {day}."
+    if p.shown_share is not None:
+        text += f" Toplamı hisse fiyatının yaklaşık {_pct(p.shown_share)} kadarı."
+    regular: Verdict = ("Düzenli dağıtıyor", "pos", "düzenli temettü dağıtıyor")
+    if (index_years or 0) >= 5:
+        text += f" Borsa İstanbul'un son {index_years} yılda düzenli ödeyenler listesinde."
+        return regular, text
+    text += f" Son 5 yılın {p.years} yılında ödeme var."
+    return (regular if p.years >= payouts.YEARS else ("Dağıtıyor", "none", "")), text
+
+
 def _dividend(s: dict, market: str, profile: sectors.Profile) -> dict | None:
     q = "Kâr payı (temettü) dağıtıyor mu?"
     if market == "abd":
@@ -401,6 +420,8 @@ def _dividend(s: dict, market: str, profile: sectors.Profile) -> dict | None:
         text = f"Son 12 ayda her 100 dolarlık hisse için {_num(y * 100, 1)} dolar nakit ödedi."
         return _check("dividend", q, ("Dağıtıyor", "none", ""), text, "dividend")
     years = profile.dividend_years
+    if (paid := payouts.paid(s.get("symbol"))) is not None:
+        return _check("dividend", q, *_paid_text(paid, years), "dividend")
     if years is None:
         return None
     if years == 0:

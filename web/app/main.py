@@ -41,6 +41,7 @@ from . import (
     insights,
     moves,
     notify,
+    payouts,
     pfhistory,
     plain,
     portfolio,
@@ -778,6 +779,7 @@ def add_labels(rows: list[dict], market: str) -> None:
     infl = inflation_12m() if market == "bist" else None
     names = plain.sector_map("bist") if market == "bist" else {}
     profiles = sectors.bist_profiles() if market == "bist" else {}
+    paid = payouts.paid_by_symbol() if market == "bist" else {}
     for r in rows:
         r["chips"] = plain.chips(r, market, infl["yoy"] if infl else None)
         if market == "abd":
@@ -786,7 +788,7 @@ def add_labels(rows: list[dict], market: str) -> None:
             p = profiles.get(r["symbol"], sectors.EMPTY)
             r["sector"], r["dividend"], r["katilim"] = (
                 p.sector,
-                bool(p.dividend_years),
+                bool(p.dividend_years or paid.get(r["symbol"], payouts.NONE).count),
                 bool(p.participation),
             )
 
@@ -841,11 +843,6 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
                 [symbol],
             )
         ]
-    actions = db.rows(
-        "SELECT date, close FROM bist_prices WHERE symbol = ? AND corporate_action_day "
-        "ORDER BY date DESC LIMIT 40",
-        [symbol],
-    )
     news = (
         db.rows(
             "SELECT * FROM kap_news WHERE symbol = ? ORDER BY publish_ts DESC LIMIT 300",
@@ -878,7 +875,7 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
             "pe": analytics.median([v["pe"] for v in valuation]),
             "pb": analytics.median([v["pb"] for v in valuation]),
         },
-        actions=actions,
+        actions=payouts.history(symbol),
         news=news,
         currency="TL",
         strat_card=strategy_view.card("bist", symbol),

@@ -142,7 +142,9 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Bedelsiz, bölünme ve temettü sonrası fiyat kırılmaları giderilmiş fiyat.",
         "%100 bedelsizde hisse fiyatı yarıya iner ama senin hisse sayın iki katına çıkar; "
         "servetin değişmez. Düzeltme yapılmasa grafik o gün −%50 gösterirdi. Düzeltilmiş "
-        "fiyat, hisseyi baştan beri tutan birinin gerçek getirisini gösterir.",
+        "fiyat, hisseyi baştan beri tutan birinin getirisini gösterir. BIST'te borsa temettü gününü "
+        "bildirir ama tutarı bildirmez; tutar o günkü fiyat düşüşünden tahmin edilir. Aralık 2015'ten "
+        "önceki temettüler hesapta yoktur, bu yüzden çok eski BIST getirileri biraz düşük görünür.",
     ),
     "market": (
         "Piyasa (eşit ağırlıklı)",
@@ -204,7 +206,8 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Geçmişteki bir günün fiyatından alıp bugüne kadar hiç satmadan tutmuş olsaydın ne olurdu?",
         "Seçilen gün piyasa kapalıysa izleyen ilk işlem gününün kapanış fiyatı kullanılır. Hisselerde "
         "bedelli, bedelsiz ve temettüye göre düzeltilmiş fiyat alınır; yani temettüler yeniden "
-        "yatırılmış sayılır. Alım satım komisyonu ve vergi düşülmez. Reel sonuç için yatırılan her "
+        "yatırılmış sayılır (BIST'te Aralık 2015'ten beri ve yaklaşık olarak). Alım satım komisyonu "
+        "ve vergi düşülmez. Reel sonuç için yatırılan her "
         "tutar o günün TÜFE'siyle bugünün parasına çevrilir; dolar sonucu için o günün kuruyla "
         "dolara çevrilir. Böylece 2015'te yatırılan 10.000 TL ile bugünkü 10.000 TL aynı sayılmaz.",
     ),
@@ -369,8 +372,9 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Şirketin kârından ortaklarına dağıttığı nakit.",
         "Temettü verimi %4 ise, 100 liralık hisse yılda 4 lira nakit ödemiştir. Ödeme günü hisse fiyatı "
         "dağıtılan tutar kadar düşer; bu yüzden temettü 'bedava para' değildir. Dağıtmayan şirket "
-        "kötü demek değildir: parayı büyümek için içeride tutuyor olabilir. BIST'te temettü düzenini "
-        "Borsa İstanbul'un temettü endekslerinden okuyoruz (son 3, 5 ve 10 yılda nakit dağıtanlar).",
+        "kötü demek değildir: parayı büyümek için içeride tutuyor olabilir. BIST'te ödeme günleri "
+        "borsanın günlük bülteninden, düzenli ödeyenler temettü endekslerinden gelir. Bültende tutar "
+        "yazmadığı için oran o günkü fiyat düşüşünden tahmin edilir ve 'yaklaşık' diye verilir.",
     ),
     "sector": (
         "Sektör (iş kolu)",

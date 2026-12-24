@@ -57,6 +57,10 @@ def is_missing_table(exc: Exception) -> bool:
     return "TABLE_OR_VIEW_NOT_FOUND" in text or "SCHEMA_NOT_FOUND" in text
 
 
+def is_missing_column(exc: Exception) -> bool:
+    return "UNRESOLVED_COLUMN" in str(exc)
+
+
 def query_arrow(sql: str, max_wait_s: int = 900) -> pa.Table:
     with _client() as c:
         r = c.post(

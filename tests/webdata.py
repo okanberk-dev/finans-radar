@@ -96,6 +96,12 @@ def build(folder: Path, *, fundamentals: bool = True) -> Path:
                 }
             )
     _write(folder, "bist_prices", bist)
+    # Bültenin işaretlediği günler: AAA01 her yıl temettü öder, BBB02 bir kez bedelsiz vermiştir
+    paid = [date(y, 5, 14) for y in (2020, 2021, 2024, 2025, 2026)] + [date(2022, 5, 16)]
+    actions = [{"symbol": "AAA01", "date": d, "code": "06", "ratio": 0.955} for d in paid]
+    actions.append({"symbol": "AAA01", "date": date(2023, 5, 15), "code": "06", "ratio": 1.0})
+    actions.append({"symbol": "BBB02", "date": date(2024, 7, 2), "code": "03", "ratio": 0.8})
+    _write(folder, "bist_actions", actions)
 
     us_market = {d: rng.gauss(0.0005, 0.009) for d in days}
     us = []

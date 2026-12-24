@@ -122,7 +122,7 @@ def test_stock_page_opens_with_the_scorecard(client, scratch_site):
     card = page.split('id="karne"')[1].split("</section>")[0]
     assert "Ucuz tarafta" in card and "İyi kazanıyor" in card and "Çok oynak" in card
     assert "satışları küçülüyor" in card and "Tarama sinyalidir" in card
-    assert "son 10 yılda nakit temettü" in card and 'data-term="dividend"' in card
+    assert "son 10 yılda düzenli ödeyenler listesinde" in card and 'data-term="dividend"' in card
     assert "Gıda" in page and 'href="/bist?sektor=' in page and "Katılım esaslarına uygun" in page
     # Aynı iş kolundakiler: hissenin kendisi de listede, bankalar değil
     same = page.split('id="h-benzer"')[1].split("</section>")[0]

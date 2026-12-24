@@ -11,7 +11,7 @@ import threading
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from . import db
+from . import db, payouts
 from .whatif import Curve, add_months, month_end
 
 
@@ -48,7 +48,7 @@ CLASSES: tuple[AssetDef, ...] = (
         "bist",
         "Borsa İstanbul (piyasa)",
         "Borsa İstanbul'un en çok işlem gören 100 hissesine",
-        "Her ay en çok işlem gören 100 hissenin eşit ağırlıklı sepeti; temettüler dahil.",
+        "Her ay en çok işlem gören 100 hissenin eşit paylı sepeti.",
         ("daily", "bist_ew"),
     ),
     AssetDef(
@@ -297,6 +297,11 @@ class Asset:
     kind: str = "class"  # class | bist | abd
 
 
+def _note(a: AssetDef) -> str:
+    """Sepet, hisselerin düzeltilmiş fiyatından kurulur: temettü notu o veriye bağlıdır (ADR-045)."""
+    return f"{a.note} {payouts.note()}" if a.key == "bist" else a.note
+
+
 def stock(market: str, symbol: str) -> Asset | None:
     """Hisse eğrisi (TL). ABD hisseleri o günün kuruyla TL'ye çevrilir."""
     symbol = symbol.strip().upper()
@@ -312,7 +317,10 @@ def stock(market: str, symbol: str) -> Asset | None:
                 [symbol],
             )
         )
-        note = "Temettü, bedelsiz ve bölünmeye göre düzeltilmiş fiyat; işlem maliyeti ve vergi yok."
+        note = (
+            "Bedelsiz ve bölünmeye göre düzeltilmiş fiyat; işlem maliyeti ve vergi yok. "
+            + payouts.note()
+        )
     else:
         fx = usd()
         if not db.has("us_prices") or not fx:
@@ -352,7 +360,7 @@ def resolve(key: str) -> Asset | None:
     c = class_curve(key) if a else None
     if not a or not c:
         return None
-    return Asset(a.key, a.label, a.phrase, a.note, c)
+    return Asset(a.key, a.label, a.phrase, _note(a), c)
 
 
 def find_symbol(text: str) -> Asset | None:
@@ -369,7 +377,7 @@ def alternatives(exclude: str = "") -> list[Asset]:
             continue
         c = class_curve(a.key)
         if c:
-            out.append(Asset(a.key, a.label, a.phrase, a.note, c))
+            out.append(Asset(a.key, a.label, a.phrase, _note(a), c))
     return out
 
 

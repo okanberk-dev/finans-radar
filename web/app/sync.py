@@ -17,7 +17,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import analytics, backtest, config, db
-from .databricks import NeedsSplit, is_missing_table, query_arrow
+from .databricks import NeedsSplit, is_missing_column, is_missing_table, query_arrow
 
 log = logging.getLogger(__name__)
 
@@ -124,6 +124,11 @@ TABLES: dict[str, str] = {
         f"SELECT symbol, index_code, date FROM {C}.silver.bist_index_members "
         f"WHERE date = (SELECT max(date) FROM {C}.silver.bist_index_members)"
     ),
+    # Temettü, bedelsiz ve bedelli günleri: bültenin işareti ve o günün düzeltme oranı (ADR-045)
+    "bist_actions": (
+        f"SELECT symbol, trade_date AS date, corporate_action AS code, adj_ratio AS ratio "
+        f"FROM {C}.silver.bist_equity_daily WHERE corporate_action IS NOT NULL"
+    ),
     "sec_filings": (
         f"SELECT ticker, form, filing_date, report_date, accepted_ts, items, description, url "
         f"FROM {C}.silver.sec_filings"
@@ -145,6 +150,10 @@ MISSING_NOTES: dict[str, str] = {
     "bist_index_members": (
         "Borsa İstanbul endeks bileşenleri (bist.index_members) günlük işle gelir; hisselerin "
         "sektörü, temettü düzeni ve katılım uygunluğu bu tablodan okunur (ADR-044)."
+    ),
+    "bist_actions": (
+        "Temettü ve bedelsiz günleri (borsanın günlük bülteninden) pipeline'ın ADR-045 sürümünün "
+        "ilk çalışmasından sonra gelir. Gelene kadar BIST getirileri temettüleri içermez."
     ),
     "sec_filings": (
         "SEC başvuruları çalıştırıcıda SEC_USER_AGENT (ad ve e-posta) tanımlıyken günlük işte "
@@ -282,7 +291,8 @@ def sync_all(names: list[str] | None = None) -> dict:
                 }
                 log.info("senkron %s: %d satır", name, rows)
             except Exception as exc:
-                if is_missing_table(exc):
+                # Yeni sütunu bekleyen tablo (bist_actions) da pipeline çalışana kadar "henüz yok" sayılır
+                if is_missing_table(exc) or (name in MISSING_NOTES and is_missing_column(exc)):
                     # Tablo pipeline'da henüz üretilmedi: hata sayılmaz; missing_due saatte bir yalnızca
                     # eksik tabloları yeniden dener
                     tables[name] = {**tables.get(name, {}), "error": None, "missing": True}

@@ -474,7 +474,7 @@
 {% if actions %}
 {% call fold('Temettü ve bölünme günleri', actions|length ~ ' gün', 'islemler') %}
   <p class="fold-lede">Kâr payı, bedelsiz ya da bölünme nedeniyle fiyatın {{ t('adjusted', 'düzeltildiği') }} günler.</p>
-  <p>{% for x in actions %}<span class="chip">{{ x.date.strftime('%d.%m.%Y') }}</span>{% endfor %}</p>
+  <p>{% for x in actions %}<span class="chip">{{ x.date.strftime('%d.%m.%Y') }}{% if x.label %} · {{ x.label }}{% endif %}</span> {% endfor %}</p>
 {% endcall %}
 {% endif %}
 {% endblock %}
