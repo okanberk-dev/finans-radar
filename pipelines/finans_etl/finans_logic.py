@@ -899,8 +899,16 @@ def bist_screen(
 F_FULL = len(F_CRITERIA)
 
 
-def add_composite(df: DataFrame, key: str, growth_reason: str = "güçlü reel büyüme") -> DataFrame:
+def add_composite(
+    df: DataFrame,
+    key: str,
+    growth_reason: str = "güçlü reel büyüme",
+    no_accounts: Column | None = None,
+) -> DataFrame:
+    """`no_accounts`: "bilanço verisi yok" uyarısının koşulu (varsayılan: F/K ve kâr verimi boş)."""
     has_f = "f_score" in df.columns
+    if no_accounts is None:
+        no_accounts = F.col("pe").isNull() & F.col("earnings_yield").isNull()
     composite = (
         0.25 * F.col("value_score")
         + 0.25 * F.col("quality_score")
@@ -937,10 +945,7 @@ def add_composite(df: DataFrame, key: str, growth_reason: str = "güçlü reel b
                 F.when(~F.col("liquid"), F.lit("düşük likidite")),
                 F.when(F.col("earnings_yield") <= 0, F.lit("zarar ediyor")),
                 F.when(F.col("book_to_price") <= 0, F.lit("negatif özkaynak")),
-                F.when(
-                    F.col("pe").isNull() & F.col("earnings_yield").isNull(),
-                    F.lit("bilanço verisi yok"),
-                ),
+                F.when(no_accounts, F.lit("bilanço verisi yok")),
                 F.when(F.col("max_dd_1y") < -0.5, F.lit("1 yılda %50+ düşüş")),
                 *(
                     [
@@ -1215,12 +1220,66 @@ US_NON_COMMON_NAME = (
 )
 
 
+# Addan atılan tür bilgisi: "Abivax SA - American Depositary Shares" -> "Abivax SA". Hissenin
+# sınıfı ("Class A") kalır.
+US_NAME_SUFFIX = (
+    r"(?i)[\s,;–-]*(\(each represent|\b(representing|american deposit[ao]ry (shares?|receipts?)"
+    r"|(sponsored )?adrs?|ads(?!-)|common stock|ordinary shares?|common shares?|common units?"
+    r"|shares of beneficial interest"
+    r"|((subordinate|limited|non|multiple)[ -])?voting (common )?(shares?|stock))\b).*$"
+)
+# Amerikan depo sertifikası (ADS/ADR): bir ADS çoğu zaman bir adi hisseden fazlasını ya da azını
+# temsil eder; SEC'teki hisse sayısı ve hisse başı kâr ise adi hisse içindir. Adında "bir hisse"
+# yazmayanda oran bilinmez (dizindeki 307 ADS'nin ~280'i, ADR-047).
+US_ADS_NAME = r"(?i)\bdeposit[ao]ry\b|\beach represent|\bADSs?\b(?!-)|\bADRs?\b"
+US_ADS_ONE_TO_ONE = (
+    r"(?i)represent\w*\s+(an?\s+|the right to receive\s+)?(one|1)\s+(\(1\)\s+)?"
+    r"(underlying\s+)?(class|ordinary|common|share)"
+)
+# Adında oran yazmayan ama bire bir olduğu bilinen büyük ADS'ler
+US_ADS_KNOWN_ONE_TO_ONE = ("ARM",)
+
+
+# Massive'in tür kodları (`massive.us_tickers`): HSBC, BP gibi adında yalnızca "Common Stock" yazan
+# sertifikalar da böyle tanınır; FUND kapalı uçlu yatırım fonudur
+US_ADS_TYPES = ("ADRC", "GDR")
+US_FUND_TYPE = "FUND"
+
+
+def us_security_flags(listings: DataFrame, types: DataFrame | None = None) -> DataFrame:
+    """Adi hisse gibi okunamayacak semboller: (symbol, ads, fund), yalnızca biri doğru olanlar.
+
+    `ads`: fiyatı ile SEC'in hisse başı değerleri aynı birimde olmayabilen sertifika.
+    """
+    df = listings.select("symbol", F.coalesce("name", F.lit("")).alias("name"))
+    kind = F.lit("")
+    if types is not None:
+        df = df.join(
+            latest_snapshot(types).select(F.col("ticker").alias("symbol"), "type"), "symbol", "left"
+        )
+        kind = F.coalesce("type", F.lit(""))
+    one_to_one = F.col("name").rlike(US_ADS_ONE_TO_ONE) | F.col("symbol").isin(
+        *US_ADS_KNOWN_ONE_TO_ONE
+    )
+    return (
+        df.select(
+            "symbol",
+            ((F.col("name").rlike(US_ADS_NAME) | kind.isin(*US_ADS_TYPES)) & ~one_to_one).alias(
+                "ads"
+            ),
+            (kind == US_FUND_TYPE).alias("fund"),
+        )
+        .where(F.col("ads") | F.col("fund"))
+        .dropDuplicates(["symbol"])
+    )
+
+
 def us_common_stocks(listings: DataFrame) -> DataFrame:
     """Nasdaq sembol dizininden (`silver.us_listings`) adi hisseler: (symbol, name, exchange).
 
     Test hisseleri bağlayıcıda elenir; burada ETF'ler ile adı ya da sembolü adi hisse olmadığını
     söyleyenler (varant, rüçhan, birim, imtiyazlı, borçlanma aracı, fon) çıkar. Yabancı şirketlerin
-    ADS'leri adi hisse sayılır. Ad, sondaki "Common Stock" / "Ordinary Shares" ekinden arınır.
+    ADS'leri adi hisse sayılır. Ad, sondaki tür bilgisinden arınır (`US_NAME_SUFFIX`).
     """
     name = F.coalesce(F.col("name"), F.lit(""))
     return (
@@ -1229,23 +1288,22 @@ def us_common_stocks(listings: DataFrame) -> DataFrame:
         .where(~name.rlike(US_NON_COMMON_NAME))
         .select(
             "symbol",
-            F.trim(
-                F.regexp_replace(
-                    name, r"(?i)[\s,-]*(common stock|ordinary shares|common shares)\s*$", ""
-                )
-            ).alias("name"),
+            F.trim(F.regexp_replace(name, US_NAME_SUFFIX, "")).alias("name"),
             "exchange",
         )
         .dropDuplicates(["symbol"])
     )
 
 
-def us_universe(read: Reader, listings: DataFrame | None = None) -> DataFrame:
+def us_universe(
+    read: Reader, listings: DataFrame | None = None, types: DataFrame | None = None
+) -> DataFrame:
     """ABD evreni: endeks üyeleri (S&P 500, Nasdaq-100, izleme listesi) ve verilirse Nasdaq sembol
     dizinindeki diğer adi hisseler (`LISTED` koduyla).
 
     Endeks etiketleri korunur: bir sembol herhangi bir endeks satırında varsa dizinden ayrıca
-    eklenmez. Dizinden gelen satırlarda sektör ve CIK boştur.
+    eklenmez. Dizinden gelen satırlarda sektör ve CIK boştur (sektör taramada SEC iş kolundan
+    gelir). `ads`: oranı bilinmeyen depo sertifikası, `fund`: yatırım fonu.
     """
     idx = latest_snapshot(read("bronze.wikipedia_us_universe")).dropDuplicates(
         ["index_code", "symbol"]
@@ -1257,7 +1315,9 @@ def us_universe(read: Reader, listings: DataFrame | None = None) -> DataFrame:
         .join(idx.select("symbol").distinct(), "symbol", "left_anti")
         .select(F.lit(US_LISTED_CODE).alias("index_code"), "symbol", "name")
     )
-    return idx.unionByName(extra, allowMissingColumns=True)
+    return idx.unionByName(extra, allowMissingColumns=True).join(
+        us_security_flags(listings, types), "symbol", "left"
+    )
 
 
 SEC_FACT_KEYS = ["cik", "concept", "unit", "start", "end", "accn"]
@@ -1266,8 +1326,23 @@ SEC_FACT_KEYS = ["cik", "concept", "unit", "start", "end", "accn"]
 SEC_CLASS_SUMMED = ("EntityCommonStockSharesOutstanding",)
 
 
+# Genel kurul belgeleri (DEF 14A vb.): yönetici ücreti tablosundaki net kâr bazı şirketlerde
+# ölçeksiz yazılır (Medtronic: 4.801.000.000 yerine 4.801). 10-K'dan sonra verildiği için en yeni
+# değer sanılıyor, son 12 ay kârını bozuyordu (ADR-047).
+SEC_PROXY_FORM = r"14[AC]"
+
+
 def sec_facts(read: Reader) -> DataFrame:
-    raw = read("bronze.sec_companyfacts")
+    # Takvim yılı etiketi (`frame`) dönemin yalnızca son verilen satırındadır; o satır genel kurul
+    # belgesiyse etiket kaybolmasın diye önce dönemin bütün satırlarına yayılır
+    period = Window.partitionBy("cik", "concept", "unit", "start", "end")
+    raw = (
+        read("bronze.sec_companyfacts")
+        .withColumn("frame", F.max("frame").over(period))
+        .where(~F.coalesce(F.col("form").rlike(SEC_PROXY_FORM), F.lit(False)))
+        # Dönem sonu veriliş gününden sonra olamaz: yanlış yazılmış tarih "en yeni" sayılmasın
+        .where(F.coalesce(F.col("end") <= F.col("filed"), F.lit(True)))
+    )
     summed = F.col("concept").isin(*SEC_CLASS_SUMMED)
     base = drop_meta(latest(raw.where(~summed), SEC_FACT_KEYS, order="filed"))
     # Aynı rapordaki farklı sınıflar toplanır; aynı değerin yeniden indirilmiş kopyası bir kez
@@ -1280,19 +1355,39 @@ def sec_facts(read: Reader) -> DataFrame:
     return df.withColumn("duration_days", F.datediff("end", "start"))
 
 
+# Banka ve fonlarda müşteri sözleşmesi geliri yalnızca komisyondur, asıl gelir faiz ve yatırım
+# geliridir: ikisini de verip `Revenues` vermeyen 55 şirketin 46'sında faiz iki katından fazla.
+# Bu yüzden yıllık değeri büyük olan kullanılır (`us_company_facts`, ADR-047).
+US_CONTRACT_REVENUE = (
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+)
+US_LENDING_REVENUE = (
+    "InterestAndDividendIncomeOperating",
+    "InterestIncomeOperating",
+    "GrossInvestmentIncomeOperating",
+)
 # us-gaap kavramları önce; 20-F ile IFRS raporlayan şirketler için ifrs-full
 # karşılıkları sonra gelir (ADR-041). İki taksonomide aynı adlı kavram (Assets) tek satırdır.
 US_FLOW_CONCEPTS = {
     "revenue": [
         "Revenues",
-        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "RevenuesNetOfInterestExpense",
+        "RegulatedAndUnregulatedOperatingRevenue",
+        *US_CONTRACT_REVENUE,
         "SalesRevenueNet",
+        *US_LENDING_REVENUE,
         "Revenue",
         "RevenueFromContractsWithCustomers",
     ],
     "operating_income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
     "net_income": ["NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent", "ProfitLoss"],
-    "eps_diluted": ["EarningsPerShareDiluted", "DilutedEarningsLossPerShare"],
+    "eps_diluted": [
+        "EarningsPerShareDiluted",
+        "EarningsPerShareBasic",
+        "DilutedEarningsLossPerShare",
+        "BasicEarningsLossPerShare",
+    ],
     "cfo": ["NetCashProvidedByUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivities"],
     "capex": [
         "PaymentsToAcquirePropertyPlantAndEquipment",
@@ -1300,7 +1395,12 @@ US_FLOW_CONCEPTS = {
     ],
 }
 US_STOCK_CONCEPTS = {
-    "equity": ["StockholdersEquity", "EquityAttributableToOwnersOfParent", "Equity"],
+    "equity": [
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "EquityAttributableToOwnersOfParent",
+        "Equity",
+    ],
     "assets": ["Assets"],
     "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents"],
     "lt_debt": [
@@ -1315,7 +1415,7 @@ US_STOCK_CONCEPTS = {
 # karışmasın
 US_UNITS = ("USD", "USD/shares", "shares")
 # Hisse başı ve hisse sayısı kalemleri bölünmede düzeltilir (ADR-041)
-US_PER_SHARE = ("EarningsPerShareDiluted", "DilutedEarningsLossPerShare")
+US_PER_SHARE = tuple(US_FLOW_CONCEPTS["eps_diluted"])
 US_SHARE_COUNTS = ("EntityCommonStockSharesOutstanding",)
 
 
@@ -1336,27 +1436,129 @@ def split_adjust_facts(facts: DataFrame, splits: DataFrame | None) -> DataFrame:
         F.col("execution_date").alias("_ex"),
         F.col("ratio").alias("_r"),
     ).where((F.col("_r") > 0) & (F.col("_ex") <= F.current_date()))
-    keyed = facts.withColumn("_fid", F.monotonically_increasing_id())
+    # Çarpan yalnızca hisseye ve veriliş gününe bağlıdır. Satır numarasıyla eşleme güvenli değildi:
+    # iki kol ayrı planlanınca aynı satır farklı numara alabiliyor (ADR-047)
     factor = (
-        keyed.select("_fid", "ticker", "filed")
+        facts.select("ticker", "filed")
+        .distinct()
         .join(sp, (F.col("ticker") == F.col("_sym")) & (F.col("_ex") > F.col("filed")))
-        .groupBy("_fid")
+        .groupBy("ticker", "filed")
         .agg(F.exp(F.sum(F.log("_r"))).alias("_k"))
     )
     k = F.coalesce(F.col("_k"), F.lit(1.0))
     return (
-        keyed.join(factor, "_fid", "left")
+        facts.join(factor, ["ticker", "filed"], "left")
         .withColumn(
             "value",
             F.when(F.col("concept").isin(*US_PER_SHARE), F.col("value") / k)
             .when(F.col("concept").isin(*US_SHARE_COUNTS), F.col("value") * k)
             .otherwise(F.col("value")),
         )
-        .drop("_fid", "_k")
+        .drop("_k")
     )
 
 
 US_GROWTH_ITEMS = ("revenue", "net_income")
+
+# SEC iş kolu kodu (SIC), bağlayıcının kalem tablosuna eklediği satır (`edgar` taksonomisi)
+US_SIC_CONCEPT = "StandardIndustrialClassification"
+US_BLANK_CHECK = "Blank Check"
+US_FUND_SECTOR = "Fund"
+# SIC aralığı -> Wikipedia listelerindeki sektör adı (GICS). İlk uyan aralık geçerlidir: özel
+# kodlar genişlerden önce gelir. Liste: sec.gov "Standard Industrial Classification (SIC) Code List".
+# S&P 600'den rastgele 230 şirketin 198'inde (%86) gerçek sektörle aynı (24.12.2026).
+US_SIC_SECTORS: tuple[tuple[int, int, str], ...] = (
+    (6770, 6770, US_BLANK_CHECK),
+    (9995, 9995, US_BLANK_CHECK),
+    (100, 999, "Consumer Staples"),
+    (1220, 1221, "Energy"),
+    (1300, 1399, "Energy"),
+    (1000, 1499, "Materials"),
+    (1520, 1531, "Consumer Discretionary"),
+    (1500, 1799, "Industrials"),
+    (2000, 2199, "Consumer Staples"),
+    (2200, 2399, "Consumer Discretionary"),
+    (2450, 2459, "Consumer Discretionary"),
+    (2400, 2499, "Materials"),
+    (2500, 2599, "Consumer Discretionary"),
+    (2600, 2699, "Materials"),
+    (2700, 2799, "Communication Services"),
+    (2833, 2836, "Health Care"),
+    (2840, 2844, "Consumer Staples"),
+    (2800, 2899, "Materials"),
+    (2900, 2999, "Energy"),
+    (3021, 3021, "Consumer Discretionary"),
+    (3100, 3199, "Consumer Discretionary"),
+    (3000, 3399, "Materials"),
+    (3410, 3412, "Materials"),
+    (3533, 3533, "Energy"),
+    (3559, 3559, "Information Technology"),
+    (3570, 3579, "Information Technology"),
+    (3400, 3599, "Industrials"),
+    (3630, 3639, "Consumer Discretionary"),
+    (3651, 3652, "Consumer Discretionary"),
+    (3661, 3679, "Information Technology"),
+    (3600, 3699, "Industrials"),
+    (3711, 3716, "Consumer Discretionary"),
+    (3751, 3751, "Consumer Discretionary"),
+    (3790, 3799, "Consumer Discretionary"),
+    (3700, 3799, "Industrials"),
+    (3812, 3812, "Industrials"),
+    (3826, 3826, "Health Care"),
+    (3841, 3851, "Health Care"),
+    (3873, 3873, "Consumer Discretionary"),
+    (3800, 3899, "Information Technology"),
+    (3900, 3999, "Consumer Discretionary"),
+    (4600, 4699, "Energy"),
+    (4700, 4729, "Consumer Discretionary"),
+    (4000, 4799, "Industrials"),
+    (4800, 4899, "Communication Services"),
+    (4922, 4922, "Energy"),
+    (4950, 4959, "Industrials"),
+    (4900, 4999, "Utilities"),
+    (5010, 5029, "Consumer Discretionary"),
+    (5045, 5045, "Information Technology"),
+    (5047, 5047, "Health Care"),
+    (5050, 5051, "Materials"),
+    (5065, 5065, "Information Technology"),
+    (5122, 5122, "Health Care"),
+    (5140, 5159, "Consumer Staples"),
+    (5160, 5169, "Materials"),
+    (5170, 5172, "Energy"),
+    (5180, 5189, "Consumer Staples"),
+    (5000, 5199, "Industrials"),
+    (5331, 5331, "Consumer Staples"),
+    (5400, 5499, "Consumer Staples"),
+    (5912, 5912, "Consumer Staples"),
+    (5200, 5999, "Consumer Discretionary"),
+    (6324, 6324, "Health Care"),
+    (6500, 6599, "Real Estate"),
+    (6798, 6798, "Real Estate"),
+    (6792, 6792, "Energy"),
+    (6795, 6795, "Materials"),
+    (6000, 6799, "Financials"),
+    (7000, 7299, "Consumer Discretionary"),
+    (7310, 7319, "Communication Services"),
+    (7370, 7370, "Communication Services"),
+    (7371, 7379, "Information Technology"),
+    (7500, 7599, "Consumer Discretionary"),
+    (7300, 7699, "Industrials"),
+    (7800, 7899, "Communication Services"),
+    (7900, 7999, "Consumer Discretionary"),
+    (8000, 8099, "Health Care"),
+    (8200, 8399, "Consumer Discretionary"),
+    (8731, 8734, "Health Care"),
+    (8100, 8999, "Industrials"),
+)
+
+
+def us_sic_sector(sic: Column) -> Column:
+    """SEC iş kolu kodundan sektör adı; bilinmeyen kodda boş."""
+    out = None
+    for lo, hi, name in US_SIC_SECTORS:
+        cond = sic.between(lo, hi)
+        out = F.when(cond, F.lit(name)) if out is None else out.when(cond, F.lit(name))
+    return out
 
 
 def _concept_priority(mapping: dict[str, list[str]]) -> DataFrame | list[tuple[str, str, int]]:
@@ -1367,16 +1569,54 @@ def _concept_priority(mapping: dict[str, list[str]]) -> DataFrame | list[tuple[s
     ]
 
 
+# Bir kalemin son değeri, şirketin en yeni döneminden en çok bu kadar eski olabilir. Şirket kalemi
+# bırakmış ya da başka adla vermeye başlamışsa (Berkshire'ın hisse sayısı 2011'de, Coca-Cola
+# Consolidated'ın hisse başı kârı 2019'da kalmış) yıllar önceki sayı bugünkü fiyatla kıyaslanmaz.
+US_ITEM_STALE_DAYS = 400
+
+
+def us_company_facts(facts: DataFrame) -> DataFrame:
+    """Şirket başına tek satır: (cik, sic, currency, _newest, _lender).
+
+    `_newest`: en yeni dönem sonu. `_lender`: faiz ve yatırım geliri sözleşme gelirinden büyük.
+    Pencere yerine tek özet: sonuç küçük olduğu için kalemlere yayın birleşimiyle eklenir.
+    """
+
+    def last(value: str, by: str, when: Column) -> Column:
+        return F.max_by(F.when(when, F.col(value)), F.when(when, F.col(by)))
+
+    def last_year(names: tuple[str, ...]) -> Column:
+        yearly = (F.col("unit") == "USD") & F.col("duration_days").between(350, 380)
+        return last("value", "end", yearly & F.col("concept").isin(*names))
+
+    # Kapaktaki hisse sayısı dönem sonundan haftalar sonrasının tarihini taşır, ölçü o değildir
+    period_end = F.when(~F.col("concept").isin(*US_SHARE_COUNTS), F.col("end"))
+    return facts.groupBy("cik").agg(
+        last("value", "filed", F.col("concept") == US_SIC_CONCEPT).cast("int").alias("sic"),
+        last("unit", "end", F.col("unit").rlike("^[A-Z]{3}$")).alias("currency"),
+        F.max(period_end).alias("_newest"),
+        F.coalesce(
+            last_year(US_LENDING_REVENUE) > last_year(US_CONTRACT_REVENUE), F.lit(False)
+        ).alias("_lender"),
+    )
+
+
 def us_fundamentals(facts: DataFrame, splits: DataFrame | None = None) -> DataFrame:
     """SEC XBRL'den TTM akış kalemleri ve son bilanço kalemleri (şirket başına tek satır).
 
     TTM = son yıllık + son YTD - önceki yılın aynı YTD'si (yalnızca bilinen 'filed' verisiyle).
     Bir yıl önceki TTM aynı yolla bir yıl geriden kurulur (önceki yıllık + önceki YTD - iki yıl
     önceki YTD); büyüme = TTM / bir yıl önceki TTM - 1. İki yıl önceki ara dönem bulunamazsa
-    son mali yılın bir öncekine oranı kullanılır. Tutarlar nominal USD'dir.
+    son mali yılın bir öncekine oranı kullanılır. Tutarlar nominal USD'dir. `sic`: SEC iş kolu
+    kodu, `sic_sector`: ondan çıkan sektör; `currency`: raporun para birimi (dolar değilse tutarlar
+    boştur).
     """
     spark = facts.sparkSession
-    facts = split_adjust_facts(facts.where(F.col("unit").isin(*US_UNITS)), splits)
+    about = us_company_facts(facts)
+    facts = split_adjust_facts(facts.where(F.col("unit").isin(*US_UNITS)), splits).join(
+        F.broadcast(about.select("cik", "_newest", "_lender")), "cik"
+    )
+    current = F.coalesce(F.datediff("_newest", "end") <= US_ITEM_STALE_DAYS, F.lit(True))
     flow_map = spark.createDataFrame(
         _concept_priority(US_FLOW_CONCEPTS), "item string, concept string, prio int"
     )
@@ -1384,8 +1624,11 @@ def us_fundamentals(facts: DataFrame, splits: DataFrame | None = None) -> DataFr
         _concept_priority(US_STOCK_CONCEPTS), "item string, concept string, prio int"
     )
 
-    flows = facts.join(F.broadcast(flow_map), "concept").where(F.col("start").isNotNull())
-    annual = flows.where(F.col("duration_days").between(350, 380))
+    flows = facts.join(F.broadcast(flow_map), "concept").where(
+        F.col("start").isNotNull()
+        & ~(F.col("_lender") & F.col("concept").isin(*US_CONTRACT_REVENUE))
+    )
+    annual = flows.where(F.col("duration_days").between(350, 380) & current)
     w_a = Window.partitionBy("cik", "item").orderBy(
         F.col("end").desc(), "prio", F.col("filed").desc()
     )
@@ -1496,7 +1739,7 @@ def us_fundamentals(facts: DataFrame, splits: DataFrame | None = None) -> DataFr
         *[f"{c}_{kind}" for c in US_GROWTH_ITEMS for kind in ("ttm_prior", "growth")],
     )
 
-    stocks = facts.join(F.broadcast(stock_map), "concept").where(F.col("start").isNull())
+    stocks = facts.join(F.broadcast(stock_map), "concept").where(F.col("start").isNull() & current)
     w_s = Window.partitionBy("cik", "item").orderBy(
         F.col("end").desc(), "prio", F.col("filed").desc()
     )
@@ -1507,7 +1750,12 @@ def us_fundamentals(facts: DataFrame, splits: DataFrame | None = None) -> DataFr
         F.first("entity_name", ignorenulls=True).alias("entity_name"),
         F.max("filed").alias("last_filed"),
     )
-    return tickers.join(flows_wide, "cik", "left").join(stocks_wide, "cik", "left")
+    return (
+        tickers.join(flows_wide, "cik", "left")
+        .join(stocks_wide, "cik", "left")
+        .join(about.select("cik", "sic", "currency"), "cik", "left")
+        .withColumn("sic_sector", us_sic_sector(F.col("sic")))
+    )
 
 
 # ABD likidite süzgeci (ADR-040): son 20 işlem gününün ortalama işlem hacmi ve son kapanış
@@ -1522,6 +1770,7 @@ def us_screen(
     prices: DataFrame | None = None,
     min_value_usd: float = US_MIN_VALUE_USD,
     min_close_usd: float = US_MIN_CLOSE_USD,
+    tickers: DataFrame | None = None,
 ) -> DataFrame:
     """Değer, kalite, büyüme, momentum ve risk skorlarıyla ABD taraması.
 
@@ -1531,7 +1780,8 @@ def us_screen(
     hesaplanır (BIST taramasıyla aynı düzen); likit olmayanlar "düşük likidite" uyarısı alır.
     Büyüme skoru son 12 ay satışlarının bir yıl öncesine oranından gelir (nominal USD).
     Fiyat tablosu verilirse son 12 ayın temettü verimi (`dividend_yield`) bilgi sütunu olarak
-    eklenir; skorlara katılmaz.
+    eklenir; skorlara katılmaz. SEC sembol listesi (`tickers`) verilirse şirketin ikinci sınıf
+    hissesi de (GOOG, LEN.B) aynı bilançoyu alır.
     """
     feats = recent_only(features, "date")
     if prices is not None:
@@ -1541,17 +1791,38 @@ def us_screen(
         F.first("name", ignorenulls=True).alias("name"),
         F.first("sector", ignorenulls=True).alias("sector"),
         F.collect_set("index_code").alias("indices"),
+        *[
+            (F.max(c) if c in universe.columns else F.lit(None).cast("boolean")).alias(c)
+            for c in ("ads", "fund")
+        ],
     )
     # SEC'in sembolü (BRK-B) ayrı tutulur; `ticker` fiyat tablosunun sembolüdür (BRK.B) ve SEC
     # verisi olmayan hissede de dolu kalır (site hisseyi bununla bulur)
-    fund = fundamentals.withColumn(
-        "symbol", F.regexp_replace("ticker", "-", ".")
-    ).withColumnRenamed("ticker", "sec_ticker")
+    fund = us_fund_by_symbol(us_current_only(fundamentals), tickers)
+    for col in ("sic_sector", "currency"):
+        if col not in fund.columns:
+            fund = fund.withColumn(col, F.lit(None).cast("string"))
     df = (
         feats.withColumnRenamed("ticker", "symbol")
         .join(uni, "symbol")
         .join(fund, "symbol", "left")
         .withColumn("ticker", F.col("symbol"))
+        .withColumn("ads", F.coalesce("ads", F.lit(False)))
+        .withColumn("fund", F.coalesce("fund", F.lit(False)))
+        .withColumn(
+            "sector",
+            F.coalesce("sector", F.when(F.col("fund"), F.lit(US_FUND_SECTOR)), "sic_sector"),
+        )
+        # Birleşmesini tamamlayan şirketin kodu bir süre daha "birleşme şirketi" kalabiliyor
+        .withColumn(
+            "sector",
+            F.when(
+                (F.col("sector") != US_BLANK_CHECK)
+                | ~F.coalesce(F.col("revenue_ttm") > 0, F.lit(False)),
+                F.col("sector"),
+            ),
+        )
+        .withColumn("shares_out", us_share_count())
     )
     df = us_sec_checks(df)
     ok_sh, ok_ni = F.col("_shares_ok"), F.col("_earnings_ok")
@@ -1642,7 +1913,12 @@ def us_screen(
         )
         .withColumn("risk_score", 1 - F.coalesce(F.col("_pr_vol_3m"), F.lit(MISSING_SCORE)))
     )
-    out = add_composite(df, "symbol", growth_reason="güçlü satış büyümesi")
+    out = add_composite(
+        df,
+        "symbol",
+        growth_reason="güçlü satış büyümesi",
+        no_accounts=~us_has_accounts() & ~F.col("fund"),
+    )
     out = out.withColumn(
         "warnings",
         F.concat_ws(
@@ -1663,6 +1939,67 @@ def us_screen(
 # bölünmesi işlenmemiş EPS ya da hisse sayısı da oranı bozar. Bu oran [1/3, 3] dışındaysa piyasa
 # değerine ve F/K'ya dayanan oranlar boş kalır (skorda eksik veri gibi nötr).
 US_SHARE_RATIO_MAX = 3.0
+# Sitedeki karne bu notları tanır ve sade dille açıklar (web/app/plain.py `data_gaps`)
+US_FUND_NOTE = "yatırım fonu"
+US_SPAC_NOTE = "işi olmayan birleşme şirketi (SPAC)"
+US_ADS_NOTE = "yabancı hisse sertifikası (ADR), oranı bilinmiyor"
+US_SHARES_NOTE = "hisse sayısı bilinmiyor"
+US_CURRENCY_NOTE = "dolar dışında raporluyor"
+
+
+# En yeni rapora göre bu kadar eski kalan şirketin bilançosu güncel sayılmaz (20-F yılda bir gelir)
+US_STALE_DAYS = 550
+
+
+def us_current_only(fundamentals: DataFrame) -> DataFrame:
+    """Rapor vermeyi bırakmış şirketler çıkar: yıllar önceki kârla bugünkü fiyat kıyaslanmasın."""
+    newest = fundamentals.agg(F.max("last_filed").alias("_newest"))
+    return (
+        fundamentals.crossJoin(F.broadcast(newest))
+        .where(F.datediff("_newest", "last_filed") <= US_STALE_DAYS)
+        .drop("_newest")
+    )
+
+
+def us_fund_by_symbol(fundamentals: DataFrame, tickers: DataFrame | None) -> DataFrame:
+    """Şirket başına tek satırı borsadaki her sembolüne dağıtır: sütunlar + (symbol, sec_ticker).
+
+    Sembol birden çok şirkete bağlıysa (yeniden yapılanma) SEC'in güncel listesi geçerlidir.
+    """
+    dotted = F.regexp_replace("ticker", "-", ".").alias("symbol")
+    links = fundamentals.select("cik", dotted, F.lit(1).alias("_prio"))
+    if tickers is not None:
+        links = links.unionByName(
+            latest_snapshot(tickers).select("cik", dotted, F.lit(0).alias("_prio"))
+        )
+    known = fundamentals.select("cik").distinct()
+    w = Window.partitionBy("symbol").orderBy("_prio", "cik")
+    links = (
+        links.join(known, "cik", "left_semi")
+        .withColumn("_rn", F.row_number().over(w))
+        .where("_rn = 1")
+        .select("symbol", "cik")
+    )
+    return fundamentals.withColumnRenamed("ticker", "sec_ticker").join(links, "cik")
+
+
+def us_has_accounts() -> Column:
+    """Şirketin dolar cinsinden en az bir ana kalemi var mı?"""
+    return F.coalesce("revenue_ttm", "net_income_ttm", "equity").isNotNull()
+
+
+def us_share_count() -> Column:
+    """Kapaktaki hisse sayısı; yoksa net kâr / hisse başı kâr.
+
+    Birden çok hisse sınıfı olan şirketlerde (CATO, HOV) kapak sayısı sınıf kırılımıyla verilir ve
+    `companyfacts`'te yer almaz. Hisse başı kâr iki basamağa yuvarlandığı için 0,10 $'ın altında
+    bölme güvenilmez, sayı boş kalır.
+    """
+    implied = F.when(
+        F.abs(F.col("eps_diluted_ttm")) >= 0.10,
+        div("net_income_ttm", "eps_diluted_ttm"),
+    )
+    return F.coalesce(F.col("shares_out"), F.when(implied > 0, implied))
 
 
 def us_sec_checks(df: DataFrame) -> DataFrame:
@@ -1672,25 +2009,41 @@ def us_sec_checks(df: DataFrame) -> DataFrame:
         F.col("net_income_ttm") / F.col("eps_diluted_ttm"),
     )
     ratio = div(F.col("shares_out"), implied)
-    shares_ok = (F.col("shares_out") > 0) & (
-        implied.isNull() | ratio.between(1 / US_SHARE_RATIO_MAX, US_SHARE_RATIO_MAX)
-    )
-    # Net kâr hasılatın iki katını aşamaz (çeyrek/yıllık karışması, ölçek hatası)
+    consistent = implied.isNull() | ratio.between(1 / US_SHARE_RATIO_MAX, US_SHARE_RATIO_MAX)
+    shares_ok = (F.col("shares_out") > 0) & consistent & ~F.col("ads")
+    # Kâr hasılatın iki katını aşamaz (çeyrek/yıllık karışması, ölçek hatası). Zarar aşabilir:
+    # satışı yeni başlayan ilaç ve teknoloji şirketlerinde olağandır. Finans ve gayrimenkulde
+    # satış kalemi yalnızca komisyon olabildiği için bakılmaz (ADR-047).
     earnings_ok = (
         F.col("net_income_ttm").isNull()
         | F.col("revenue_ttm").isNull()
         | (F.col("revenue_ttm") <= 0)
-        | (F.abs(F.col("net_income_ttm")) <= 2 * F.col("revenue_ttm"))
+        | (F.col("net_income_ttm") <= 2 * F.col("revenue_ttm"))
+        | F.coalesce(F.col("sector").isin("Financials", "Real Estate"), F.lit(False))
     )
     note = F.concat_ws(
         ", ",
         F.array_compact(
             F.array(
                 F.when(
-                    F.col("shares_out").isNotNull() & ~F.coalesce(shares_ok, F.lit(False)),
+                    F.col("shares_out").isNotNull() & ~F.coalesce(consistent, F.lit(False)),
                     F.lit("SEC hisse sayısı/EPS tutarsız"),
                 ),
                 F.when(~earnings_ok, F.lit("SEC kâr verisi tutarsız")),
+                F.when(F.col("fund"), F.lit(US_FUND_NOTE)),
+                F.when(F.col("sector") == US_BLANK_CHECK, F.lit(US_SPAC_NOTE)),
+                F.when(F.col("ads") & us_has_accounts(), F.lit(US_ADS_NOTE)),
+                F.when(
+                    us_has_accounts()
+                    & F.col("shares_out").isNull()
+                    & ~F.col("ads")
+                    & ~F.coalesce(F.col("sector") == US_BLANK_CHECK, F.lit(False)),
+                    F.lit(US_SHARES_NOTE),
+                ),
+                F.when(
+                    ~us_has_accounts() & (F.col("currency") != "USD"),
+                    F.concat(F.lit(US_CURRENCY_NOTE + " ("), F.col("currency"), F.lit(")")),
+                ),
             )
         ),
     )

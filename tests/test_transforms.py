@@ -1371,13 +1371,13 @@ SEC_COLS = (
 )
 
 
-def _sec_flow(cik, concept, start, end, value, form, filed):
+def _sec_flow(cik, concept, start, end, value, form, filed, unit="USD"):
     return (
         cik,
         f"T{cik}",
         f"Şirket {cik}",
         concept,
-        "USD",
+        unit,
         start,
         end,
         value,
@@ -1388,8 +1388,8 @@ def _sec_flow(cik, concept, start, end, value, form, filed):
     )
 
 
-def _sec_stock(cik, concept, end, value, filed):
-    unit = "shares" if concept.startswith("Entity") else "USD"
+def _sec_stock(cik, concept, end, value, filed, unit=None):
+    unit = unit or ("shares" if concept.startswith("Entity") else "USD")
     return (
         cik,
         f"T{cik}",
@@ -1638,3 +1638,219 @@ def test_us_fundamentals_ifrs_and_units(spark):
     assert out["5"]["net_income_ttm"] == pytest.approx(-50.0)
     assert out["5"]["equity"] == pytest.approx(900.0)
     assert "4" not in out or out["4"]["revenue_ttm"] is None  # dolar dışı tutar alınmaz
+
+
+# ---------------------------------------------------------------- bütün ABD hisseleri (ADR-047)
+def test_us_common_stock_filter_matches_connector():
+    from finans_radar.ingest.connectors import nasdaqtrader
+
+    assert nasdaqtrader.NON_COMMON_SYMBOL == L.US_NON_COMMON_SYMBOL
+    assert nasdaqtrader.NON_COMMON_NAME == L.US_NON_COMMON_NAME
+
+
+def test_us_universe_cleans_names_and_marks_depositary_shares(spark):
+    idx = spark.createDataFrame(
+        [("NDX100", "ARM", "Arm Holdings", "Information Technology", None, ts(1))],
+        "index_code string, symbol string, name string, sector string, cik string, "
+        "_ingested_at timestamp",
+    )
+    names = {
+        "ARM": "Arm Holdings plc - American Depositary Shares",  # bire bir olduğu biliniyor
+        "BIRX": "Birx SA - American Depositary Shares, each representing one ordinary share",
+        "ONXX": "Onxx Ltd - American Depositary Shares, each representing ten shares",
+        "ORAN": "Oransiz AG - American Depository Receipts",
+        "KISA": "Kisa Inc. - ADS, each representing 1.25 ordinary shares",
+        "DEVB": "Dev Bank plc Common Stock",  # adı söylemiyor, türü söylüyor
+        "ADSE": "ADS-TEC ENERGY PLC - Ordinary Shares",
+        "CLSB": "Sinifli Inc. Class B Common Stock, par value $0.01 per share",
+        "OYSZ": "Oysuz Corp. - Class A Non-Voting Common Stock",
+        "FONX": "Fonx Municipal Income Trust Common Shares of Beneficial Interest",
+    }
+    listings = spark.createDataFrame(
+        [(sym, name, "NYSE", 0) for sym, name in names.items()], US_LISTING_COLS
+    )
+    types = spark.createDataFrame(
+        [("DEVB", "CS", ts(1)), ("DEVB", "ADRC", ts(2)), ("CLSB", "CS", ts(2)),
+         ("BIRX", "ADRC", ts(2)), ("FONX", "FUND", ts(2))],
+        "ticker string, type string, _ingested_at timestamp",
+    )  # fmt: skip
+    read = {"bronze.wikipedia_us_universe": idx}.__getitem__
+
+    got = {r["symbol"]: r for r in L.us_universe(read, listings, types).collect()}
+    assert {s for s, r in got.items() if r["ads"]} == {"ONXX", "ORAN", "KISA", "DEVB"}
+    assert {s for s, r in got.items() if r["fund"]} == {"FONX"}
+    assert {s: got[s]["name"] for s in names if s != "ARM"} == {
+        "BIRX": "Birx SA", "ONXX": "Onxx Ltd", "ORAN": "Oransiz AG", "KISA": "Kisa Inc.",
+        "DEVB": "Dev Bank plc", "ADSE": "ADS-TEC ENERGY PLC", "CLSB": "Sinifli Inc. Class B",
+        "OYSZ": "Oysuz Corp. - Class A", "FONX": "Fonx Municipal Income Trust",
+    }  # fmt: skip
+    # tür listesi henüz yoksa yalnızca adlara bakılır
+    got = {r["symbol"]: r for r in L.us_universe(read, listings).collect()}
+    assert {s for s, r in got.items() if r["ads"]} == {"ONXX", "ORAN", "KISA"}
+
+
+def test_sec_facts_ignores_proxy_statements_and_impossible_dates(spark):
+    """Genel kurul belgesindeki ölçeksiz kâr 10-K'nınkinin yerine geçmez; yıl etiketi korunur."""
+    y0, y1 = date(2025, 4, 26), date(2026, 4, 24)
+    who = ("1", "OLCK", "Ölçek", "us-gaap", "NetIncomeLoss", "USD")
+    rows = [
+        (*who, y0, y1, 4.8e9, "k", 2026, "FY", "10-K", date(2026, 6, 18), None, ts(1)),
+        (*who, y0, y1, 4801.0, "p", None, None, "DEF 14A", date(2026, 8, 17), "CY2025", ts(1)),
+        # dönem sonu verildiği günden sonra: yanlış yazılmış tarih
+        (*who, date(2026, 8, 1), date(2026, 10, 31), 7.0, "q", 2027, "Q2", "10-Q",
+         date(2026, 9, 1), None, ts(1)),
+    ]  # fmt: skip
+    df = spark.createDataFrame(rows, BRONZE_SEC_COLS)
+    (only,) = L.sec_facts({"bronze.sec_companyfacts": df}.get).collect()
+    assert only["value"] == pytest.approx(4.8e9) and only["form"] == "10-K"
+    assert only["frame"] == "CY2025"
+
+
+def _year(cik, concept, year, value, **kw):
+    return _sec_flow(
+        cik,
+        concept,
+        date(year, 1, 1),
+        date(year, 12, 31),
+        value,
+        "10-K",
+        date(year + 1, 2, 20),
+        **kw,
+    )
+
+
+def test_us_fundamentals_drops_items_the_company_stopped_reporting(spark):
+    rows = [
+        _year("1", "NetIncomeLoss", 2025, 900.0),
+        _year("1", "EarningsPerShareDiluted", 2019, 1.21),  # altı yıl önce bırakılmış
+        _sec_stock("1", "StockholdersEquity", date(2025, 12, 31), 700.0, date(2026, 2, 20)),
+        _sec_stock("1", "CashAndCashEquivalentsAtCarryingValue", date(2017, 12, 31), 5.0,
+                   date(2018, 2, 20)),
+        _sec_stock("1", "EntityCommonStockSharesOutstanding", date(2011, 2, 17), 9.0,
+                   date(2011, 2, 28)),
+        # yılda bir verilen kalem güncel sayılır
+        _sec_stock("1", "LongTermDebt", date(2024, 12, 31), 40.0, date(2025, 2, 20)),
+    ]  # fmt: skip
+    (r,) = L.us_fundamentals(spark.createDataFrame(rows, SEC_COLS)).collect()
+    assert r["net_income_ttm"] == pytest.approx(900.0) and r["equity"] == pytest.approx(700.0)
+    assert r["eps_diluted_ttm"] is None and r["shares_out"] is None and r["cash"] is None
+    assert r["lt_debt"] == pytest.approx(40.0)
+
+
+def test_us_fundamentals_uses_interest_income_for_lenders(spark):
+    contract = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    rows = [
+        # banka: komisyon 20, faiz geliri 500
+        _year("1", contract, 2025, 20.0),
+        _year("1", contract, 2024, 40.0),
+        _year("1", "InterestAndDividendIncomeOperating", 2025, 500.0),
+        _year("1", "InterestAndDividendIncomeOperating", 2024, 400.0),
+        # mağaza zinciri: satış 900, kredi kartı faizi 30
+        _year("2", contract, 2025, 900.0),
+        _year("2", "InterestAndDividendIncomeOperating", 2025, 30.0),
+        # toplam gelir verildiyse o kullanılır
+        _year("3", "Revenues", 2025, 70.0),
+        _year("3", "InterestIncomeOperating", 2025, 60.0),
+    ]
+    out = {r["cik"]: r for r in L.us_fundamentals(spark.createDataFrame(rows, SEC_COLS)).collect()}
+    assert out["1"]["revenue_ttm"] == pytest.approx(500.0)
+    assert out["1"]["revenue_growth"] == pytest.approx(0.25)
+    assert out["2"]["revenue_ttm"] == pytest.approx(900.0)
+    assert out["3"]["revenue_ttm"] == pytest.approx(70.0)
+
+
+def test_us_sic_sector_order(spark):
+    """İlk uyan aralık geçerli: özel kodlar genişlerden önce."""
+    want = {
+        6770: "Blank Check", 6798: "Real Estate", 6022: "Financials", 6324: "Health Care",
+        2834: "Health Care", 2844: "Consumer Staples", 2860: "Materials", 1311: "Energy",
+        3674: "Information Technology", 3826: "Health Care", 3812: "Industrials",
+        7370: "Communication Services", 7372: "Information Technology", 4911: "Utilities",
+        5812: "Consumer Discretionary", 0: None,
+    }  # fmt: skip
+    df = spark.createDataFrame([(k,) for k in want], "sic int")
+    got = {
+        r["sic"]: r["s"]
+        for r in df.select("sic", L.us_sic_sector(F.col("sic")).alias("s")).collect()
+    }
+    assert got == want
+
+
+def test_us_screen_covers_listed_companies(spark):
+    """Endeks dışı hisse: sektör iş kolundan, ikinci sınıf aynı bilançodan, nedenler uyarıda."""
+
+    def company(cik, sic, shares=100.0, eps=2.0, net=200.0, rev=1000.0, unit="USD"):
+        filed = date(2026, 2, 20)
+        rows = [
+            _sec_stock(cik, L.US_SIC_CONCEPT, None, float(sic), filed, unit="code"),
+            _sec_stock(cik, "StockholdersEquity", date(2025, 12, 31), 500.0, filed, unit=unit),
+        ]
+        if rev is not None:
+            rows.append(_year(cik, "Revenues", 2025, rev, unit=unit))
+        if net is not None:
+            rows.append(_year(cik, "NetIncomeLoss", 2025, net, unit=unit))
+        if eps is not None:
+            rows.append(_year(cik, "EarningsPerShareDiluted", 2025, eps, unit=f"{unit}/shares"))
+        if shares is not None:
+            rows.append(
+                _sec_stock(cik, "EntityCommonStockSharesOutstanding", date(2026, 2, 1), shares,
+                           filed, unit="shares")
+            )  # fmt: skip
+        return rows
+
+    rows = [
+        *company("1", 2834),  # olağan şirket
+        *company("2", 3674, shares=None),  # kapakta hisse sayısı yok: net kâr / hisse başı kâr
+        *company("3", 7372),  # oranı bilinmeyen depo sertifikası
+        *company("4", 6770, shares=None, eps=None, net=5.0, rev=None),  # birleşme şirketi
+        *company("5", 6770),  # birleşmesini tamamlamış: kodu eski, satışı var
+        *company("6", 2834, unit="EUR"),  # avro ile raporlayan
+        *company("7", 3674, shares=None, eps=None),  # hisse sayısı hiç bilinmiyor
+        *company("8", 2834, net=-5000.0, eps=-50.0, rev=1000.0),  # satışından çok zarar eden
+        *company("9", 6022, net=4000.0, eps=40.0, rev=1000.0),  # satış kalemi yalnızca komisyon
+    ]
+    fund = L.us_fundamentals(spark.createDataFrame(rows, SEC_COLS))
+    syms = [f"T{i}" for i in range(1, 10)] + ["T1.B", "TX", "FONX"]
+    days = [date(2026, 1, 1) + timedelta(days=i) for i in range(300)]
+    px = spark.createDataFrame(
+        [(s, dd, 50.0, 1e8) for s in syms for dd in days],
+        "ticker string, date date, adj_close double, value_traded double",
+    ).withColumn("close", F.col("adj_close"))
+    feats = L.price_features(px, "ticker", "date", "adj_close", "value_traded")
+    uni = spark.createDataFrame(
+        [("LISTED", s, s, None, s == "T3" or None, s == "FONX" or None) for s in syms],
+        "index_code string, symbol string, name string, sector string, ads boolean, fund boolean",
+    )
+    tickers = spark.createDataFrame(
+        [("1", "T1", ts(1)), ("1", "T1-B", ts(1)), ("99", "TX", ts(1))],
+        "cik string, ticker string, _ingested_at timestamp",
+    )
+    s = {r["symbol"]: r for r in L.us_screen(feats, fund, uni, tickers=tickers).collect()}
+    assert len(s) == len(syms)
+    assert s["T1"]["sector"] == "Health Care" and s["T1"]["warnings"] == ""
+    assert s["T1"]["pe"] == pytest.approx(25.0) and s["T1"]["market_cap"] == pytest.approx(5000.0)
+    # ikinci sınıf hisse aynı bilançoyu alır; bilançosu olmayan yine listede
+    assert s["T1.B"]["pe"] == pytest.approx(25.0) and s["T1.B"]["equity"] == pytest.approx(500.0)
+    assert s["TX"]["warnings"] == "bilanço verisi yok" and s["TX"]["sector"] is None
+    assert (s["FONX"]["sector"], s["FONX"]["warnings"]) == ("Fund", L.US_FUND_NOTE)
+    assert s["T2"]["shares_out"] == pytest.approx(100.0) and s["T2"]["pb"] == pytest.approx(10.0)
+    ads = s["T3"]
+    assert ads["pe"] is None and ads["market_cap"] is None and ads["earnings_yield"] is None
+    assert ads["roe"] == pytest.approx(0.4) and ads["warnings"] == L.US_ADS_NOTE
+    assert s["T4"]["sector"] == "Blank Check" and s["T4"]["warnings"] == L.US_SPAC_NOTE
+    assert s["T5"]["sector"] is None and s["T5"]["warnings"] == ""
+    assert s["T6"]["warnings"] == "bilanço verisi yok, dolar dışında raporluyor (EUR)"
+    assert s["T7"]["warnings"] == L.US_SHARES_NOTE and s["T7"]["roe"] == pytest.approx(0.4)
+    assert "tutarsız" not in s["T8"]["warnings"] and s["T8"]["earnings_yield"] == pytest.approx(
+        -1.0
+    )
+    assert "tutarsız" not in s["T9"]["warnings"] and s["T9"]["pe"] == pytest.approx(1.25)
+
+
+def test_us_screen_skips_companies_that_stopped_filing(spark):
+    rows = [
+        _year("1", "NetIncomeLoss", 2025, 10.0),
+        _year("2", "NetIncomeLoss", 2021, 10.0),  # dört yıldır rapor yok
+    ]
+    fund = L.us_fundamentals(spark.createDataFrame(rows, SEC_COLS))
+    assert [r["cik"] for r in L.us_current_only(fund).collect()] == ["1"]

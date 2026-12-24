@@ -39,6 +39,7 @@ BRONZE_DATASETS: list[tuple[str, str]] = [
     ("massive", "us_daily"),
     ("massive", "us_splits"),
     ("massive", "us_dividends"),
+    ("massive", "us_tickers"),
     ("eodhd", "bist_symbols"),
     ("eodhd", "bist_daily"),
     ("eodhd", "bist_splits"),

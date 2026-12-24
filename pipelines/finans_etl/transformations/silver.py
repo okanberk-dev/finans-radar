@@ -110,7 +110,8 @@ if has(("wikipedia", "us_universe")):
     )
     def us_universe():
         listings = read("silver.us_listings") if has(("nasdaqtrader", "us_listings")) else None
-        return L.us_universe(read, listings)
+        types = read("bronze.massive_us_tickers") if has(("massive", "us_tickers")) else None
+        return L.us_universe(read, listings, types)
 
 
 if has(("sec", "companyfacts")):

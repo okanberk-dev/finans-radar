@@ -178,6 +178,7 @@ if HAS_US and HAS_SEC:
             read("gold.us_fundamentals"),
             read("silver.us_universe"),
             read("silver.us_prices_daily"),
+            tickers=read("bronze.sec_tickers") if has(("sec", "tickers")) else None,
         )
 
 
