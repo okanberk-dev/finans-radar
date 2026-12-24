@@ -11,7 +11,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import webdata
-from app import config, db, glossary, main
+from app import config, db, glossary, insights, main
+from app.whatif import add_months
 
 TEMPLATES = Path(main.__file__).parent / "templates"
 
@@ -239,3 +240,63 @@ def test_navigation_reaches_every_page(client):
         *("/rehber", "/veri"),
     ):
         assert f'href="{href}"' in nav, href
+
+
+# ----------------------------------------------------------------- yayını duran kaynak
+CAR = "Otomobil (kasko değer endeksi)"
+
+
+def _car_list_ends(folder: Path, behind: int) -> date:
+    """Kasko listesi son TÜFE ayından ``behind`` ay önce durmuş gibi yazar; öteki seriler sürer."""
+    last = add_months(db.one("SELECT max(date)::DATE AS d FROM cpi")["d"], -behind)
+    idx = [
+        {"list_month": add_months(last, -i), "index_value": 200.0 * 0.98**i}
+        for i in range(13, -1, -1)
+    ]
+    _write(folder, "kasko_index", idx)
+    _write(
+        folder,
+        "kasko_brand_retention",
+        [
+            {
+                "brand": f"MARKA{i}",
+                "median_real_12m": 0.1 - i / 50,
+                "median_usd_12m": 0.0,
+                "median_value_try": 1e6,
+                "models": 9,
+            }
+            for i in range(6)
+        ],
+    )
+    returns = db.rows("SELECT * FROM asset_returns")
+    _write(
+        folder, "asset_returns", [{**r, "month": last} if r["asset"] == CAR else r for r in returns]
+    )
+    monthly = db.rows("SELECT * FROM asset_monthly")
+    _write(folder, "asset_monthly", [r for r in monthly if r["asset"] != CAR or r["month"] <= last])
+    db.reload()
+    return last
+
+
+def test_stopped_car_list_is_not_shown_as_the_last_year(scratch_site, client):
+    """TSB listesi 1 Ocak 2027'de duruyor: eski yıl, ötekilerin yanında "son 12 ay" görünmesin."""
+
+    def shown() -> tuple[bool, int, bool]:
+        race = [r["asset"] for r in main.asset_race(insights.asset_rows(12))["rows"]]
+        page = client.get("/otomobil").text
+        return CAR in race, len(insights.cars()), "bu listeyi 2027'den beri toplu" in page
+
+    last = _car_list_ends(scratch_site, 0)
+    assert shown() == (True, 2, False)
+    assert f"Son liste: <b>{insights.ay(last)}</b>" in client.get("/otomobil").text
+    # Liste durdu ama hâlâ yeni sayılır: sayfa söyler, kıyaslar sürer
+    _car_list_ends(scratch_site, 2)
+    assert shown() == (True, 2, True)
+    last = _car_list_ends(scratch_site, 6)
+    assert shown() == (False, 0, True)
+    assert CAR not in " ".join(i.text for i in insights.assets())
+    # "Ya alsaydım?": donmuş son değer bugünkü değer diye kıyaslanmaz, nedeni yazılır
+    page = client.get("/senaryo", params={"v": "usd"}).text
+    assert f"Otomobil (son veri {last:%m.%Y})" in page
+    own = client.get("/senaryo", params={"v": "otomobil"})  # kendi senaryosu son verisinde biter
+    assert own.status_code == 200 and "Otomobil" in own.text

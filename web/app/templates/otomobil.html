@@ -6,7 +6,8 @@
 <section class="hero">
   <div>
     <h1>Otomobil fiyatları</h1>
-    <p class="muted">Hangi araç değerini koruyor? Değerler, sigortacıların her ay yayımladığı {{ t('kasko', 'kasko değer listesinden') }} (TSB) gelir; ilan ya da galeri fiyatı değildir.</p>
+    <p class="muted">Hangi araç değerini koruyor? Değerler, sigortacıların her ay yayımladığı {{ t('kasko', 'kasko değer listesinden') }} (TSB) gelir; ilan ya da galeri fiyatı değildir.{% if last_list %} Son liste: <b>{{ last_list }}</b>.{% endif %}</p>
+    {% if stopped %}<p class="small warn">Sigorta birliği (TSB) bu listeyi 2027'den beri toplu olarak yayımlamıyor. Sayfadaki değerler {{ last_list }} listesinde kaldı; “1 yılda” yazan sütunlar o aydan geriye bir yıldır.</p>{% endif %}
   </div>
 </section>
 

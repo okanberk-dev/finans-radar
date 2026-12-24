@@ -17,6 +17,9 @@ MIN_AMOUNT, MAX_AMOUNT = 1.0, 1e12
 # Grafikte baştan açık gelen alternatifler
 DEFAULT_SHOWN = ("usd", "altin", "faiz", "bist")
 PRESETS = ((1, "1 yıl"), (3, "3 yıl"), (5, "5 yıl"), (10, "10 yıl"), (20, "20 yıl"))
+# Eğri bittikten sonra son değerinde donar: yayını duran varlık (TSB kasko listesi, 2027) bugünkü
+# değermiş gibi kıyaslanmasın. Konut endeksi iki üç ay geriden geldiği için pay bırakılır.
+MAX_ALT_LAG_DAYS = 120
 
 
 def parse_date(text: str | None) -> date | None:
@@ -135,6 +138,9 @@ def page(
     paths = [{"key": asset.key, "label": asset.label, "main": True, "v": main_values}]
     skipped = []
     for alt in curves.alternatives(exclude=asset.key):
+        if (end - alt.curve.last).days > MAX_ALT_LAG_DAYS:
+            skipped.append({"label": alt.label, "last": alt.curve.last})
+            continue
         values = whatif.simulate(alt.curve, flows, grid)
         res = whatif.outcome(values, sc)
         if res is None:

@@ -296,20 +296,38 @@ def dollar() -> list[Insight]:
     return out
 
 
+MAX_LAG_MONTHS = 3  # konut endeksi bir iki ay geriden gelir; daha eskisi "son 12 ay" değildir
+
+
+def months_behind(older: date, newer: date) -> int:
+    return (newer.year - older.year) * 12 + newer.month - older.month
+
+
+def asset_rows(horizon: int) -> list[dict[str, Any]]:
+    """Varlık başına en son dolu ay, reel getiriye göre sıralı.
+
+    Yayını duran varlık (TSB kasko listesi 1 Ocak 2027'de duruyor) eski bir yılı "son 12 ay" diye
+    ötekilerin yanında göstermesin: en yeni varlıktan MAX_LAG_MONTHS aydan fazla geride kalan elenir.
+    """
+    rows = db.rows(
+        """
+        SELECT asset, nominal_try, real_try, usd, month FROM (
+          SELECT *, row_number() OVER (PARTITION BY asset ORDER BY month DESC) rn
+          FROM asset_returns WHERE horizon = ? AND real_try IS NOT NULL)
+        WHERE rn = 1 ORDER BY real_try DESC
+        """,
+        [horizon],
+    )
+    newest = max((r["month"] for r in rows), default=None)
+    return [r for r in rows if months_behind(r["month"], newest) <= MAX_LAG_MONTHS]
+
+
 def assets() -> list[Insight]:
     if not db.has("asset_returns"):
         return []
     out = []
     for horizon, label in ((12, "Son 12 ay"), (60, "Son 5 yıl")):
-        rows = db.rows(
-            """
-            SELECT asset, nominal_try, real_try, usd, month FROM (
-              SELECT *, row_number() OVER (PARTITION BY asset ORDER BY month DESC) rn
-              FROM asset_returns WHERE horizon = ? AND real_try IS NOT NULL)
-            WHERE rn = 1 ORDER BY real_try DESC
-            """,
-            [horizon],
-        )
+        rows = asset_rows(horizon)
         if len(rows) < 3:
             continue
         beat = [r for r in rows if r["real_try"] > 0]
@@ -632,6 +650,7 @@ def housing() -> list[Insight]:
 
 
 def cars() -> list[Insight]:
+    """Araç değerleri. Liste durduysa çıkarım verilmez: bütün cümleler "son bir yıl" der."""
     out = []
     pts: list[tuple[date, float]] = []
     if db.has("kasko_index"):
@@ -642,6 +661,9 @@ def cars() -> list[Insight]:
                 "WHERE index_value > 0 ORDER BY 1"
             )
         ]
+    published = curves.cpi_published()
+    if pts and published and months_behind(pts[-1][0], published) > MAX_LAG_MONTHS:
+        return []
     if len(pts) >= 13:
         last_d, last_v = pts[-1]
         prior = _at_or_before(pts, date(last_d.year - 1, last_d.month, 1))

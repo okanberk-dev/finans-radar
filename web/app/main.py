@@ -682,16 +682,7 @@ def home(request: Request) -> HTMLResponse:
             "max(trade_date) AS last_day FROM bist_screen"
         )
     if _need("asset_returns"):
-        ctx["race"] = asset_race(
-            db.rows(
-                """
-            SELECT asset, nominal_try, real_try, usd, month FROM (
-              SELECT *, row_number() OVER (PARTITION BY asset ORDER BY month DESC) rn
-              FROM asset_returns WHERE horizon = 12 AND real_try IS NOT NULL)
-            WHERE rn = 1 ORDER BY real_try DESC
-            """
-            )
-        )
+        ctx["race"] = asset_race(insights.asset_rows(12))
     try:  # özet kartları: bir hata ana sayfayı düşürmesin
         ctx["facts"] = highlights()
     except Exception:
@@ -1556,7 +1547,18 @@ def cars(request: Request, q: str = "") -> HTMLResponse:
             "ORDER BY chg_12m_real DESC NULLS LAST LIMIT 400",
             [like],
         )
-    return render(request, "otomobil.html", idx=idx, brands=brands, models=models, q=q)
+    # Liste ait olduğu ayın başında, TÜFE ertesi ay çıkar: TÜFE'den geride kalan liste durmuştur
+    last, published = idx[-1]["month"] if idx else None, curves.cpi_published()
+    return render(
+        request,
+        "otomobil.html",
+        idx=idx,
+        brands=brands,
+        models=models,
+        q=q,
+        last_list=insights.ay(last) if last else None,
+        stopped=bool(last and published and insights.months_behind(last, published) >= 1),
+    )
 
 
 @app.get("/cikarimlar", response_class=HTMLResponse)

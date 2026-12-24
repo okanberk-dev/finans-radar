@@ -125,7 +125,7 @@
       </tbody>
     </table>
   </div>
-  {% if r.skipped %}<p class="small muted" style="margin-top:8px">Başlangıç tarihinde verisi olmadığı için karşılaştırılamayanlar: {% for s in r.skipped %}{{ s.label }} ({{ s.first.strftime('%m.%Y') }}'den beri){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+  {% if r.skipped %}<p class="small muted" style="margin-top:8px">Verisi bu tarihleri kapsamadığı için karşılaştırılamayanlar: {% for s in r.skipped %}{{ s.label }} ({% if s.last %}son veri {{ s.last.strftime('%m.%Y') }}{% else %}ilk veri {{ s.first.strftime('%m.%Y') }}{% endif %}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
   {{ explain(['whatif', 'reel', 'xirr'], 'Bu karşılaştırma nasıl yapılıyor, neyi içermiyor?') }}
 </section>
 
