@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import heat, t, q, explain, stock_chart, move_context, fold, pick %}
+{% from "_macros.html" import heat, t, q, explain, stock_chart, move_context, fold, pick, ai_box %}
 {% block title %}{{ symbol }}{% endblock %}
 {% block content %}
 {% set last = series_last %}
@@ -56,6 +56,16 @@
     {% endfor %}
   </ul>
   <p class="kn-foot">Cevaplar şirketin sayılarını öteki hisselerle kıyaslayarak kendiliğinden çıkar. Tarama sinyalidir, al ya da sat demez.</p>
+</section>
+{% endif %}
+
+{% if ai %}
+{# ------------------------------------------------------------ Claude'un incelemesi (ADR-040; yalnızca ABD) #}
+<section id="yapay-zeka" aria-labelledby="h-yz">
+  <div class="sec-head"><div><h2 id="h-yz">Yapay zekâ ne diyor?</h2>
+    <p>Claude bu hisseyi {{ ai.as_of_date|tarih }} verisiyle inceledi. Beklentisi önümüzdeki üç ay içindir: AL, ABD borsasının genelinden iyi; SAT, ondan kötü gider demektir. TUT, ikisinin arasıdır.</p></div>
+    <a href="/strateji#claude">Tahminleri tuttu mu?</a></div>
+  <div class="panel">{{ ai_box(ai, 'abd', money) }}</div>
 </section>
 {% endif %}
 

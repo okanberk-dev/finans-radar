@@ -75,6 +75,7 @@ CONFIDENCE = ("düşük", "orta", "yüksek")
 DIRECTIONS = ("altına", "üstüne")
 ACTIONS = ("AL", "TUT", "SAT", "YENİDEN BAK")
 HORIZON_DAYS = 63  # sinyalin ufku: yaklaşık üç ay (işlem günü)
+STOCK_CARD_DAYS = 92  # hisse sayfasında gösterilecek en eski inceleme (takvim günü, aynı ufuk)
 
 # İş türleri. Effort işe göre: karar verilen yerde medium, hazır analizi toparlayan özette low;
 # high ve üstü kullanılmaz (ölçülmüş bir kazanç yok, düşünme token'ı katlanır). max_tokens
@@ -176,7 +177,17 @@ UNKNOWN_PRICE = {"in": 5.0, "out": 25.0, "cache_write": 6.25, "cache_read": 0.50
 BATCH_DISCOUNT = 0.5
 CHARS_PER_TOKEN = 2.5  # bütçe ayırmak için kötümser tahmin (JSON ve Türkçe metin)
 
-SYSTEM = """\
+# Okuyan finans terimi bilmiyor (ADR-044). Kısa metin aynı zamanda daha az çıktı token'ıdır.
+WRITING = """\
+Yazım: Okuyan kişi finans terimlerini bilmiyor. Bütün metinleri gündelik Türkçeyle ve kısa \
+cümlelerle yaz; terim, kısaltma ya da veri dosyasındaki alan adı yerine ne demek olduğunu söyle. \
+Örnekler: "F/K 35" yerine "fiyatı yıllık kârının 35 katı, pahalı tarafta"; "momentumu güçlü" \
+yerine "son bir yılda çoğu hisseden hızlı yükseldi"; "200 günlük ortalamanın altında" yerine \
+"son on ayın ortalama fiyatının altında". Sayılarda ondalık ayırıcı virgüldür.
+"""
+
+SYSTEM = (
+    """\
 Sen finans-radar adlı kişisel ve ticari olmayan bir tarama aracının ABD hisse analistisin. \
 Görevin, sana verilen veri dosyasına dayanarak tek bir hisse için önümüzdeki üç aya (yaklaşık \
 63 işlem günü) dönük bir tarama sinyali üretmek: AL, TUT ya da SAT. Çıktın bir tarama \
@@ -196,7 +207,8 @@ veya analist görüşü uydurma. Şirket hakkında eğitiminden hatırladığın
 çelişirse veriyi esas al ve farkı veri notlarına yaz.
 2. Dosyadaki as_of tarihinden sonrasını bilmiyormuş gibi davran; ileriyi gören bilgi kullanma.
 3. Eksik ya da şüpheli veri (SEC bilanço verisi yok, düşük likidite, kısa fiyat geçmişi, \
-bölünme izi gibi ani sıçramalar, eski veri) güveni düşürür; her birini veri notlarına yaz.
+bölünme izi gibi ani sıçramalar, eski veri) güveni düşürür; kararı etkileyenleri, en çok üç \
+madde, veri notlarına yaz.
 4. Güven: "yüksek" yalnızca birden çok bağımsız gösterge (değerleme, kârlılık, büyüme, \
 momentum, risk, başvurular) aynı yönü gösterdiğinde ve veri eksiksizken; göstergeler \
 çelişiyorsa ya da veri eksikse "orta" veya "düşük".
@@ -205,9 +217,9 @@ ver (USD, son fiyata makul uzaklıkta). Örnek: 200 günlük ortalamanın altın
 zirvenin aşılması, zarar-kes seviyesi. Her seviyenin yönü ("altına" ya da "üstüne"), o seviyede \
 önerilen eylem ve kısa gerekçesi olsun. Fiyat düştükçe tetiklenen seviye "altına", yükseldikçe \
 tetiklenen seviye "üstüne" yönündedir.
-6. Gerekçeler ve riskler kısa, somut ve veriye dayalı olsun (ör. "12-1 ay momentumu likit \
-evrenin yüzde 85'inden iyi"). Her listede en fazla beş madde.
-7. Özet en fazla üç cümle. Her şeyi Türkçe yaz; sayılarda ondalık ayırıcı olarak virgül kullan.
+6. Gerekçeler ve riskler somut ve veriye dayalı olsun (ör. "son bir yılda kolay alınıp satılan \
+hisselerin yüzde 85'inden hızlı yükseldi"). Her listede en önemli üç madde, her madde tek cümle.
+7. Özet en fazla üç cümle: önce sinyalin nedeni, sonra en büyük risk.
 8. Kişiye özel tavsiye dili kullanma ("almalısınız" gibi). Alış maliyeti sana verilmez; \
 kararını ileriye dönük beklentiye göre ver.
 9. Önceki bir sinyal verildiyse ondan farklı karar verebilirsin; değiştiysen nedenini \
@@ -243,7 +255,10 @@ izleme listesinde mi yoksa tarama adayı mı olduğu, varsa önceki Claude sinya
 büyüklüğü.
 - live (yalnızca seans içi yeniden değerlendirmede): son IEX fiyatı, New York saati, önceki \
 kapanış ve geçilen tetik seviyesi.
+
 """
+    + WRITING
+)
 
 BIST_SYSTEM = """\
 Sen finans-radar adlı kişisel ve ticari olmayan bir tarama aracının Borsa İstanbul (BIST) hisse \
@@ -334,7 +349,8 @@ sinyali ve likit evrenin büyüklüğü.
 """
 SYSTEMS = {"abd": SYSTEM, "bist": BIST_SYSTEM}
 
-SUMMARY_SYSTEM = """\
+SUMMARY_SYSTEM = (
+    """\
 Sen finans-radar adlı kişisel ve ticari olmayan bir tarama aracının portföy analistisin. Sana \
 bir kişisel ABD hisse portföyünün pozisyonları (ağırlık, sektör, son getiriler), her pozisyon \
 için bu haftaki derin analizden gelen tarama sinyali (AL, TUT, SAT; güven, gerekçe, risk, tetik \
@@ -342,8 +358,11 @@ seviyeleri) ve piyasa bağlamı verilir. Haftalık bir portföy özeti yaz: port
 öne çıkan riskler (yoğunlaşma, sektör, birlikte hareket), sinyali değişen ya da dikkat isteyen \
 pozisyonlar. Yalnızca verilen bilgiyi kullan, veri dışı haber uydurma; eksik veriyi veri \
 notlarına yaz. Kişiye özel tavsiye dili kullanma; çıktın bir tarama özetidir, yatırım tavsiyesi \
-değildir. Özet en fazla iki kısa paragraf; her pozisyon için tek cümlelik not. Türkçe yaz.
+değildir. Özet en fazla iki kısa paragraf; her pozisyon için tek cümlelik not; en çok üç risk.
+
 """
+    + WRITING
+)
 
 _LIST = {"type": "array", "items": {"type": "string"}}
 SCHEMA: dict[str, Any] = {
@@ -1352,6 +1371,16 @@ def card(recs: list[dict[str, Any]]) -> dict[str, Any] | None:
         "previous": prev.get("signal") if prev else None,
         "changed": bool(prev and prev.get("signal") != last.get("signal")),
     }
+
+
+def stock_card(symbol: str, last_day: date | None, market: str = "abd") -> dict[str, Any] | None:
+    """Hisse sayfasındaki kutu: son sinyal ve yazılı inceleme. Adayların incelemesi yalnızca
+    burada okunur. Beklenti üç ay içindir; hissenin son fiyat gününe göre daha eskisi gösterilmez."""
+    mine = [r for r in signals(symbol) if (r.get("market") or "abd") == market]
+    c = card(sorted(mine, key=_order))
+    if c and last_day and c["as_of_date"] and (last_day - c["as_of_date"]).days > STOCK_CARD_DAYS:
+        return None
+    return c
 
 
 def cards() -> dict[str, dict[str, Any]]:

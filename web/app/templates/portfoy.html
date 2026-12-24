@@ -398,7 +398,7 @@
       </div>
       {% endif %}
 
-      {% if p.ai %}{{ ai_box(p.ai, p.market, money, pct) }}{% endif %}
+      {% if p.ai %}{{ ai_box(p.ai, p.market, money) }}{% endif %}
 
       <p class="pf-rules">
         {% if p.h.stop or p.h.target or p.h.buy %}

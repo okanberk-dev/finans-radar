@@ -112,8 +112,8 @@
 <svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ P[name]|safe }}</svg>
 {%- endmacro %}
 
-{# Claude tarama sinyali kutusu (ADR-040): portföy kartında #}
-{% macro ai_box(c, market, money, pct) -%}
+{# Claude tarama sinyali kutusu (ADR-040): portföy kartında ve ABD hisse sayfasında #}
+{% macro ai_box(c, market, money) -%}
 <div class="pf-ai">
   <p class="pf-verdict {{ c.tone }}"><span class="muted">Claude tarama sinyali:</span> {{ c.signal }} <span class="muted">· güven {{ c.confidence }}</span></p>
   {% if c.changed %}<p class="pf-ai-meta">Önceki sinyal {{ c.previous }}.</p>{% endif %}

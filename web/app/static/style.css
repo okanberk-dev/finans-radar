@@ -763,6 +763,7 @@ table.pf-holdings { width: 100%; border-collapse: collapse; font-variant-numeric
 /* Claude tarama sinyali (ADR-040) */
 .pf-ai { display: grid; gap: 6px; justify-items: start; padding-top: 12px; border-top: 1px solid var(--border); }
 .pf-ai .explain { margin-top: 0; }
+.panel > .pf-ai { padding-top: 0; border-top: 0; }
 .pf-ai-meta { font-size: 11px; color: var(--text-3); }
 .pf-ai-trig { margin-top: 0; }
 .pf-ai-summary { color: var(--text-2); max-width: 84ch; font-size: 14px; }

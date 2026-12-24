@@ -127,7 +127,7 @@
 {% set ai = ai_acc %}
 <section id="claude">
   <div class="sec-head"><div><h2>Claude sinyalleri haklı çıktı mı?</h2>
-    <p>Claude (yapay zekâ) yalnızca ABD hisselerine bakar, BIST hisselerini incelemez. Verdiği AL / TUT / SAT tarama sinyalleri geçmişe dönük test edilemez: model geçmişte ne olduğunu biliyor olabilir. Bu yüzden her sinyal üretildiği gün ve fiyatla kaydedilir, sonrası piyasayla (S&P 500) karşılaştırılır. AL denen hisse piyasadan iyi, SAT denen hisse piyasadan kötü giderse sinyal haklı çıkmış sayılır.</p></div></div>
+    <p>Claude (yapay zekâ) yalnızca ABD hisselerine bakar, BIST hisselerini incelemez. Verdiği AL / TUT / SAT tarama sinyalleri geçmişe dönük test edilemez: model geçmişte ne olduğunu biliyor olabilir. Bu yüzden her sinyal üretildiği gün ve fiyatla kaydedilir, sonrası piyasayla (S&P 500) karşılaştırılır. AL denen hisse piyasadan iyi, SAT denen hisse piyasadan kötü giderse sinyal haklı çıkmış sayılır. Son üç ayda yazdığı incelemeler hissenin sayfasındadır; adına dokun.</p></div></div>
   {% if ai.n %}
   {% for g in ai.groups if g.n %}
   <h3 style="margin-top:14px">{{ g.title }} <small class="muted">· ölçüt {{ g.bench }} · {{ g.n }} sinyal</small></h3>
@@ -157,7 +157,7 @@
       <tbody>
       {% for r in g.rows[:60] %}
         <tr>
-          <td class="l"><a class="sym" href="/{{ 'bist' if g.market == 'bist' else 'abd' }}/{{ r.symbol }}">{{ r.symbol }}</a></td>
+          <td class="l"><a class="sym" href="/{{ 'bist' if g.market == 'bist' else 'abd' }}/{{ r.symbol }}{{ '#yapay-zeka' if g.market == 'abd' }}">{{ r.symbol }}</a></td>
           <td class="l"><span class="pf-verdict {{ AI_TONES.get(r.signal, 'info') }}">{{ r.signal }}</span> <small class="muted">{{ r.confidence }}</small></td>
           <td>{{ r.as_of|tarih }}</td>
           <td>{{ r.days }}</td>

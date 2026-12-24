@@ -1201,6 +1201,8 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         splits=recent_splits(ticker),
         tv_symbol=tv_symbol(ticker, screen),
         strat_card=strategy_view.card("abd", ticker),
+        ai=ai_signals.stock_card(ticker, series[-1]["date"] if series else None),
+        money=portfolio.money,
     )
 
 

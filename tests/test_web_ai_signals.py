@@ -888,6 +888,36 @@ def test_portfolio_shows_signal_card_and_alerts(ai_dir, client):
     assert "Claude Opus 5.5" in page and "yatırım tavsiyesi değildir" in page
 
 
+def test_stock_page_shows_the_written_review(ai_dir, client):
+    """Adayın yazılı incelemesi portföyde değil, yalnızca kendi sayfasında okunur."""
+    assert "Yapay zekâ ne diyor?" not in client.get("/abd/U002").text
+    ai._append(
+        [
+            _sig("U002", "TUT", "2026-12-16", kind="aday"),
+            _sig("U002", "AL", "2026-12-18", kind="aday", summary="Satışları hızlı büyüyor."),
+            # üç aylık beklentinin süresi dolmuş
+            _sig("U003", "AL", "2026-08-03", kind="aday"),
+            # BIST hissesi aynı adı taşısa da ABD kutusu çıkmaz
+            _sig("AAA01", "SAT", "2026-12-18"),
+        ]
+    )
+    page = client.get("/abd/U002").text
+    box = page[page.index('id="yapay-zeka"') :]
+    assert "18 Aralık 2026 verisiyle" in box and "Satışları hızlı büyüyor." in box
+    assert "Claude tarama sinyali:</span> AL" in box and "Önceki sinyal TUT" in box
+    assert "Yeni aday" in box and "yatırım tavsiyesi değildir" in box
+    assert "Yapay zekâ ne diyor?" not in client.get("/abd/U003").text
+    assert "Yapay zekâ ne diyor?" not in client.get("/bist/AAA01").text
+    assert ai.stock_card("U003", date(2026, 10, 1))["signal"] == "AL"  # o gün hâlâ geçerliydi
+
+
+def test_prompts_ask_for_plain_and_short_text():
+    """Okuyan terim bilmiyor (ADR-044) ve bakiye az: gündelik dil, kısa listeler."""
+    for text in (ai.SYSTEM, ai.SUMMARY_SYSTEM):
+        assert text.endswith(ai.WRITING) and "finans terimlerini bilmiyor" in text
+    assert "en önemli üç madde" in ai.SYSTEM
+
+
 def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
     assert "Henüz kayıtlı Claude sinyali yok" in client.get("/strateji").text
     ai._append(
@@ -922,7 +952,7 @@ def test_strategy_page_tracks_forward_accuracy(ai_dir, client):
     assert tut["n"] == 1 and tut["n_21"] == 0 and "hit_21" not in tut
     page = client.get("/strateji").text
     assert "Claude sinyalleri haklı çıktı mı?" in page
-    assert 'href="/abd/U000"' in page and "tesadüften ayırt edilemez" in page
+    assert 'href="/abd/U000#yapay-zeka"' in page and "tesadüften ayırt edilemez" in page
     # BIST: eşit ağırlıklı sepete göre, TL getiri reel TL ve USD bazında da
     ai._append([_sig("BBB02", "AL", "2025-06-02", market="bist", kind="bist100")])
     acc = ai.accuracy()
