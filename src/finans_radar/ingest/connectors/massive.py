@@ -54,6 +54,18 @@ DIVIDEND_SCHEMA = {
 }
 
 
+TICKER_SCHEMA = {
+    "ticker": "string",
+    "type": "string",
+    "name": "string",
+    "cik": "string",
+    "exchange": "string",
+}
+# Türün anlamı: CS adi hisse, ADRC yabancı hisse sertifikası (ADR), FUND kapalı uçlu fon, ETF...
+# (massive.com "Ticker Types"). Liste ~12 bin satırdır; yarım gelen liste eskisinin yerine geçmesin.
+MIN_TICKERS = 5000
+
+
 def parse_grouped(payload: dict, day: date) -> pd.DataFrame:
     results = payload.get("results") or []
     df = pd.DataFrame(results).rename(
@@ -102,6 +114,12 @@ class Massive(Connector):
             "weekly",
             lookback_days=14,
             backfill_start=date.today() - timedelta(days=725),
+            requires=("massive_api_key",),
+        ),
+        "us_tickers": Dataset(
+            "us_tickers",
+            "İşlem gören ABD hisselerinin türü: adi hisse, ADR, fon (~12 sayfa, ~3 dakika)",
+            "weekly",
             requires=("massive_api_key",),
         ),
     }
@@ -194,6 +212,21 @@ class Massive(Connector):
             # siler, imleç kaybolur ve ikinci sayfa süzgeçsiz listenin başı olur (21.12.2026'ya
             # kadar her liste bu yüzden ilk 1000 satırda kesiliyordu, ADR-043)
             params = None
+
+    def _fetch_us_tickers(self, ctx: FetchContext) -> Iterator[Batch]:
+        """Türler (ADR-047): bir ADR birden çok hisseyi temsil edebilir, F/K'sı ayrı ele alınır."""
+        key = f"snapshot={date.today().isoformat()}"
+        if ctx.should_skip(key):
+            return
+        rows = list(
+            self._paginate(
+                "/v3/reference/tickers", {"market": "stocks", "active": "true", "limit": 1000}
+            )
+        )
+        if len(rows) < MIN_TICKERS:
+            raise ValueError(f"hisse listesi eksik geldi: {len(rows)} satır")
+        df = pd.DataFrame(rows).rename(columns={"primary_exchange": "exchange"})
+        yield Batch(conform(df, TICKER_SCHEMA), key)
 
     def _fetch_us_splits(self, ctx: FetchContext) -> Iterator[Batch]:
         rows = list(

@@ -1186,3 +1186,196 @@ def test_blank_setting_counts_as_missing(monkeypatch):
 
     monkeypatch.setenv("SEC_USER_AGENT", "   ")
     assert not Settings(_env_file=None).has("sec_user_agent")
+
+
+def test_sec_recent_periods_and_latest_reports():
+    assert sec.recent_periods(date(2026, 12, 24), 5) == [
+        "CY2026Q4I", "CY2026Q3I", "CY2026Q2I", "CY2026Q1I", "CY2025Q4I",
+    ]  # fmt: skip
+    assert sec.recent_periods(date(2027, 1, 3), 2) == ["CY2027Q1I", "CY2026Q4I"]
+    older = {"data": [{"cik": 7, "end": "2026-06-30", "accn": "a-06"}]}
+    newer = {"data": [{"cik": 7, "end": "2026-09-30", "accn": "a-09"}, {"cik": 8, "end": None}]}
+    # sıra önemli değil: dönemi en yeni olan rapor kazanır
+    for frames in ([older, newer], [newer, older]):
+        assert sec.latest_reports(frames) == {"0000000007": "a-09"}
+
+
+def test_common_symbols_skips_funds_and_other_securities():
+    from finans_radar.ingest.connectors.nasdaqtrader import common_symbols
+
+    listings = pd.DataFrame(
+        [
+            ("ALFA", "Alfa Corp. - Common Stock", 0),
+            ("BETA", "Beta plc - American Depositary Shares", 0),
+            ("BETAW", "Beta plc - Warrant", 0),
+            ("GAMA.U", "Gama Acquisition Corp. Units", 0),
+            ("DELT$A", "Delta Bank 5% Preferred", 0),
+            ("FOND", "Alfa Index ETF", 1),
+            (None, "Sembolsüz", 0),
+            ("ADSZ", None, 0),
+        ],
+        columns=["symbol", "name", "is_etf"],
+    )
+    assert common_symbols(listings) == {"ALFA", "BETA", "ADSZ"}
+
+
+def _sec_site(calls: list[str], accn: dict[int, str]):
+    """SEC ve Nasdaq dizininin küçük bir taklidi: cik -> son rapor numarası."""
+    header = (
+        "Nasdaq Traded|Symbol|Security Name|Listing Exchange|Market Category|ETF|Round Lot Size|"
+        "Test Issue|Financial Status|CQS Symbol|NASDAQ Symbol|NextShares"
+    )
+    names = {
+        "ENDX": "Endeks Corp. - Common Stock",
+        "KUCK.A": "Kucuk Corp. Class A Common Stock",
+        "YENI": "Yeni Inc. - Common Stock",
+        "RAPR": "Raporsuz Inc. - Common Stock",
+        "FOND": "Fon ETF",
+    }
+    listing = "\n".join(
+        [header]
+        + [f"Y|{s}|{n}|Q|Q|{'Y' if s == 'FOND' else 'N'}|100|N|N||{s}|N" for s, n in names.items()]
+    )
+    flow = {"start": "2025-01-01", "end": "2025-12-31", "val": 90.0, "accn": "k25", "form": "10-K",
+            "filed": "2026-02-20"}  # fmt: skip
+    old = {
+        **flow,
+        "start": "2020-01-01",
+        "end": "2020-03-31",
+        "form": "10-Q",
+        "filed": "2020-05-01",
+    }
+    new = {
+        **flow,
+        "start": "2026-07-01",
+        "end": "2026-09-30",
+        "form": "10-Q",
+        "filed": "2026-11-05",
+    }
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        calls.append(url)
+        if "nasdaqtraded" in url:
+            return httpx.Response(200, text=listing)
+        if "/frames/us-gaap/Assets/USD/CY2026Q3I" in url:
+            data = [{"cik": c, "end": "2026-09-30", "accn": a} for c, a in accn.items()]
+            return httpx.Response(200, json={"data": data})
+        if "/frames/" in url:
+            return httpx.Response(404)
+        cik = int(url.split("CIK")[1][:10])
+        if "/submissions/" in url:
+            return httpx.Response(200, json={"cik": str(cik), "name": f"S{cik}", "sic": "6022"})
+        gaap = {
+            c: {"units": {"USD": [flow, old, new]}} for c in ("Revenues", "GrossProfit", "Other")
+        }
+        return httpx.Response(200, json={"cik": cik, "entityName": "S", "facts": {"us-gaap": gaap}})
+
+    return handler
+
+
+def test_sec_listed_facts_downloads_only_new_reports(monkeypatch):
+    """ADR-047: endeks dışındaki hisselerde yalnızca yeni raporu olan şirket indirilir."""
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 24)
+
+    monkeypatch.setattr(sec, "date", Today)
+    calls: list[str] = []
+    accn = {1: "e-1", 2: "k-1", 3: "y-1"}
+    http = HttpClient("test", transport=httpx.MockTransport(_sec_site(calls, accn)))
+    http._min_interval = {}
+    monkeypatch.setattr("finans_radar.core.http.DEFAULT_MIN_INTERVAL", 0)
+    conn = sec.SEC(http, Settings(_env_file=None))
+    tickers = pd.DataFrame(
+        [("0000000001", "ENDX"), ("0000000002", "KUCK-A"), ("0000000003", "YENI"),
+         ("0000000004", "RAPR"), ("0000000005", "FOND"), ("0000000006", "OTCX")],
+        columns=["cik", "ticker"],
+    )  # fmt: skip
+
+    def run(keys: set[str], force: bool = False):
+        ctx = FetchContext(
+            start=date(2026, 12, 1), end=date(2026, 12, 24), force=force, keys=lambda: keys
+        )
+        calls.clear()
+        return list(conn._listed_facts(tickers, {"0000000001"}, ctx))
+
+    first = run(set())
+    # endeks üyesi (ENDX), raporu olmayan (RAPR), fon ve borsada olmayan sembol gelmez
+    assert [b.key for b in first] == [
+        "listed/cik=0000000002_accn=k-1",
+        "listed/cik=0000000003_accn=y-1",
+    ]
+    df = first[0].df
+    assert set(df["ticker"]) == {"KUCK-A"}
+    # brüt kâr alınmaz (strateji kapsamı değişmesin); eski ara dönem raporu elenir
+    assert set(df["concept"]) == {"Revenues", sec.SIC_CONCEPT}
+    assert sorted(str(x) for x in df.loc[df["concept"] == "Revenues", "end"]) == [
+        "2025-12-31",
+        "2026-09-30",
+    ]
+    sic = df[df["concept"] == sec.SIC_CONCEPT].iloc[0]
+    assert (sic["value"], sic["unit"], sic["taxonomy"]) == (6022.0, "code", "edgar")
+
+    keys = {b.key for b in first}
+    assert run(keys) == [] and not any("companyfacts" in c for c in calls)
+    assert len(run(keys, force=True)) == 2
+    accn[3] = "y-2"  # YENI yeni rapor verdi: yalnızca o iner, iş kolu yeniden sorulmaz
+    (again,) = run(keys)
+    assert again.key == "listed/cik=0000000003_accn=y-2"
+    assert not any("/submissions/" in c for c in calls)
+    assert sec.SIC_CONCEPT not in set(again.df["concept"])
+
+
+def test_sec_listed_facts_reports_directory_errors():
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    http = HttpClient("test", transport=httpx.MockTransport(lambda req: httpx.Response(403)))
+    http._min_interval = {}
+    conn = sec.SEC(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 24))
+    (b,) = list(conn._listed_facts(pd.DataFrame(columns=["cik", "ticker"]), set(), ctx))
+    assert b.df is None and b.key == "listed" and "403" in b.error
+
+
+def test_massive_us_tickers_types_and_partial_list(monkeypatch):
+    from finans_radar.core.http import HttpClient
+    from finans_radar.core.settings import Settings
+    from finans_radar.ingest.base import FetchContext
+
+    asked: list[httpx.URL] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        asked.append(req.url)
+        if req.url.params.get("cursor"):
+            return httpx.Response(200, json={"results": [{"ticker": "BANK", "type": "ADRC"}]})
+        row = {
+            "ticker": "ALFA",
+            "type": "CS",
+            "name": "Alfa",
+            "cik": "1",
+            "primary_exchange": "XNYS",
+        }
+        nxt = "https://api.massive.com/v3/reference/tickers?cursor=2"
+        return httpx.Response(200, json={"results": [row], "next_url": nxt})
+
+    http = HttpClient("test", transport=httpx.MockTransport(handler))
+    http._min_interval = {"api.massive.com": 0}
+    conn = massive.Massive(http, Settings(_env_file=None))
+    ctx = FetchContext(start=date(2026, 12, 1), end=date(2026, 12, 24))
+    with pytest.raises(ValueError, match="eksik"):  # yarım liste eskisinin yerine geçmez
+        list(conn.fetch("us_tickers", ctx))
+    monkeypatch.setattr(massive, "MIN_TICKERS", 2)
+    asked.clear()
+    (b,) = list(conn.fetch("us_tickers", ctx))
+    assert b.key.startswith("snapshot=") and dict(asked[0].params) == {
+        "market": "stocks", "active": "true", "limit": "1000",
+    }  # fmt: skip
+    assert list(b.df["type"]) == ["CS", "ADRC"] and b.df.iloc[0]["exchange"] == "XNYS"

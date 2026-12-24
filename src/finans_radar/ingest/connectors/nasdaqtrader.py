@@ -8,6 +8,7 @@ zamanıdır ve atılır. Test hisseleri elenir.
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Iterator
 from datetime import date
 
@@ -39,6 +40,30 @@ SCHEMA = {
     "financial_status": "string",
     "cqs_symbol": "string",
 }
+
+
+# Adi hisse olmayanlar; pipeline'daki `us_common_stocks` ile aynı süzgeç (eşitliğini test sınar).
+# Oradaki açıklama: varant, rüçhan, birim, imtiyazlı, borçlanma aracı, sertifika, fon.
+NON_COMMON_SYMBOL = r"\$|\.(U|W|WS|R|RT|WI)$"
+NON_COMMON_NAME = (
+    r"(?i)\bwarrants?\b|\brights?\b(?! to receive)|\bunits?\b(?! corp)|\bpreferred\b"
+    r"|\bpreference\b|\bpfd\b(?!.*ordinary)|\bnotes?\b|\bdebentures?\b|\bbonds?\b(?!,? inc)"
+    r"|\betns?\b|exchange traded notes?|\bcertificates?\b|\bcerts\b|\bfund\b|\d%"
+)
+
+
+def common_symbols(listings: pd.DataFrame) -> set[str]:
+    """Dizindeki adi hisselerin (ADS'ler dahil) sembolleri."""
+    symbol, name = re.compile(NON_COMMON_SYMBOL), re.compile(NON_COMMON_NAME)
+    rows = zip(listings["symbol"], listings["name"], listings["is_etf"], strict=True)
+    return {
+        str(s)
+        for s, n, etf in rows
+        if not pd.isna(s)
+        and etf != 1
+        and not symbol.search(str(s))
+        and not name.search("" if pd.isna(n) else str(n))
+    }
 
 
 def parse_nasdaqtraded(text: str) -> pd.DataFrame:
