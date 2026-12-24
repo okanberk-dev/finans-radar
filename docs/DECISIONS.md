@@ -444,6 +444,8 @@ Kurallar, eşikler, ufuklar, evren ve maliyetler **değişmedi**; yalnızca BIST
 
 **Değişiklik 4 (2026-12-24; veri düzeltmesi, etkisi sonuçlarda görülmeden):** BIST `adj_close` artık Aralık 2015'ten sonraki temettüleri ve %25'ten küçük bedelsizleri de içerir (ADR-045); ön kayıttaki "temettüye göre düzeltilmiş" tanımı bu tarihe kadar gerçekte sağlanmıyordu. Kurallar, eşikler, ufuklar, evren, maliyetler ve deneme sayısı N aynıdır. Pipeline'ın ilk çalışmasından sonra BIST karnesi yeniden hesaplanır ve değişebilir.
 
+**Değişiklik 5 (2026-12-24; veri düzeltmesi, etkisi sonuçlarda görülmeden):** ABD bilanço satırları artık genel kurul belgelerindeki (DEF 14A) ölçeksiz değerleri ve veriliş gününden sonraki dönem sonlarını içermez (ADR-047). Kurallar, eşikler, ufuklar, evren, maliyetler ve deneme sayısı N aynıdır. Yeni eklenen ~5.000 şirket ABD testine **girmez**: `sec_pit` yalnızca brüt kâr ya da satışların maliyetini veren şirketleri taşır, bu kalemler yeni dosyalarda bilerek yoktur.
+
 ## ADR-043: Sinyal üretmeyen stratejilerin kök nedenleri, KAP rapor takvimi (2026-12-21)
 
 **Durum:** kabul edildi. Kullanıcı isteği: sinyal üretmeyen ve çalışmayan her şeyi bulup düzeltmek. Canlı derleme (18:09 UTC) ve çalıştırıcı günlükleri incelendi.
@@ -514,3 +516,41 @@ Yani "ya alsaydım", piyasa sepeti, strateji testleri ve portföydeki geçmiş, 
 - **TÜİK enflasyonu:** ayın 3'ü, hafta sonuna gelirse pazartesi. TÜİK'in 2027 takvimi henüz yayımlanmadığı için gün "beklenen" diye yazılır.
 - **Bilanço günü tahmindir:** şirket geçen yıl aynı dönemi ne gün açıkladıysa 52 hafta sonrası. Kaynak zaten inen `kap.report_dates` ve SEC 8-K madde 2.02. Geçen yılın karşılığı yoksa ya da tahmini gün iki haftadan fazla geçtiyse hiçbir şey yazılmaz. Stratejilere girmez.
 - **Bakım:** takvimler her yıl aralık sonunda uzatılır (TCMB 2028 metnini 20 Aralık 2027'de yayımlayacak). Uzatılmazsa satırlar kendiliğinden kalkar, yanlış gün gösterilmez.
+
+## ADR-047: Bütün ABD hisseleri bilançosuyla (2026-12-24)
+
+**Durum:** kabul edildi. Kullanıcı isteği: "tüm ABD hisse isimleri olsun, inceleyelim; bilanço için önerdiğin gibi ilerle".
+
+**Bağlam:** taramada ~5.600 ABD hissesinin fiyatı vardı ama yalnızca ~517 endeks üyesinin bilançosu iniyordu; ötekilerde karne "bilanço verisi yok" diyordu ve listede yalnızca ilk 1.000 hisse görünüyordu.
+
+**İndirme (`sec.companyfacts`):**
+
+- Hangi şirketler: Nasdaq sembol dizinindeki adi hisseler ve ADS'ler (pipeline ile aynı süzgeç, eşitliği test sınar). Endeks üyeleri eskisi gibi bütün kalemlerle iner.
+- **Kimin yeni raporu var:** 5.000 şirketi tek tek sormak yerine SEC'in `frames` ucu (bir kalemin bir dönemde bütün şirketlerdeki değeri ve rapor numarası) son altı çeyrek için iki kalemle okunur: haftada 12 istek. Yalnızca raporu değişen şirket indirilir.
+- SEC'in toplu dosyası (`companyfacts.zip`) kullanılmadı: bütün şirketlerin bütün kalemlerini taşır ve her seferinde baştan iner; `frames` yolunda haftada yalnızca yeni rapor verenler gelir.
+- Dosyalar özettir (`LISTED_CONCEPTS`, yıllıklar tam, ara dönemler son 2,5 yıl): hisse sayfasının ve taramanın kullandığı kalemler. İlk yük bir kerelik ~5.000 şirket, ~1-1,5 saat; yarıda kesilirse kaldığı yerden sürer.
+
+**Gerçek örneklerle bulunan ve düzeltilen hesap hataları:**
+
+| Sorun | Örnek | Düzeltme |
+|---|---|---|
+| Genel kurul belgesindeki (DEF 14A) ölçeksiz kâr "en yeni değer" sayılıyordu | Medtronic son 12 ay kârı 1,86 yerine 6,66 milyar $ | 14A/14C satırları ve dönem sonu veriliş gününden sonra olan satırlar alınmaz |
+| Şirketin yıllar önce bıraktığı kalem bugünkü fiyatla kıyaslanıyordu | Berkshire'ın hisse sayısı 2011'den, Coca-Cola Consolidated'ın hisse başı kârı 2019'dan | Şirketin en yeni döneminden 400 günden eski kalem boş kalır; 550 gündür rapor vermeyen şirketin bilançosu kullanılmaz |
+| Bankalarda satış yalnızca komisyondu | Sözleşme ve faiz gelirini birlikte veren 55 şirketin 46'sı | Faiz ve yatırım geliri sözleşme gelirinden büyükse satış odur |
+| İkinci sınıf hisselerin (GOOG, LEN.B) bilançosu yoktu | | Bilanço SEC sembol listesindeki her sembole dağıtılır |
+
+**Adi hisse gibi okunamayanlar** (hepsi listede kalır, karne nedenini sade cümleyle yazar):
+
+- **Yabancı hisse sertifikası (ADR/ADS):** bir sertifika çoğu zaman bir adi hisseye eşit değildir, oran ücretsiz kaynaklarda toplu yayımlanmıyor. Dizindeki 325 ADS'nin 28'inde ad "bir hisse" der, onlarda ve elle doğrulanan ARM'da F/K hesaplanır; kalan 297'sinde F/K, F/DD ve piyasa değeri boştur, kâr ve büyüme gösterilir. Adında söylemeyenler (HSBC, BP) Massive'in tür listesinden tanınır.
+- **Yatırım fonu ve birleşme şirketi (SPAC):** kendi işi yoktur; not ve sıra almaz, ötekilerin yüzdelik sırasını da etkilemez.
+- **Dolar dışında raporlayan:** kur çevrimi yapılmaz, tutarlar boş kalır ve para birimi yazılır.
+
+**Sektör:** endeks dışındaki şirketin sektörü SEC iş kolu kodundan (SIC) eşlenir. S&P 600'den rastgele 230 şirketin 198'inde (%86) gerçek sektörle aynı; yani yedide biri yanlış komşularla kıyaslanabilir. ABD sektör ortancaları yalnızca kolay alınıp satılan hisselerden hesaplanır.
+
+**Site:** `/abd` şirket adının ilk harfine göre gezilir (A-Z ve #), arama bütün hisselerde ada göre çalışır ("coca cola", "mc donald"); üstteki arama kutusu iki piyasaya birden bakar (`web/app/search.py`, `/ara`). Az işlem gören hissenin genel notu gösterilmez: o sıra yalnızca kendi benzerleri arasındadır.
+
+**Bilerek yapılmayanlar:**
+
+- **Yapay zekâ bu hisselere yayılmadı:** 5.000 şirketin tek turu ~50 USD tutar. Portföy ve izleme listesiyle sınırlı kalır (ADR-040 Değişiklik 3).
+- **`sec.filings`** (bildirim akışı) ~517 şirkette kalır; 5.000 şirkete günlük istek SEC'in yükünü ve çalışma süresini on katına çıkarırdı.
+- **Strateji testinin evreni** değişmedi (ADR-042 Değişiklik 5).

@@ -1231,7 +1231,7 @@ US_NAME_SUFFIX = (
 )
 # Amerikan depo sertifikası (ADS/ADR): bir ADS çoğu zaman bir adi hisseden fazlasını ya da azını
 # temsil eder; SEC'teki hisse sayısı ve hisse başı kâr ise adi hisse içindir. Adında "bir hisse"
-# yazmayanda oran bilinmez (dizindeki 307 ADS'nin ~280'i, ADR-047).
+# yazmayanda oran bilinmez (24.12.2026 dizinindeki 325 ADS'nin 297'si, ADR-047).
 US_ADS_NAME = r"(?i)\bdeposit[ao]ry\b|\beach represent|\bADSs?\b(?!-)|\bADRs?\b"
 US_ADS_ONE_TO_ONE = (
     r"(?i)represent\w*\s+(an?\s+|the right to receive\s+)?(one|1)\s+(\(1\)\s+)?"

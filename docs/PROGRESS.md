@@ -1,5 +1,18 @@
 # İlerleme
 
+## 2026-12-24 (on birinci tur)
+
+### Bütün ABD hisseleri adıyla ve bilançosuyla (ADR-047, ADR-042 Değişiklik 5)
+
+- **Liste:** `/abd` şirket adının ilk harfine göre A-Z gezilir; arama ~5.600 hissenin hepsinde ada göre çalışır. Üstteki arama kutusu iki piyasaya bakar, tek karşılık varsa sayfası doğrudan açılır.
+- **Bilanço:** `sec.companyfacts` artık endeks dışındaki ~5.000 şirketi de indirir. İlk yük `ops/ingest_request.txt` ile bir kez (~1-1,5 saat), sonra haftada yalnızca yeni rapor verenler.
+- **Yeni veri seti:** `massive.us_tickers` (hisse türü; haftalık, ~12 istek).
+- **Bulunan ve düzeltilen veri hataları:** genel kurul belgesindeki ölçeksiz kâr (Medtronic), yıllar önce bırakılmış kalemler (Berkshire'ın hisse sayısı), bankalarda faiz gelirini atlayan satış. Yayından sonra bu şirketlerin sayıları ve notları değişir.
+- **Karşılığı olmayan hisse açıkça söylenir:** ADR, yatırım fonu, SPAC, dolar dışında raporlayan ve hisse sayısı bilinmeyen şirketlerde karne nedenini sade cümleyle yazar.
+- **Değişmeyenler:** strateji testinin evreni, yapay zekânın kapsamı (portföy ve izleme listesi), `sec.filings` kapsamı.
+- **Doğrulama:** bağlayıcı gerçek SEC yanıtlarıyla 46 şirkette denendi (ikinci çalıştırmada hiç dosya inmedi); site 5.571 gerçek şirket adıyla 390 ve 1280 px'te denendi, liste sayfası 0,24 sn. Yapay zekâ çağrısı yapılmadı.
+- **Yayından sonra bakılacak:** ilk yükün hatasız bitmesi, `us_fundamentals` satır sayısı, `us_screen` notlarının dağılımı.
+
 ## 2026-12-24 (onuncu tur)
 
 ### Sade görünüm, BIST temettü düzeltmesi, yaklaşan günler (ADR-044, ADR-045, ADR-046)
@@ -12,7 +25,7 @@
 - **Yayın öncesi inceleme:** bağımsız bir gözden geçirmenin bulguları doğrulanıp düzeltildi: bilançosu olmayan hissede yapılmamış kıyas, BIST'te "son 12 ay" denen yılbaşından bu yana sayılar, satış önerisi gibi okunan hedef uyarısı, telefonda sıralama yerine açıklama açan sütun başlıkları. Liste sayfaları yayındakinden hafif (satır başına 1,5 KB). Yayındaki kodla kurulan veri klasörü yeni kodla açılıp bütün sayfalar denendi; yeni tablolar gelmeden de çalışıyor.
 - **Canlı durum (24.12, salt okuma):** iki uygulama sağlıklı. KAP bilançosu 424 hissede, KAP gecede ~100 rapordan sonra bağlantıyı kesiyor: bilançosu eksik hisseler birkaç gecede tamamlanır, geçmişin dolması aylar sürer.
 - **Doğrulama:** site testleri ve PySpark testleri yeşil, ruff temiz; sayfalar 390 ve 1280 px'te ekran görüntüsüyle incelendi.
-- **Karar bekleyen:** TSB toplu kasko listesi 1 Ocak 2027'de duruyor; kesin temettü tutarı için KAP bildirimleri ya da EODHD; ABD'de kalan ~5.000 hisseye SEC bilançosu (strateji evreninin kapsamını da değiştirir).
+- **Karar bekleyen:** TSB toplu kasko listesi 1 Ocak 2027'de duruyor; kesin temettü tutarı için KAP bildirimleri ya da EODHD.
 
 ## 2026-12-21 (dokuzuncu tur)
 
