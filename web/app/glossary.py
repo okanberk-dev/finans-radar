@@ -188,6 +188,13 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "birkaç gün içinde verilen bildirimdir (bilanço açıklaması, üst yönetim değişikliği, "
         "satın alma...).",
     ),
+    "report": (
+        "Bilanço (finansal rapor)",
+        "Şirketin üç ayda bir yayımladığı karne: ne sattı, ne kazandı, ne kadar borcu var?",
+        "Borsa İstanbul şirketleri KAP'ta, ABD şirketleri SEC'te yayımlar. Sitedeki 'sıradaki "
+        "bilanço' günü tahmindir: şirket geçen yıl aynı dönemi hangi gün açıkladıysa bu yıl da o "
+        "günlerde açıklayacağı varsayılır. Notlar yeni bilanço gelince değişebilir.",
+    ),
     "liquid": (
         "Likit hisse",
         "Günlük işlem hacmi yeterince yüksek, kolay alınıp satılabilen hisse.",
@@ -485,6 +492,7 @@ TERMS: dict[str, tuple[str, str, str]] = {
 # Sayıyı görünce ilk sorulan şey: yüksek olması iyi mi, kötü mü?
 READ: dict[str, str] = {
     "reel": "Artı ise paranın alım gücü artmış, eksi ise azalmış demektir. Bakılacak asıl sayı budur.",
+    "report": "Açıklandığı gün fiyat sert oynayabilir; beklentiden iyi mi kötü mü olduğuna bakılır.",
     "nominal": "Tek başına bakma: enflasyon bundan yüksekse artı görünse de kaybettirmiştir.",
     "usd": "Artı ise yatırım dolardan daha çok kazandırmış, eksi ise daha az kazandırmış demektir.",
     "tufe": "Yatırımının getirisi bunun altındaysa paran eriyordur.",
@@ -574,7 +582,7 @@ GROUPS: list[tuple[str, str, list[str]]] = [
     (
         "bilanco",
         "Bilançodaki kalemler",
-        ["revenue", "op_profit", "net_income", "equity", "net_debt", "cfo", "fcf"],
+        ["report", "revenue", "op_profit", "net_income", "equity", "net_debt", "cfo", "fcf"],
     ),
     (
         "risk",

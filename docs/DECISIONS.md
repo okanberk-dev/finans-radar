@@ -487,3 +487,12 @@ Yani "ya alsaydım", piyasa sepeti, strateji testleri ve portföydeki geçmiş, 
 **Site:** günler `bist_actions` tablosuyla gelir (`web/app/payouts.py`). Gün ve ödeme sayısı kesindir; tutar yalnızca 12 aylık toplam %3'ü geçiyorsa ve "yaklaşık" diye yazılır. Getiri notu veriye bağlıdır: tablo gelene kadar "temettüler dahil değil" der.
 
 **Sınırlar ve seçenekler:** kesin tutar için kaynak gerekir. (1) KAP kâr payı bildirimleri: KAP gecede ~100 sayfadan sonra bağlantıyı kesiyor, bu sıraya bilanço geçmişinin yerine girer. (2) EODHD (ücretli; bağlayıcısı hazır). İkisi de repo sahibinin kararıdır.
+
+## ADR-046: Yaklaşan önemli günler (2026-12-24)
+
+**Karar:** ana sayfada sıradaki dört gün (TCMB ve Fed faiz kararı, Türkiye ve ABD enflasyonu) ve portföydeki hisselerden iki ay içinde beklenen bilançolar; hisse sayfasında sıradaki bilançonun tahmini günü (`web/app/agenda.py`).
+
+- **Faiz kararları ve ABD enflasyonu** kurumların yayımladığı takvimlerden elle yazıldı (TCMB 2027 Para Politikası metni Ek 2, Fed ve BLS takvim sayfaları). Yeni connector yok, site bu sayfaları çekmez. Fed'in 26-27 Ekim 2027 toplantısında faiz kararı olmadığı için o gün listede yoktur.
+- **TÜİK enflasyonu:** ayın 3'ü, hafta sonuna gelirse pazartesi. TÜİK'in 2027 takvimi henüz yayımlanmadığı için gün "beklenen" diye yazılır.
+- **Bilanço günü tahmindir:** şirket geçen yıl aynı dönemi ne gün açıkladıysa 52 hafta sonrası. Kaynak zaten inen `kap.report_dates` ve SEC 8-K madde 2.02. Geçen yılın karşılığı yoksa ya da tahmini gün iki haftadan fazla geçtiyse hiçbir şey yazılmaz. Stratejilere girmez.
+- **Bakım:** takvimler her yıl aralık sonunda uzatılır (TCMB 2028 metnini 20 Aralık 2027'de yayımlayacak). Uzatılmazsa satırlar kendiliğinden kalkar, yanlış gün gösterilmez.

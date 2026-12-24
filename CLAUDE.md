@@ -37,6 +37,7 @@ src/finans_radar/
 scripts/local_pipeline_check.py  pipeline mantığını yerel veride çalıştırır
 web/app/                     site (FastAPI + DuckDB): main.py sayfalar, sync.py Databricks kopyası,
                              plain.py karne, glossary.py terim sözlüğü, sectors.py + payouts.py sektör ve temettü,
+                             agenda.py yaklaşan önemli günler,
                              whatif.py + curves.py + scenario.py "Ya alsaydım?", moves.py + events.py
                              sert hareketler ve olaylar, backtest.py strateji testi
 tests/                       pytest (ağsız); test_transforms.py yerel PySpark kullanır;

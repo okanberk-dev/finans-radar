@@ -26,6 +26,14 @@ connector dosyalarının başında da yazılıdır.
 - **BIST:** ücretsiz ve yasal anlık kaynak yok; gün sonu kapanışı kullanılır, sayfa taranmaz.
 - **Döviz, altın, endeksler:** TradingView widget'ları (tarayıcıda, site veri çekmez).
 
+## Yaklaşan önemli günler (site)
+
+Elle yazılan resmî takvimler (`web/app/agenda.py`, ADR-046); yılda bir kez, aralık sonunda uzatılır:
+
+- TCMB faiz kararları: "2027 Para Politikası" metni, Ek 2 (Haziran 2028'e kadar).
+- Fed faiz kararları: federalreserve.gov FOMC takvimi (Ocak 2028'e kadar); ABD enflasyonu: bls.gov TÜFE yayım takvimi (Aralık 2027'ye kadar).
+- Türkiye enflasyonu: kural (ayın 3'ü ya da izleyen pazartesi). TÜİK Veri Portalı'nın robots.txt'si izin veriyor ama yayım takvimi sayfası 24.12.2026'da boş dönüyordu.
+
 ## Haberler ve olay açıklamaları (site)
 
 - **Şirket haberleri:** yalnızca KAP bildirimleri (`kap.disclosures`) ve SEC bildirimleri (`sec.filings`); sert fiyat hareketlerinin altında, yayın zamanına göre listelenir.

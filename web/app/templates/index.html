@@ -62,6 +62,35 @@
 </section>
 {% endif %}
 
+{% if agenda %}
+<section aria-labelledby="h-takvim">
+  <div class="sec-head"><div><h2 id="h-takvim">Yaklaşan önemli günler</h2>
+    <p>Bu günlerde fiyatlar her zamankinden sert oynayabilir. Saatler Türkiye saatidir.</p></div></div>
+  <ol class="agenda">
+    {% for e in agenda %}
+    <li>
+      <time datetime="{{ e.at.isoformat() }}"><b>{{ e.at.day }}</b>{{ (e.at|tarih).split(' ')[1] }}</time>
+      <div>
+        <h3>{{ e.title }}</h3>
+        <p>{{ e.why }}</p>
+        <small>{{ e.wait }}, {{ e.at.strftime('%H:%M') }}{% if not e.exact %} · beklenen gün{% endif %} · <a href="{{ e.url }}" target="_blank" rel="noopener">kaynak</a></small>
+      </div>
+    </li>
+    {% endfor %}
+    {% if own_reports %}
+    <li class="own">
+      <time aria-hidden="true">{{ icon('wallet') }}</time>
+      <div>
+        <h3>Hisselerinden beklenen bilançolar{{ q('report') }}</h3>
+        <p>{% for r in own_reports[:8] %}<a href="/{{ r.market }}/{{ r.symbol }}">{{ r.symbol }}</a> {{ 'bugünlerde' if r.due else (r.day|tarih).rsplit(' ', 1)[0] }}{{ ', ' if not loop.last }}{% endfor %}{% if own_reports|length > 8 %} ve {{ own_reports|length - 8 }} hisse daha{% endif %}.</p>
+        <small>Günler tahmindir: geçen yıl aynı dönemi açıkladıkları güne göre.</small>
+      </div>
+    </li>
+    {% endif %}
+  </ol>
+</section>
+{% endif %}
+
 <section aria-labelledby="h-yaris">
   <div class="sec-head">
     <div>

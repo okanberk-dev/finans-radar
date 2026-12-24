@@ -28,6 +28,7 @@ from markupsafe import Markup
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
+    agenda,
     ai_signals,
     analytics,
     auth,
@@ -704,6 +705,9 @@ def home(request: Request) -> HTMLResponse:
     except Exception:
         log.exception("portföy özeti kurulamadı")
         ctx["pf"] = None
+    ctx["agenda"] = agenda.upcoming()
+    held = [(p["market"], p["symbol"]) for p in (ctx["pf"] or {}).get("held", [])]
+    ctx["own_reports"] = agenda.own_reports(held)
     ctx["money"], ctx["spct"] = portfolio.money, portfolio.pct
     if _need("kap_news"):
         ctx["news"] = db.rows(
@@ -894,6 +898,7 @@ def simple_view(
     yearly = [y["r"] for y in analysis["yearly"] if _ok(y.get("r"))]
     return {
         "card": plain.scorecard(market, screen, analysis, profile),
+        "report": agenda.report_for(market, symbol),
         "peers": same,
         "sector": profile.sector,
         "beat_years": (sum(1 for v in yearly if v > 0), len(yearly)),

@@ -19,6 +19,7 @@
       {% if s and s.indices %}{{ s.indices|endeks }}. {% endif %}
       {% if first_date %}Fiyat geçmişi {{ first_date.strftime('%d.%m.%Y') }} tarihinden beri.{% endif %}
     </p>
+    {% if report %}<p class="meta">Sıradaki bilanço{{ q('report') }} {{ 'bugünlerde bekleniyor' if report.due else 'tahminen ' ~ (report.day|tarih) ~ ' civarında' }}.</p>{% endif %}
   </div>
   {% if last %}
   <div class="quote">
