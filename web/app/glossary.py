@@ -17,7 +17,7 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Hesap: (1 + nominal getiri) ÷ (1 + enflasyon) − 1. Örnek: hisse bir yılda %50 "
         "kazandırdı, aynı yıl fiyatlar (TÜFE) %60 arttı. 1,50 ÷ 1,60 − 1 = −%6,25. Cebinizdeki "
         "TL artmış ama onunla alabildiğiniz şey azalmış; reel olarak kaybetmişsiniz. Grafikte "
-        "'Reel TL' seçince geçmiş fiyatlar bugünün TL'sine çevrilir: 2010'daki 5 TL, bugünün "
+        "'Enflasyon sonrası' seçince geçmiş fiyatlar bugünün TL'sine çevrilir: 2010'daki 5 TL, bugünün "
         "fiyatlarıyla kaç TL ediyorsa o gösterilir. Yükselen bir reel çizgi gerçek kazançtır.",
     ),
     "usd": (
@@ -104,9 +104,10 @@ TERMS: dict[str, tuple[str, str, str]] = {
     ),
     "debt_to_equity": (
         "Borç / özkaynak",
-        "Finansal borç, özkaynağın kaç katı?",
-        "1'in üstü şirketin ortaklarının parasından fazla borçla çalıştığını gösterir. Faiz "
-        "ve kur şoklarında yüksek borç risklidir.",
+        "Finansal borçtan kasadaki para çıkınca kalan, ortakların parasının (özkaynak) kaç katı?",
+        "0,5 ise ortakların her 100 TL'sine karşılık 50 TL net borç vardır. 1'in üstü, şirketin "
+        "ortaklarının parasından fazla borçla çalıştığını gösterir; faiz ve kur şoklarında bu "
+        "risklidir. Bankalarda bu oran kullanılmaz, çünkü borç (mevduat) işin kendisidir.",
     ),
     "momentum": (
         "Momentum",
@@ -117,11 +118,11 @@ TERMS: dict[str, tuple[str, str, str]] = {
     ),
     "scores": (
         "Radar skorları",
-        "Hissenin likit hisseler arasında 0 (en kötü) ile 1 (en iyi) arasındaki sırası.",
-        "Değer (ucuzluk), kalite (kârlılık, borç), büyüme (BIST'te reel, ABD'de dolar bazında "
-        "son 12 ay satış artışı), momentum ve "
-        "risk (düşük oynaklık) için ayrı ayrı hesaplanır; bileşik skor bunların ortalamasıdır. "
-        "0,90, hissenin o ölçüde hisselerin %90'ından iyi olduğu anlamına gelir. Bu bir "
+        "Hissenin kolay alınıp satılan hisseler arasında 0 (en kötü) ile 100 (en iyi) arasındaki sırası.",
+        "Ucuzluk, sağlamlık (kârlılık, borç), büyüme (BIST'te enflasyon sonrası, ABD'de dolar "
+        "bazında son 12 ay satış artışı), gidişat (momentum) ve sakinlik (düşük oynaklık) için ayrı "
+        "ayrı hesaplanır; genel not bunların ağırlıklı ortalamasıdır. "
+        "90, hissenin o ölçüde hisselerin %90'ından iyi olduğu anlamına gelir. Bu bir "
         "tarama sinyalidir, al-sat önerisi değildir.",
     ),
     "fscore": (
@@ -132,7 +133,7 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "varlıklara oranı artmadı mı, cari oran yükseldi mi, nakit karşılığı yeni pay "
         "ihraç edilmedi mi (bedelsiz sayılmaz)? Verimlilik (2): brüt marj ve varlık devir hızı "
         "arttı mı? Karşılaştırma raporun kendi önceki dönem sütunlarıyla yapılır; enflasyon "
-        "muhasebesinde iki sütun da aynı satın alma gücündedir. 8-9 güçlenen, 0-2 zayıflayan "
+        "muhasebesinde iki sütun da aynı satın alma gücündedir. 7-9 güçlenen, 0-3 zayıflayan "
         "bilançoya işaret eder. '7 / 9' yazıyorsa dokuz sorudan yedisi geçilmiştir; payda "
         "dokuzdan küçükse bazı sorular veri eksikliğinden yanıtlanamamıştır.",
     ),
@@ -253,9 +254,362 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "kâğıt üzerinde iyi görünse de maliyet düşüldükten sonra geride kalabilir; tabloda maliyet "
         "öncesi ve sonrası getiri bu yüzden ayrı gösterilir.",
     ),
+    "note": (
+        "Genel not (100 üzerinden)",
+        "Hissenin ucuzluk, sağlamlık, büyüme, gidişat ve sakinlik sıralarının tek sayıda özeti.",
+        "Kolay alınıp satılan bütün hisseler beş ayrı ölçüde sıraya dizilir; genel not bu sıraların "
+        "ağırlıklı ortalamasıdır (ucuzluk, sağlamlık ve gidişat %25'er, büyüme %15, sakinlik %10). "
+        "81 notu 'çok iyi şirket' demek değil, 'bu ölçülerde çoğu hisseden önde' demektir. Not her "
+        "gün değişir, geleceği söylemez. Bu bir tarama sinyalidir, al-sat önerisi değildir.",
+    ),
+    "score_value": (
+        "Ucuzluk notu",
+        "Fiyatı kârına, özkaynağına ve ürettiği nakde göre öteki hisselerden ne kadar ucuz?",
+        "Üç sorunun sırası birleştirilir: her 100 liralık hisseye ne kadar kâr, ne kadar net varlık ve "
+        "ne kadar serbest nakit düşüyor? Ucuzluk tek başına iyi haber değildir; piyasa kötü giden bir "
+        "şirketi de ucuza satar.",
+    ),
+    "score_quality": (
+        "Sağlamlık notu",
+        "Şirket iyi kâr ediyor mu ve borcu taşınabilir mi?",
+        "Özkaynak kârlılığı, faaliyet marjı ve borç birlikte sıralanır (BIST'te bilanço puanı da "
+        "katılır). Yüksek not, kârlı ve az borçlu şirket demektir.",
+    ),
+    "score_growth": (
+        "Büyüme notu",
+        "Son 12 ayın satışları bir yıl öncesine göre ne kadar arttı?",
+        "BIST'te enflasyondan arındırılmış, ABD'de dolar olarak ölçülür; sonra bütün hisselerle "
+        "sıralanır. Tek seferlik satışlar ve birleşmeler bu notu geçici olarak şişirebilir.",
+    ),
+    "score_risk": (
+        "Sakinlik notu",
+        "Hissenin fiyatı öteki hisselere göre ne kadar az oynuyor?",
+        "Son 3 ayın günlük hareketlerinden hesaplanır. 100'e yakınsa hisse sakindir, 0'a yakınsa "
+        "fiyatı çok sert iner çıkar. Sakin hisse kazandırır demek değildir; daha az yıpratır demektir.",
+    ),
+    "trend": (
+        "Fiyatın yönü (trend)",
+        "Fiyat son bir yılda gerçekten yükseldi mi, düştü mü?",
+        "BIST'te enflasyon düşüldükten sonraki, ABD'de dolar olarak değişime bakarız: %10'dan fazla "
+        "artış 'yükselişte', %10'dan fazla kayıp 'düşüşte', arası 'yatay'. TL olarak artan bir hisse "
+        "enflasyonun altında kaldıysa aslında değer kaybetmiştir.",
+    ),
+    "ma200": (
+        "200 günlük ortalama",
+        "Son 200 işlem gününün (yaklaşık 10 ay) ortalama fiyatı.",
+        "Günlük iniş çıkışı süzüp uzun dönem yönünü gösterir. Fiyat ortalamanın üstündeyse hisse "
+        "uzun süredir alanların çoğunu kârda tutuyordur; altındaysa çoğu zarardadır. Ortalamaya yakın "
+        "seyreden fiyat kararsızlık işaretidir.",
+    ),
+    "beta": (
+        "Piyasaya duyarlılık (beta)",
+        "Piyasa %1 oynadığında portföyün ya da hissenin ortalama yüzde kaç oynadığı.",
+        "1,5 ise piyasa %10 düştüğünde portföyün yaklaşık %15 düşmesi beklenir; yükselişte de aynı "
+        "ölçüde hızlı çıkar. 0,5 ise piyasanın yarısı kadar oynar. Geçmiş hareketlerden hesaplanır, "
+        "zamanla değişir.",
+    ),
+    "bad_day": (
+        "Kötü bir gün",
+        "Son bir yılda her 20 işlem gününden birinde görülen kayıp.",
+        "Yaklaşık ayda bir kez kayıp bu sayıdan büyük olmuştur. En kötü gün değildir; ondan çok daha "
+        "sert günler de yaşanabilir. 'Sıradan bir kötü günde ne kaybederim?' sorusunun cevabıdır.",
+    ),
+    "effective_n": (
+        "Etkin hisse sayısı",
+        "Portföyün, eşit paylı kaç hisse kadar dağılmış olduğu.",
+        "10 hissen olsa bile paranın çoğu ikisindeyse portföyün 2-3 hisse gibi davranır. Bu sayı "
+        "payların eşit olmamasını hesaba katar; hisse sayısına yakınsa para dengeli dağılmıştır.",
+    ),
+    "stop": (
+        "Zarar-kes seviyesi",
+        "Fiyat buraya inerse zararı büyütmeden durmak için önceden belirlediğin fiyat.",
+        "Örnek: 100 TL'ye aldığın hisseye 85 TL zarar-kes koyarsan, fiyat 85'e inince uyarı görürsün "
+        "ve en kötü durumda kaybını yaklaşık %15'te sınırlamayı düşünebilirsin. Site emir vermez, "
+        "yalnızca uyarır.",
+    ),
+    "target": (
+        "Hedef fiyat",
+        "Fiyat buraya çıkınca durumu gözden geçirmek için önceden belirlediğin fiyat.",
+        "Hedefe ulaşmak satmak zorunda olduğun anlamına gelmez; 'aldığımda aklımdaki fiyat buydu, "
+        "şimdi ne değişti?' diye bakma anıdır.",
+    ),
+    "market_cap": (
+        "Piyasa değeri",
+        "Şirketin tamamını bugünkü borsa fiyatından satın almanın bedeli.",
+        "Hisse fiyatı × toplam hisse sayısı. Bir hissenin fiyatının 10 TL, ötekinin 500 TL olması "
+        "hangisinin büyük ya da pahalı olduğunu söylemez; şirketin büyüklüğü piyasa değerinden okunur.",
+    ),
+    "volume": (
+        "Günlük işlem hacmi",
+        "Bir günde o hissede ortalama ne kadarlık alım satım yapıldığı.",
+        "Hacim yüksekse istediğin anda, fiyatı bozmadan alıp satabilirsin. Hacmi düşük hissede küçük "
+        "bir satış bile fiyatı düşürebilir ve alıcı bulmak zorlaşır.",
+    ),
+    "net_debt": (
+        "Net borç",
+        "Şirketin finansal borcundan kasasındaki para çıkınca kalan.",
+        "Eksi ise kasasındaki para borcundan fazladır. Borcun büyüklüğünü tek başına değil, şirketin "
+        "özkaynağına ve kârına göre okumak gerekir.",
+    ),
+    "ev_ebit": (
+        "Firma değeri / esas faaliyet kârı",
+        "Şirketi borcuyla birlikte almanın bedeli, asıl işinden bir yılda kazandığının kaç katı?",
+        "F/K'ya benzer ama borcu da hesaba katar ve faiz, kur farkı gibi iş dışı kalemlerden "
+        "etkilenmez. Borcu çok farklı iki şirketi kıyaslamak için F/K'dan daha adildir.",
+    ),
+    "fcf": (
+        "Serbest nakit",
+        "Şirketin işinden giren nakitten, makine ve bina yatırımları çıkınca kalan para.",
+        "Kâr kâğıt üzerinde bir hesaptır, serbest nakit ise gerçekten kasada kalan paradır; temettü, "
+        "borç ödeme ve pay geri alımı bununla yapılır. 'Serbest nakit getirisi' bu paranın piyasa "
+        "değerine oranıdır.",
+    ),
+    "dividend": (
+        "Temettü (kâr payı)",
+        "Şirketin kârından ortaklarına dağıttığı nakit.",
+        "Temettü verimi %4 ise, 100 liralık hisse yılda 4 lira nakit ödemiştir. Ödeme günü hisse fiyatı "
+        "dağıtılan tutar kadar düşer; bu yüzden temettü 'bedava para' değildir. Dağıtmayan şirket "
+        "kötü demek değildir: parayı büyümek için içeride tutuyor olabilir. BIST'te temettü düzenini "
+        "Borsa İstanbul'un temettü endekslerinden okuyoruz (son 3, 5 ve 10 yılda nakit dağıtanlar).",
+    ),
+    "sector": (
+        "Sektör (iş kolu)",
+        "Şirketin asıl işi; kıyaslama yalnızca aynı işi yapanlar arasında anlamlıdır.",
+        "Bankanın ucuzluğu ile teknoloji şirketinin ucuzluğu aynı sayılarla ölçülmez: bankalar "
+        "genelde kârının birkaç katına, yazılım şirketleri çok daha yükseğe satılır. BIST'te sektörü "
+        "Borsa İstanbul'un sektör endekslerinden, ABD'de S&P 500 ve Nasdaq-100 listelerinden okuyoruz.",
+    ),
+    "participation": (
+        "Katılım esaslarına uygun",
+        "Faizsiz finans ilkelerine uygun sayılan şirketler listesinde.",
+        "Liste Borsa İstanbul'un BIST Katılım Tüm endeksinden gelir: şirketin işi ile faizli borç ve "
+        "gelirinin payı belirli ölçütlere göre incelenir. Liste dönem dönem güncellenir. Uygunluk "
+        "şirketin ucuz, kârlı ya da güvenli olduğu anlamına gelmez.",
+    ),
+    "sales_growth": (
+        "Satış büyümesi",
+        "Şirketin son 12 aydaki satışı, bir önceki 12 aya göre ne kadar arttı?",
+        "BIST'te enflasyon düşülerek bakılır: satış TL olarak %50 artmış ama enflasyon da %50 ise "
+        "şirket aslında aynı miktarda mal satıyordur. ABD'de dolar olarak ölçülür. Bankalarda satış "
+        "yerine faaliyet geliri kullanılır.",
+    ),
+    "revenue": (
+        "Satış (hasılat)",
+        "Şirketin mal ve hizmet satarak kazandığı para; henüz hiçbir gider düşülmemiş.",
+        "Kâr değildir. 100 TL satıp 95 TL harcayan şirketin satışı 100, kârı 5 TL'dir.",
+    ),
+    "net_income": (
+        "Net kâr",
+        "Bütün giderler, faiz ve vergi çıktıktan sonra ortaklara kalan.",
+        "Tek bir çeyreğin kârı yanıltabilir (bina satışı, kur farkı gibi bir kerelik kalemler). Bu "
+        "yüzden sitede son 12 ayın toplamına bakılır.",
+    ),
+    "op_profit": (
+        "Esas faaliyet kârı",
+        "Şirketin asıl işinden kazandığı kâr; faiz ve vergi hesaba katılmadan.",
+        "Fırının ekmek satarak kazandığıdır; dükkânı satarak kazandığı değil. İşin kendisinin iyi gidip "
+        "gitmediğini net kârdan daha temiz gösterir.",
+    ),
+    "equity": (
+        "Özkaynak",
+        "Şirketin varlıklarından borçları çıkınca ortaklara kalan.",
+        "Evinin değeri 5 milyon, kredi borcu 2 milyon ise senin özkaynağın 3 milyondur; şirkette de "
+        "aynıdır. Eksiye düşmesi borcun varlıkları aştığını gösterir ve ciddi bir uyarıdır.",
+    ),
+    "cfo": (
+        "Faaliyet nakit akışı",
+        "Şirketin işinden kasasına gerçekten giren net para.",
+        "Kâr yazıp nakit üretemeyen şirket, sattığı malın parasını toplayamıyor olabilir. Uzun süre "
+        "kârın altında kalan nakit akışı dikkat ister.",
+    ),
+    "log": (
+        "Logaritmik ölçek",
+        "Grafikte eşit yüzde değişimlerin eşit yükseklikte görünmesi.",
+        "Normal ölçekte 10 TL'den 20 TL'ye çıkış küçücük, 100 TL'den 200 TL'ye çıkış kocaman görünür; "
+        "oysa ikisi de %100'dür. Uzun yılları kıyaslarken logaritmik ölçek daha dürüsttür.",
+    ),
+    "real_rate": (
+        "Reel faiz",
+        "Faizden enflasyon çıkınca kalan: para gerçekten değer kazanıyor mu?",
+        "Faiz %40, enflasyon %45 ise reel faiz eksidir: bankadaki paran artar ama alabildiğin şey "
+        "azalır. Artıysa parayı faizde tutmak enflasyonu yeniyor demektir.",
+    ),
+    "tlref": (
+        "Para piyasası faizi (TLREF)",
+        "Bankaların birbirine gecelik borç verirken uyguladığı faizin göstergesi.",
+        "Kısa vadeli TL mevduat ve para piyasası fonlarının getirisine yakındır. Hisse, altın ya da "
+        "doların faizi yenip yenmediğini görmek için kıyas olarak kullanılır.",
+    ),
+    "kfe": (
+        "Konut fiyat endeksi (KFE)",
+        "Merkez Bankası'nın, aynı özellikteki evlerin fiyatını izlediği ölçü.",
+        "Kredi başvurularındaki ekspertiz değerlerinden hesaplanır ve evlerin büyüyüp yenilenmesinden "
+        "arındırılır. İlan fiyatı değildir; ilan fiyatları genelde daha yüksektir.",
+    ),
+    "rent_yield": (
+        "Yıllık kira getirisi",
+        "Evin bir yıllık kirası, fiyatının yüzde kaçı?",
+        "3 milyonluk evin aylık kirası 15 bin TL ise yılda 180 bin TL eder: %6. Aidat, vergi, tamir ve "
+        "boş geçen aylar düşülmemiştir; elde kalan daha azdır.",
+    ),
+    "payback": (
+        "Kirayla geri dönüş süresi",
+        "Evin fiyatı, bugünkü kirayla kaç yılda çıkar?",
+        "Fiyat ÷ yıllık kira. Kira ve fiyatlar değişeceği için kesin bir süre değil, ucuzluk "
+        "ölçüsüdür: süre uzadıkça ev kirasına göre pahalıdır.",
+    ),
+    "kasko": (
+        "Kasko değeri",
+        "Sigorta şirketlerinin bir aracın değeri için kullandığı liste fiyatı.",
+        "Türkiye Sigorta Birliği her ay yayımlar. İkinci el piyasasındaki pazarlık fiyatı değildir ama "
+        "aynı modelin aydan aya nasıl değiştiğini izlemek için tutarlı bir ölçüdür.",
+    ),
+    "hit": (
+        "Haklı çıkma oranı",
+        "Geçmişte bu sinyal verildiğinde, sonrasının yüzde kaçında söylediği yön doğru çıktı?",
+        "%50 yazı tura demektir. Oranın yüksek olması yetmez: haklı olduğunda az kazandırıp yanıldığında "
+        "çok kaybettiren bir kural yine zarar ettirir. Bu yüzden yanındaki ortalama farka da bak.",
+    ),
+    "excess": (
+        "Piyasaya göre fark",
+        "Sinyalden sonraki getirinin, aynı sürede piyasanın genelinden ne kadar iyi ya da kötü olduğu.",
+        "Borsa %10 yükselirken %12 kazandıran bir sinyalin farkı +2 puandır. Eksi fark, hiç uğraşmadan "
+        "piyasanın tamamını almanın daha iyi sonuç verdiğini gösterir.",
+    ),
 }
+
+# Sayıyı görünce ilk sorulan şey: yüksek olması iyi mi, kötü mü?
+READ: dict[str, str] = {
+    "reel": "Artı ise paranın alım gücü artmış, eksi ise azalmış demektir. Bakılacak asıl sayı budur.",
+    "nominal": "Tek başına bakma: enflasyon bundan yüksekse artı görünse de kaybettirmiştir.",
+    "usd": "Artı ise yatırım dolardan daha çok kazandırmış, eksi ise daha az kazandırmış demektir.",
+    "tufe": "Yatırımının getirisi bunun altındaysa paran eriyordur.",
+    "cagr": "Yüksek olması iyidir; enflasyon sonrası haline bak.",
+    "vol": "Düşük = sakin, yüksek = fiyatı sert iner çıkar. %20 civarı sakin, %50 üstü çok oynaktır.",
+    "max_dd": "Sıfıra yakın olması iyidir. −%50, bir ara parasının yarısını kaybedenler oldu demektir.",
+    "recovery": "Kısa olması iyidir.",
+    "pos_months": "%50'nin üstü iyi; ama kazandıran ayların ne kadar kazandırdığı da önemlidir.",
+    "pe": "Düşük = kârına göre ucuz, yüksek = pahalı. Yalnızca aynı sektördeki şirketlerle kıyasla.",
+    "pb": "Düşük = net varlığına göre ucuz, yüksek = pahalı.",
+    "roe": "Yüksek olması iyidir: şirket ortaklarının parasını iyi çalıştırıyordur.",
+    "op_margin": "Yüksek olması iyidir. Market gibi işlerde doğal olarak düşüktür.",
+    "debt_to_equity": "Düşük olması güvenlidir. 1'in üstü borç yükünün ağırlaştığını gösterir. Eksi "
+    "ise şirketin nakdi borcundan fazladır.",
+    "momentum": "Yüksek = son bir yılda güçlü yükselmiş. Yükselen her zaman yükselmeye devam etmez.",
+    "scores": "100'e yakın olması iyidir; 50 ortadaki hissedir.",
+    "note": "100'e yakın olması iyidir; 50 ortadaki hissedir.",
+    "score_value": "100'e yakınsa ucuz, 0'a yakınsa pahalı taraftadır.",
+    "score_quality": "100'e yakınsa kârlı ve az borçlu, 0'a yakınsa zayıf taraftadır.",
+    "score_growth": "100'e yakınsa satışları öteki şirketlerden hızlı büyüyordur.",
+    "score_risk": "100'e yakınsa sakin, 0'a yakınsa çok oynaktır.",
+    "fscore": "7-9 güçlenen, 4-6 karışık, 0-3 zayıflayan bilanço.",
+    "trend": "Yükselişte olması geçmişi anlatır, devam edeceğinin garantisi değildir.",
+    "ma200": "Fiyat üstündeyse uzun dönem yönü yukarı, altındaysa aşağı sayılır.",
+    "beta": "1'in üstü piyasadan sert, altı piyasadan sakin demektir.",
+    "bad_day": "Sıfıra yakın olması iyidir.",
+    "effective_n": "Yüksek olması iyidir; 4'ün altı, birkaç hisseye çok bağlı olduğunu gösterir.",
+    "liquid": "Kolay alınıp satılan hisseyi tercih etmek, acele çıkman gerektiğinde işini kolaylaştırır.",
+    "volume": "Yüksek olması iyidir: kolay alınır, kolay satılır.",
+    "net_debt": "Düşük ya da eksi olması güvenlidir.",
+    "ev_ebit": "Düşük = ucuz, yüksek = pahalı; aynı sektörde kıyasla.",
+    "fcf": "Artı ve yüksek olması iyidir.",
+    "dividend": "Çok yüksek verim her zaman iyi değildir; fiyatı sert düşen hissede de verim yüksek "
+    "görünür.",
+    "sales_growth": "Artı olması iyidir; enflasyon sonrası sıfırın altı, işin küçüldüğünü gösterir.",
+    "net_income": "Artı ve büyüyor olması iyidir.",
+    "op_profit": "Artı ve büyüyor olması iyidir.",
+    "equity": "Büyümesi iyi, eksiye düşmesi ciddi uyarıdır.",
+    "cfo": "Artı ve net kâra yakın ya da üstünde olması iyidir.",
+    "real_rate": "Artı = faiz enflasyonu yeniyor, eksi = yenemiyor.",
+    "rent_yield": "Yüksekse ev kirasına göre ucuz, düşükse pahalıdır.",
+    "payback": "Kısa olması ucuz, uzun olması pahalı demektir. 15-20 yıl Türkiye'de sık görülür.",
+    "hit": "%50'nin belirgin üstünde olması iyidir.",
+    "excess": "Artı = piyasadan iyi, eksi = piyasadan kötü.",
+    "relative": "Hissenin çizgisi üstteyse piyasayı yenmiştir.",
+    "xirr": "Aynı dönemin enflasyonundan yüksekse gerçekten kazandırmıştır.",
+    "turnover": "Düşük olması iyidir: daha az komisyon ödenir.",
+    "abnormal": "Fark büyükse hareketin nedeni büyük olasılıkla şirkete özgüdür.",
+}
+
+# Rehber sayfasının bölümleri: (kimlik, başlık, terimler). Her terim tam bir bölümde yer alır.
+GROUPS: list[tuple[str, str, list[str]]] = [
+    (
+        "once",
+        "Önce bunları bil",
+        ["reel", "note", "pe", "roe", "debt_to_equity", "trend", "vol", "max_dd", "dividend"],
+    ),
+    ("temel", "TL, enflasyon ve dolar", ["nominal", "usd", "tufe", "real_rate", "tlref"]),
+    (
+        "radar",
+        "Notlar nasıl veriliyor?",
+        [
+            "scores",
+            "score_value",
+            "score_quality",
+            "score_growth",
+            "momentum",
+            "score_risk",
+            "liquid",
+        ],
+    ),
+    (
+        "deger",
+        "Şirketi tanımak",
+        [
+            "sector",
+            "market_cap",
+            "volume",
+            "pb",
+            "ev_ebit",
+            "sales_growth",
+            "op_margin",
+            "fscore",
+            "participation",
+        ],
+    ),
+    (
+        "bilanco",
+        "Bilançodaki kalemler",
+        ["revenue", "op_profit", "net_income", "equity", "net_debt", "cfo", "fcf"],
+    ),
+    (
+        "risk",
+        "Risk ve getiri",
+        [
+            "cagr",
+            "recovery",
+            "pos_months",
+            "drawdown",
+            "beta",
+            "bad_day",
+            "effective_n",
+            "after_1y",
+        ],
+    ),
+    (
+        "grafik",
+        "Grafikleri okumak",
+        ["adjusted", "ma200", "crisis", "market", "relative", "log"],
+    ),
+    ("portfoy", "Portföy kuralların", ["stop", "target"]),
+    (
+        "gecmis",
+        "Geçmişe bakmak",
+        ["whatif", "xirr", "rolling", "abnormal", "backtest", "hit", "excess", "turnover"],
+    ),
+    ("ev", "Ev ve otomobil", ["kfe", "rent_yield", "payback", "kasko"]),
+    ("haber", "Haberler ve veri", ["kap", "sec", "delayed"]),
+]
 
 
 def short(key: str) -> str:
     t = TERMS.get(key)
     return t[1] if t else ""
+
+
+def as_json() -> dict[str, dict[str, str]]:
+    """Açıklama kutucuğunun okuduğu sözlük (/terimler.json): başlık, kısa, nasıl okunur, ayrıntı."""
+    return {
+        k: {"t": title, "s": brief, "r": READ.get(k, ""), "l": detail}
+        for k, (title, brief, detail) in TERMS.items()
+    }

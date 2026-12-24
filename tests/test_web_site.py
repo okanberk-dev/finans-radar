@@ -548,10 +548,10 @@ def test_new_pipeline_columns_appear_only_when_present(client, scratch_site, sit
 
     assert "F-skoru" in client.get("/bist").text
     page = client.get(f"/bist/{bist[0]['symbol']}").text
-    assert "Piotroski F-skoru" in page and "8 / 9" in page
+    assert "Bilanço puanı (Piotroski F-skoru)</a>" in page and "8 / 9" in page
     assert "7<small" in page  # rapor geçmişi tablosunda dönem dönem
     other = client.get(f"/bist/{bist[1]['symbol']}").text
-    assert "Piotroski F-skoru</abbr>" not in other
+    assert "Bilanço puanı (Piotroski F-skoru)</a>" not in other
     us_page = client.get("/abd").text
     assert "Satış büyümesi" in us_page and "Büyüme" in us_page
     assert "Satış büyümesi (12 ay, $)" in client.get(f"/abd/{us[3]['ticker']}").text
@@ -812,7 +812,8 @@ def test_insights_from_synthetic_data(site):
     from app import insights
 
     groups = insights.build()
-    keys = [g["key"] for g in groups]
+    # Sentetik fiyatlar sabit bir günde biter; takvim ilerleyince "güncel değil" uyarısı eklenir
+    keys = [g["key"] for g in groups if g["key"] != "veri"]
     assert keys[:2] == ["para", "varlik"] and "bist" in keys and "strateji" in keys
     # TÜFE ayda %2: yıllık %26,8; politika faizi %50 -> reel faiz (1,5 / 1,268) - 1
     infl = _insight(groups, "Enflasyon")
@@ -917,7 +918,7 @@ def test_insights_cover_housing_cars_screen_and_warnings(scratch_site, site):
     assert "40 hisseden 10 tanesi" in beat["text"] and beat["tone"] == "neg"
     val = _insight(groups, "Değerleme")
     assert val["metric"] == "PD/DD 2,00" and "4 hisse defter değerinin altında" in val["text"]
-    top = _insight(groups, "BIST: skoru en yüksek beş hisse")
+    top = _insight(groups, "BIST: notu en yüksek beş hisse")
     assert [x["label"] for x in top["items"]] == ["S00", "S01", "S02", "S03", "S04"]
     assert top["items"][0]["href"] == "/bist/S00"
     house = _insight(groups, "Konut fiyatları (reel)")

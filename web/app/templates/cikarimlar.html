@@ -29,6 +29,7 @@
         <h3>{{ i.title }}</h3>
         {% if i.metric %}<b class="ins-metric {{ i.tone }}">{{ i.metric }}</b>{% endif %}
       </div>
+      {% if i.plain %}<p class="ins-plain">{{ i.plain }}</p>{% endif %}
       <p>{{ i.text }}</p>
       {% if i['items'] %}
       <ul class="ins-list">

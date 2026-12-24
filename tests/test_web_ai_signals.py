@@ -672,6 +672,8 @@ def test_main_prints_no_secret_on_error(ai_dir, monkeypatch, capsys):
             raise RuntimeError("istek başarısız: anahtar test-anahtar")
 
     monkeypatch.setattr(ai, "_client", lambda: Boom())
+    # Sentetik veri sabit bir günde biter: gerçek saatle "veri eski" deyip istemciye hiç gitmezdi
+    monkeypatch.setattr(ai, "_now", lambda: SAT)
     monkeypatch.setattr("sys.argv", ["ai_signals"])
     with pytest.raises(SystemExit):
         ai.main()

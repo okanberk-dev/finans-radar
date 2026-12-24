@@ -115,7 +115,7 @@
       {% for x in r.rows %}
         <tr class="{{ 'me' if x.main }} {{ 'base' if x.base }}">
           <td>{{ x.rank }}</td>
-          <td class="l">{% if x.main %}<b>{{ x.label }}</b>{% else %}{{ x.label }}{% endif %}{% if x.note %} <abbr class="t info" title="{{ x.note }}">i</abbr>{% endif %}</td>
+          <td class="l">{% if x.main %}<b>{{ x.label }}</b>{% else %}{{ x.label }}{% endif %}{% if x.note %} <button type="button" class="q" data-tip="{{ x.note }}" aria-label="{{ x.label }}: açıklama">?</button>{% endif %}</td>
           <td><b>{{ x.final|num(0) }} TL</b></td>
           <td class="l bar-col"><i class="valbar" style="--w:{{ '%.4f'|format(x.final / top if top else 0) }}"></i></td>
           {{ heat(x.nominal, 3.0, 0) }}{{ heat(x.real, 1.0, 0) }}{{ heat(x.usd, 1.0, 0) }}

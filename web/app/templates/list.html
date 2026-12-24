@@ -1,50 +1,73 @@
 {% extends "base.html" %}
+{% from "_macros.html" import t, q, chips, note %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 <section class="hero">
   <div>
     <h1>{{ title }}</h1>
     {% if total and total > rows|length %}
-    <p class="muted">{{ total|num(0) }} hissenin {% if query %}"{{ query }}" aramasına uyan {{ rows|length }} tanesi{% else %}sıralamadaki ilk {{ rows|length }} tanesi{% endif %} gösteriliyor. Filtre kutusuna yazıp Enter'a basınca arama bütün listede yapılır. Skorlar yalnızca likit hisseler arasında hesaplanır.</p>
+    <p class="muted">{{ total|num(0) }} hissenin {% if query %}"{{ query }}" aramasına uyan {{ rows|length }} tanesi{% elif sector %}{{ sector }} alanındaki {{ rows|length }} tanesi{% else %}sıralamadaki ilk {{ rows|length }} tanesi{% endif %} gösteriliyor. Arama kutusuna yazıp Enter'a basınca bütün listede aranır.</p>
     {% else %}
-    <p class="muted">{{ rows|length }} hisse. Başlığa tıklayarak sıralayın; filtre kutusu sembol ve ad içinde arar. Skorlar yalnızca likit hisseler arasında hesaplanır.</p>
+    <p class="muted">{{ rows|length }} hisse, genel notu en yüksek olandan başlayarak. Sütun başlığına dokununca sıralama değişir.</p>
     {% endif %}
-    {% if live %}<p class="muted small">Kapanışın altındaki küçük fiyat seans içidir (Tiingo IEX, New York saati); izlenen hisseler: portföy, Radar ve listenin başı.</p>{% endif %}
   </div>
 </section>
 <section class="card">
   <div class="toolbar">
     {% if total is defined %}<form method="get" class="inline-search">{% endif %}
-    <input class="filter" data-target="screen" name="q" placeholder="Filtrele: sembol veya şirket" value="{{ request.query_params.get('q', '') }}">
+    <input class="filter" data-target="screen" name="q" placeholder="Ara: sembol ya da şirket" aria-label="Sembol ya da şirket ara" value="{{ request.query_params.get('q', '') }}">
+    {% if sectors %}
+    <select {% if total is defined %}name="sektor" data-submit{% else %}data-pick="sector" data-target="screen"{% endif %} aria-label="Sektöre göre süz">
+      <option value="">Bütün sektörler</option>
+      {% for name, n in sectors %}<option value="{{ name }}"{% if name == sector %} selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}
+    </select>
+    {% endif %}
     {% if total is defined %}</form>{% endif %}
-    <label><input type="checkbox" class="only-liquid" data-target="screen" checked> Yalnızca likit</label>
-    {% if market == 'bist' %}<label><input type="checkbox" class="only-xu100" data-target="screen"> Yalnızca BIST 100</label>{% endif %}
+    <span class="checks">
+      <span><label><input type="checkbox" data-only="liquid" data-target="screen" checked> Kolay alınıp satılanlar</label>{{ q('liquid') }}</span>
+      {% if market == 'bist' %}<span><label><input type="checkbox" data-only="xu100" data-target="screen"> BIST 100</label></span>
+      {% if rows and rows[0].dividend is defined %}
+      <span><label><input type="checkbox" data-only="dividend" data-target="screen"> Temettü dağıtanlar</label>{{ q('dividend') }}</span>
+      <span><label><input type="checkbox" data-only="katilim" data-target="screen"> Katılıma uygun</label>{{ q('participation') }}</span>
+      {% endif %}{% endif %}
+    </span>
+    <span class="toolbar-end">
+      <span class="count" data-count data-target="screen" aria-live="polite">{{ rows|length }} hisse</span>
+      <span class="seg" role="group" aria-label="Görünüm" data-mode-for="screen">
+        <button type="button" class="on" data-mode="simple" aria-pressed="true">Sade</button>
+        <button type="button" data-mode="full" aria-pressed="false">Bütün sayılar</button>
+      </span>
+    </span>
   </div>
   <div class="table-wrap tall">
-  <table class="data sortable" id="screen">
+  <table class="data sortable simple" id="screen" data-limit="40">
     <thead><tr>
-      {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}"{% if COL_TERMS.get(key) %} title="{{ term(COL_TERMS[key]) }}"{% endif %}>{{ label }}</th>{% endfor %}
+      {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}" class="{{ 'l' if kind in ('text', 'sym') }}{{ ' x' if key not in SIMPLE_COLS }}{{ ' p' if key == 'close' }}">{{ label }}{% if COL_TERMS.get(key) %}{{ q(COL_TERMS[key]) }}{% endif %}</th>{% endfor %}
     </tr></thead>
     <tbody>
     {% for r in rows %}
       {% set sym = r.symbol if market == 'bist' else r.ticker %}
-      <tr data-liquid="{{ 1 if r.liquid else 0 }}" data-xu100="{{ 1 if r.xu100 else 0 }}" data-search="{{ sym }} {{ (r.name or '')|lower }}">
+      <tr data-liquid="{{ 1 if r.liquid else 0 }}" data-xu100="{{ 1 if r.xu100 else 0 }}" data-dividend="{{ 1 if r.dividend else 0 }}" data-katilim="{{ 1 if r.katilim else 0 }}" data-sector="{{ r.sector or '' }}" data-search="{{ sym }} {{ (r.name or '')|lower }}">
       {% for key, label, kind in cols %}
         {% set v = r[key] %}
-        {% if kind == 'sym' %}<td><a class="sym" href="{{ link_prefix }}{{ sym }}">{{ sym }}</a></td>
-        {% elif kind == 'text' %}<td class="name">{{ v or '' }}</td>
-        {% elif kind == 'int' %}<td data-v="{{ v if v is not none else '' }}">{{ v if v is not none else '–' }}</td>
-        {% elif kind == 'score' %}<td data-v="{{ v if v is not none else '' }}"><span class="score" style="--s:{{ v or 0 }}">{{ v|num(2) }}</span></td>
-        {% elif kind == 'pct' %}<td data-v="{{ v if v is not none else '' }}" class="{{ v|sign }}">{{ v|pct }}</td>
-        {% elif kind == 'big' %}<td data-v="{{ v if v is not none else '' }}">{{ v|big }}</td>
-        {% elif kind == 'num1' %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(1) }}</td>
-        {% elif key == 'close' and live and live.get(sym) %}{% set lq = live.get(sym) %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(2) }}<small class="live" title="Seans içi fiyat (Tiingo IEX)">{{ lq.last|num(2) }} · {{ lq.time_ny }} NY{% if lq.chg is not none %} <span class="{{ lq.chg|sign }}">{{ lq.chg|pct }}</span>{% endif %}</small></td>
-        {% else %}<td data-v="{{ v if v is not none else '' }}">{{ v|num(2) }}</td>{% endif %}
+        {% set x = ' x' if key not in SIMPLE_COLS else ' p' if key == 'close' else '' %}
+        {% set dv = v if v is not none else '' %}
+        {% if kind == 'sym' %}<td class="who"><a class="sym" href="{{ link_prefix }}{{ sym }}">{{ sym }}</a><span class="only-simple"><span class="co">{{ r.name or '' }}<span class="only-phone"> · {{ r.close|num(2) }} {{ 'TL' if market == 'bist' else '$' }}</span></span>{{ chips(r.chips) }}</span></td>
+        {% elif kind == 'text' %}<td class="name{{ x }}">{{ v or '' }}</td>
+        {% elif kind == 'int' %}<td data-v="{{ dv }}" class="{{ x }}">{{ v if v is not none else '–' }}</td>
+        {% elif kind == 'score' %}<td data-v="{{ dv }}" class="{{ x }}">{{ note(v) }}</td>
+        {% elif kind == 'pct' %}<td data-v="{{ dv }}" class="{{ v|sign }}{{ x }}">{{ v|pct }}</td>
+        {% elif kind == 'big' %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|big }}</td>
+        {% elif kind == 'num1' %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(1) }}</td>
+        {% elif key == 'close' and live and live.get(sym) %}{% set lq = live.get(sym) %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(2) }}<small class="live" title="Borsa açıkken alınan fiyat (Tiingo IEX, New York saati). Üstteki sayı son kapanıştır.">{{ lq.last|num(2) }} · {{ lq.time_ny }} NY{% if lq.chg is not none %} <span class="{{ lq.chg|sign }}">{{ lq.chg|pct }}</span>{% endif %}</small></td>
+        {% else %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(2) }}</td>{% endif %}
       {% endfor %}
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
+  <button type="button" class="btn sm more-btn" data-more-rows="screen" hidden></button>
+  <p class="small muted" style="margin-top:12px">Renkli noktalar hissenin dikkat çeken yanlarıdır: yeşil iyi, sarı dikkat, kırmızı zayıf. Öteki hisselerle kıyaslanarak çıkarılır; tarama sinyalidir, al-sat önerisi değildir.</p>
 </section>
 {% endblock %}

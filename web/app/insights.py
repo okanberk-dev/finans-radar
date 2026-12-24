@@ -57,6 +57,7 @@ class Insight:
     basis: str = ""
     link: str | None = None
     items: list[dict[str, Any]] = field(default_factory=list)
+    plain: str = ""  # aynı gözlem tek cümlede ve günlük dille; ana sayfada yalnızca bu görünür
 
 
 # ------------------------------------------------------------------ biçim
@@ -199,6 +200,7 @@ def inflation() -> list[Insight]:
             tone="neutral",
             basis=f"TÜFE, {ay(d)} (resmî)",
             link="/varliklar",
+            plain=f"Bir yıl önce 100 TL olan alışveriş bugün {num(100 * (1 + now), 0)} TL.",
         )
     ]
     out += real_rate(now, run3, d)
@@ -238,6 +240,11 @@ def real_rate(cpi_yoy: float, run3: float, cpi_month: date) -> list[Insight]:
             tone=_tone(real),
             basis=f"TCMB politika faizi, TÜFE {ay(cpi_month)}",
             link="/senaryo",
+            plain=(
+                "Faiz enflasyonun üstünde: parasını faizde tutan şu an alım gücü kazanıyor."
+                if real > 0
+                else "Faiz enflasyonun altında: parasını faizde tutan alım gücü kaybediyor."
+            ),
         )
     ]
 
@@ -277,6 +284,13 @@ def dollar() -> list[Insight]:
                 tone=_tone(real),
                 basis=f"TCMB gösterge kuru, {gun(last_d)}",
                 link="/senaryo?v=usd",
+                plain=(
+                    f"Dolar {span} {pct(chg, 0)} arttı ama fiyatlar {pct(cpi_chg, 0)} arttı: "
+                    "dolar tutan geride kaldı."
+                    if real < 0
+                    else f"Dolar {span} {pct(chg, 0)}, fiyatlar {pct(cpi_chg, 0)} arttı: "
+                    "dolar tutan öne geçti."
+                ),
             )
         )
     return out
@@ -323,6 +337,10 @@ def assets() -> list[Insight]:
                     }
                     for r in rows
                 ],
+                plain=(
+                    f"{label}da {len(rows)} seçenekten {len(beat)} tanesi enflasyonu yendi. "
+                    f"En iyisi {best['asset']}."
+                ),
             )
         )
     return out
@@ -353,7 +371,7 @@ def _market(group: str, table: str, name: str, link: str, usd_based: bool) -> li
     dd_real = _drawdown(real)
     dd_usd = _drawdown(dollar_pts)
     if _ok(r_real) or _ok(r_usd):
-        text = f"{name} son 12 ayda reel TL bazında {pct(r_real, sign=True)}, dolar bazında {pct(r_usd, sign=True)}."
+        text = f"{name} son 12 ayda enflasyon sonrası {pct(r_real, sign=True)}, dolar bazında {pct(r_usd, sign=True)}."
         out.append(
             Insight(
                 group,
@@ -363,6 +381,12 @@ def _market(group: str, table: str, name: str, link: str, usd_based: bool) -> li
                 tone=_tone(r_real),
                 basis=f"Eşit ağırlıklı vekil endeks, {gun(last_d)}",
                 link=link,
+                plain=(
+                    f"{name.split(' (')[0]} son bir yılda enflasyonun "
+                    f"{'üstünde kazandırdı' if r_real > 0 else 'altında kaldı'}."
+                    if _ok(r_real)
+                    else ""
+                ),
             )
         )
     if dd_real:
@@ -386,6 +410,12 @@ def _market(group: str, table: str, name: str, link: str, usd_based: bool) -> li
                 tone="neg" if gap < -0.2 else "neutral",
                 basis="Satın alma gücüyle (bugünün TL'si) ve dolarla ölçülen değer",
                 link=link,
+                plain=(
+                    f"Enflasyon hesaba katılınca {name.split(' (')[0]} {ay(peak)} ayındaki en iyi "
+                    f"gününden {pct(abs(gap), 0)} aşağıda."
+                    if gap < -0.0005
+                    else f"Enflasyon hesaba katılsa bile {name.split(' (')[0]} en yüksek noktasında."
+                ),
             )
         )
     return out
@@ -428,6 +458,10 @@ def bist_breadth() -> list[Insight]:
                     tone="pos" if share >= 0.6 else "neg" if share <= 0.4 else "neutral",
                     basis="Düzeltilmiş kapanış, 200 işlem günü ortalaması",
                     link="/bist",
+                    plain=(
+                        f"Borsa İstanbul'da her 10 hisseden yaklaşık {round(share * 10)} tanesi "
+                        "yükseliş yönünde."
+                    ),
                 )
             )
     if {"ret_12m", "liquid", "trade_date"} <= cols:
@@ -452,6 +486,10 @@ def bist_breadth() -> list[Insight]:
                         tone="pos" if share >= 0.5 else "neg",
                         basis=f"BIST bülteni, {gun(last['d'])}",
                         link="/bist",
+                        plain=(
+                            f"Son bir yılda her 10 BIST hissesinden yaklaşık {round(share * 10)} "
+                            "tanesi enflasyondan fazla kazandırdı."
+                        ),
                     )
                 )
     return out
@@ -485,6 +523,11 @@ def bist_valuation() -> list[Insight]:
             tone="neutral",
             basis=f"{r['n_pb']} likit hisse, son KAP raporları",
             link="/bist",
+            plain=(
+                f"Ortadaki BIST hissesi, bir yıllık kârının {num(r['pe'], 0)} katına satılıyor."
+                if _ok(r["pe"]) and r["n_pe"] >= 20
+                else ""
+            ),
         )
     ]
 
@@ -503,8 +546,8 @@ def screen() -> list[Insight]:
         out.append(
             Insight(
                 "tarama",
-                f"{label}: skoru en yüksek beş hisse",
-                "Değer, kalite, büyüme, momentum ve risk sıralarının ağırlıklı ortalaması. "
+                f"{label}: notu en yüksek beş hisse",
+                "Ucuzluk, sağlamlık, büyüme, gidişat ve sakinlik sıralarının ağırlıklı ortalaması. "
                 "Bir başlangıç listesidir: her birinin bilançosu ve haberleri ayrıca okunmalı.",
                 tone="neutral",
                 basis="Tarama skoru (ADR-010)",
@@ -555,6 +598,10 @@ def housing() -> list[Insight]:
                     tone=_tone(tr["chg_12m_real"]),
                     basis=f"TCMB Konut Fiyat Endeksi, {ay(tr['month'])}",
                     link="/konut",
+                    plain=(
+                        "Ev fiyatları son bir yılda enflasyondan "
+                        f"{'fazla' if tr['chg_12m_real'] > 0 else 'az'} arttı."
+                    ),
                 )
             )
     if db.has("konut_il") and {"gross_yield", "payback_years"} <= db.columns("konut_il"):
@@ -574,6 +621,7 @@ def housing() -> list[Insight]:
                     tone="neutral",
                     basis=f"TCMB birim fiyat ve kira verileri, {ay(tr['month'])}",
                     link="/konut",
+                    plain=f"Bir ev, fiyatını kirayla yaklaşık {num(tr['payback_years'], 0)} yılda çıkarıyor.",
                 )
             )
     return out
@@ -613,6 +661,10 @@ def cars() -> list[Insight]:
                         tone=_tone(real),
                         basis=f"TSB kasko değer listesi, {ay(last_d)}",
                         link="/otomobil",
+                        plain=(
+                            "İkinci el araçlar son bir yılda enflasyondan "
+                            f"{'fazla' if real >= 0 else 'az'} arttı."
+                        ),
                     )
                 )
     if db.has("kasko_brand_retention"):
@@ -709,6 +761,7 @@ def data_warnings(today: date | None = None) -> list[Insight]:
                 "sayfasında görebilirsiniz.",
                 tone="warn",
                 link="/veri",
+                plain=f"Fiyatlar {worst['days_old']} gün önceki güne ait; veri akışı gecikmiş.",
             )
         )
     fund = rows.get("kap_fundamentals")
@@ -719,11 +772,15 @@ def data_warnings(today: date | None = None) -> list[Insight]:
             Insight(
                 "veri",
                 "BIST bilançoları eksik",
-                f"{listed} hisseden yalnızca {have} tanesinin KAP bilançosu var. Değer, kalite ve "
-                "büyüme skorları bilançosu olmayan hisselerde nötr kabul edilir; KAP geçmişi gece "
+                f"{listed} hisseden yalnızca {have} tanesinin KAP bilançosu var. Ucuzluk, sağlamlık ve "
+                "büyüme notları bilançosu olmayan hisselerde nötr kabul edilir; KAP geçmişi gece "
                 "kademeli olarak dolduruluyor.",
                 tone="warn",
                 link="/veri",
+                plain=(
+                    f"{listed} BIST hissesinin {have} tanesinde bilanço var; ötekilerin notu eksik "
+                    "bilgiyle hesaplanıyor. Geceleri tamamlanıyor."
+                ),
             )
         )
     if db.has("bist_prices") and not db.has("kap_news"):

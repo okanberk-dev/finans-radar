@@ -1,46 +1,40 @@
 {% extends "base.html" %}
 {% block title %}Rehber{% endblock %}
 {% block content %}
-{% set groups = [
-  ('temel', 'Nominal, reel, dolar', ['nominal', 'reel', 'usd', 'tufe']),
-  ('grafik', 'Grafikleri okumak', ['adjusted', 'drawdown', 'crisis', 'market', 'relative']),
-  ('risk', 'Risk ve getiri ölçüleri', ['cagr', 'vol', 'max_dd', 'recovery', 'pos_months', 'after_1y']),
-  ('deger', 'Şirketi değerlemek', ['pe', 'pb', 'roe', 'op_margin', 'debt_to_equity', 'fscore']),
-  ('radar', 'Radar skorları', ['scores', 'momentum', 'liquid']),
-  ('gecmis', 'Geçmişe bakmak', ['whatif', 'xirr', 'rolling', 'abnormal', 'backtest', 'turnover']),
-  ('haber', 'Haberler ve veri', ['kap', 'sec', 'delayed']),
-] %}
 <section class="page-head">
   <div>
     <h1>Kavramlar rehberi</h1>
-    <p class="lede">Bu sitedeki her sayının ne anlama geldiği, finans bilgisi gerektirmeden. En önemli fikir ilk bölümde: TL'nin değeri sürekli değiştiği için bir getiriye her zaman üç ayrı gözle bakıyoruz.</p>
+    <p class="lede">Sitedeki her sayının ne anlama geldiği, günlük dille. Hepsini okuman gerekmez: ilk bölümdeki {{ TERM_GROUPS[0][2]|length }} kavram sitenin büyük bölümünü anlamana yeter.</p>
+    <input class="guide-search" type="search" data-guide-search placeholder="Kavram ara: F/K, temettü, faiz…" aria-label="Kavram ara">
   </div>
 </section>
 
 <div class="guide">
   <nav aria-label="Rehber bölümleri">
-    {% for id, title, keys in groups %}<a href="#{{ id }}">{{ title }}</a>{% endfor %}
+    {% for id, title, keys in TERM_GROUPS %}<a href="#{{ id }}">{{ title }}</a>{% endfor %}
   </nav>
   <article>
-    {% for id, title, keys in groups %}
+    <p class="empty" data-guide-none hidden>Bu aramaya uyan kavram yok.</p>
+    {% for id, title, keys in TERM_GROUPS %}
     <section id="{{ id }}">
       <h2>{{ title }}</h2>
       {% if id == 'temel' %}
-        <p style="margin:10px 0 18px">Bir yatırımın "ne kadar kazandırdığı" sorusunun tek cevabı yoktur. Türkiye gibi enflasyonun yüksek, kurun oynak olduğu bir ülkede aynı hisse TL olarak ikiye katlanırken dolar bazında yerinde sayabilir, enflasyona göre ise kaybettirebilir. Sitedeki grafiklerde "Nominal TL", "Reel TL" ve "Dolar" düğmeleri bu üç gözü temsil eder.</p>
+        <p style="margin:10px 0 18px">Bir yatırımın ne kadar kazandırdığının tek cevabı yoktur. Aynı hisse TL olarak ikiye katlanırken dolar olarak yerinde sayabilir, enflasyon düşülünce ise kaybettirmiş olabilir. Grafiklerdeki "TL", "Enflasyon sonrası" ve "Dolar" düğmeleri bu üç gözdür.</p>
         <div class="panel" id="realcalc" style="margin-bottom:22px">
-          <h3 style="margin-bottom:12px">Kendiniz deneyin: reel getiri hesaplayıcı</h3>
+          <h3 style="margin-bottom:12px">Kendin dene: enflasyon düşülünce ne kalıyor?</h3>
           <div class="calc">
-            <label>Yatırımınızın TL getirisi (%)<input name="nom" inputmode="decimal" value="50"></label>
+            <label>Yatırımının TL getirisi (%)<input name="nom" inputmode="decimal" value="50"></label>
             <label>Aynı dönemde enflasyon (%)<input name="inf" inputmode="decimal" value="60"></label>
-            <div><span class="small muted">Reel getiri</span><br><output>–</output></div>
+            <div><span class="small muted">Enflasyon sonrası</span><br><output>–</output></div>
             <p class="verdict"></p>
           </div>
         </div>
       {% endif %}
       {% for k in keys %}{% set tt = TERMS[k] %}
-        <div style="margin-top:18px">
+        <div class="term" id="t-{{ k }}">
           <h3>{{ tt[0] }}</h3>
           <p class="short">{{ tt[1] }}</p>
+          {% if READ.get(k) %}<p class="read">{{ READ[k] }}</p>{% endif %}
           <p>{{ tt[2] }}</p>
         </div>
       {% endfor %}
@@ -48,7 +42,7 @@
     {% endfor %}
     <section>
       <h2>Bu site ne değildir?</h2>
-      <p style="margin-top:8px">Burada gördüğünüz skorlar ve listeler, binlerce hisse arasından incelemeye değer olanları bulmak için bir tarama aracıdır. Geçmiş getiriler geleceği garanti etmez; bir hisseyi almadan önce şirketin işini, borcunu, yönetimini ve size uygun risk düzeyini değerlendirin. {{ DISCLAIMER }}</p>
+      <p style="margin-top:8px">Buradaki notlar ve listeler, binlerce hisse arasından incelemeye değer olanları bulmaya yarar. Geçmişte kazandırmış olmak gelecekte de kazandıracağı anlamına gelmez; bir hisseyi almadan önce şirketin işini, borcunu ve kaldırabileceğin riski düşün. {{ DISCLAIMER }}</p>
     </section>
   </article>
 </div>

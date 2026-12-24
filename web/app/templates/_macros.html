@@ -4,8 +4,14 @@
 {%- endif -%}
 {%- endmacro %}
 
+{# Terim: üstüne gelince ya da dokununca açıklama kutucuğu açılır (app.js); JS yoksa rehbere gider #}
 {% macro t(key, label=None) -%}
-<abbr class="t" title="{{ term(key) }}">{{ label or TERMS[key][0] }}</abbr>
+<a class="t" href="/rehber#t-{{ key }}" data-term="{{ key }}">{{ label or TERMS[key][0] }}</a>
+{%- endmacro %}
+
+{# Yanında durduğu yazının açıklamasını açan küçük soru işareti #}
+{% macro q(key) -%}
+<a class="q" href="/rehber#t-{{ key }}" data-term="{{ key }}" aria-label="{{ TERMS[key][0] }}: ne demek?">?</a>
 {%- endmacro %}
 
 {% macro explain(keys, summary="Bu ne demek?") -%}
@@ -13,6 +19,36 @@
 {% for k in keys %}<p><b>{{ TERMS[k][0] }}.</b> {{ TERMS[k][1] }} {{ TERMS[k][2] }}</p>{% endfor %}
 <p><a href="/rehber">Tüm kavramlar</a></p>
 </div></details>
+{%- endmacro %}
+
+{# Kapalı duran ayrıntı bölümü: başlık bir soru, altındaki satır kısa cevabı. İçindeki grafik açılınca çizilir #}
+{% macro fold(title, desc='', id=None, open=False) -%}
+<section class="fold-sec"{% if id %} id="{{ id }}"{% endif %}>
+<details class="fold"{% if open %} open{% endif %}>
+<summary><h2>{{ title }}</h2>{% if desc %}<small>{{ desc }}</small>{% endif %}<i class="st-chev" aria-hidden="true"></i></summary>
+<div class="fold-body">{{ caller() }}</div>
+</details>
+</section>
+{%- endmacro %}
+
+{# Hissenin dikkat çeken yanları: kısa renkli etiketler (plain.chips) #}
+{% macro chips(items) -%}
+{% if items %}<span class="vchips">{% for c in items %}<span class="vchip {{ c.tone }}">{{ c.label }}</span>{% endfor %}</span>{% endif %}
+{%- endmacro %}
+
+{# 0-1 arası skor -> 100 üzerinden not #}
+{% macro note(v) -%}
+{% set ok = v is defined and v is not none %}<span class="score" style="--s:{{ v if ok else 0 }}">{{ (v * 100)|num(0) if ok else '–' }}</span>
+{%- endmacro %}
+
+{# Hisse satırı: ad ve hükümler solda, not ve bir yıllık getiri sağda; lq: seans içi fiyat #}
+{% macro pick(base, r, unit, lq=None) -%}
+<a href="{{ base }}/{{ r.symbol }}"{% if r.me %} aria-current="page"{% endif %}>
+  <span class="pk-who"><b>{{ r.symbol }}<small>{{ r.name or '' }}</small></b>{{ chips(r.chips) }}
+    {% if lq %}<small class="live">seans içi {{ lq.last|num }} $ · {{ lq.time_ny }} NY{% if lq.chg is not none %} <span class="{{ lq.chg|sign }}">{{ lq.chg|pct }}</span>{% endif %}</small>{% endif %}</span>
+  <span class="pk">{{ note(r.composite_score) }}<small>not</small></span>
+  <span class="pk {{ r.ret_12m|sign }}">{{ r.ret_12m|pct(0) }}<small>1 yılda {{ unit }}</small></span>
+</a>
 {%- endmacro %}
 
 {% macro move_context(x, official=False) -%}
@@ -28,19 +64,22 @@
   <div class="seg" role="group" aria-label="Mercek">
     {% for key, label, color, _ in lenses %}<button type="button" data-lens="{{ key }}" data-c="{{ color }}" class="{{ 'on' if loop.first }}">{{ label }}</button>{% endfor %}
   </div>
-  <div class="toggles">
-    {% if compare %}<button type="button" class="toggle" data-compare>Piyasaya karşı</button>{% endif %}
-    <button type="button" class="toggle{{ ' on' if log }}" data-log title="Logaritmik ölçek: eşit yüzde değişimler eşit yükseklikte görünür; uzun dönemleri karşılaştırmak için">Log ölçek</button>
-    <button type="button" class="toggle on" data-crises>Krizler</button>
-    {% if pins %}<button type="button" class="toggle on" data-pins title="Hissenin en sert yükseldiği ve düştüğü günler">Sert günler</button>{% endif %}
-  </div>
   <div class="ranges" role="group" aria-label="Tarih aralığı">
-    {% for r in ['1A','3A','6A','YB','1Y','3Y','5Y','10Y','Tümü'] %}<button type="button" data-range="{{ r }}" class="{{ 'on' if r == default_range }}">{{ r }}</button>{% endfor %}
+    {% for r, name in [('1A','1 ay'),('3A','3 ay'),('6A','6 ay'),('YB','Yılbaşı'),('1Y','1 yıl'),('3Y','3 yıl'),('5Y','5 yıl'),('10Y','10 yıl'),('Tümü','Tümü')] %}<button type="button" data-range="{{ r }}" class="{{ 'on' if r == default_range }}"{% if r in ('3A', 'YB') %} data-wide{% endif %}>{{ name }}</button>{% endfor %}
   </div>
+  <details class="opts">
+    <summary>Grafik seçenekleri</summary>
+    <div class="toggles">
+      {% if compare %}<span><button type="button" class="toggle" data-compare>Borsanın geneliyle karşılaştır</button>{{ q('relative') }}</span>{% endif %}
+      <span><button type="button" class="toggle on" data-crises>Krizleri göster</button>{{ q('crisis') }}</span>
+      {% if pins %}<span><button type="button" class="toggle on" data-pins>Sert günleri göster</button>{{ q('abnormal') }}</span>{% endif %}
+      <span><button type="button" class="toggle{{ ' on' if log }}" data-log>Logaritmik ölçek</button>{{ q('log') }}</span>
+    </div>
+  </details>
 </div>
 <div class="chart" id="{{ id }}" style="height:{{ height }}px" role="img" aria-label="Fiyat grafiği"></div>
 <div class="window-stats" id="{{ id }}-stats" aria-live="polite"></div>
-<p class="small muted" style="margin-top:6px">Yakınlaştırmak için grafiği sürükleyin, alttaki kaydırıcıyı kullanın ya da Ctrl tuşuna basılıyken tekerleği çevirin.</p>
+<p class="small muted" style="margin-top:6px">Alttaki kaydırıcıyı çekerek istediğin dönemi seç; grafiğin altındaki sayılar o döneme göre değişir.</p>
 <script>window.addEventListener('load', () => FR.stock('{{ id }}', {{ payload|tojs }}, {
   lenses: {{ lenses|tojs }}, market: '{{ market }}', crises: {{ crisis_list|tojs }},
   benchLabel: {{ (bench_label or '')|tojs }}, defaultRange: '{{ default_range }}', log: {{ 'true' if log else 'false' }},
@@ -57,6 +96,8 @@
   'trend': '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
   'news': '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8z"/>',
   'layers': '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
+  'menu': '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  'home': '<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
   'search': '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
   'bell': '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   'up': '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',

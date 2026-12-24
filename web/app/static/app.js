@@ -7,6 +7,7 @@
   const trPct = (v, d = 1) => !isNum(v) ? '–' : (v > 0 ? '+' : v < 0 ? '−' : '') + '%' + trNum(Math.abs(v) * 100, d);
   const trDate = (t) => new Date(t).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   const DAY = 864e5;
+  const narrow = () => window.innerWidth < 640;
   const charts = {};
   const font = 'Satoshi, Inter, system-ui, sans-serif';
 
@@ -40,7 +41,7 @@
   const axis = () => ({
     axisLine: { lineStyle: { color: css('--rule') } },
     axisTick: { show: false },
-    axisLabel: { color: css('--muted'), fontFamily: font, fontSize: 11 },
+    axisLabel: { color: css('--muted'), fontFamily: font, fontSize: 11, hideOverlap: true },
     splitLine: { lineStyle: { color: css('--rule-soft'), type: [4, 4] } },
   });
   const tip = () => ({
@@ -73,30 +74,85 @@
       return (x > y ? 1 : x < y ? -1 : 0) * dir;
     });
     rows.forEach((r) => body.appendChild(r));
+    if (table.dataset.limit) applyFilters(table.id); // ilk N satır yeni sıraya göre
   }
 
+  // Süzgeçler: .filter (yazı), [data-only="xu100"] (satırda data-xu100="1"), [data-pick="sector"] (açılır liste)
   function applyFilters(targetId) {
     const box = document.getElementById(targetId);
     if (!box) return;
-    const q = (document.querySelector(`.filter[data-target="${targetId}"]`)?.value || '').toLocaleLowerCase('tr').trim();
-    const liquid = document.querySelector(`.only-liquid[data-target="${targetId}"]`)?.checked;
-    const xu = document.querySelector(`.only-xu100[data-target="${targetId}"]`)?.checked;
+    const at = (sel) => [...document.querySelectorAll(`${sel}[data-target="${targetId}"]`)];
+    const q = (at('.filter')[0]?.value || '').toLocaleLowerCase('tr').trim();
+    const only = at('[data-only]').filter((el) => el.checked).map((el) => el.dataset.only);
+    const pick = at('select[data-pick]').filter((el) => el.value).map((el) => [el.dataset.pick, el.value]);
     const items = box.tBodies ? [...box.tBodies[0].rows] : [...box.children];
+    const limit = Number(box.dataset.limit) || Infinity; // uzun listede ilk N satır, devamı düğmeyle
+    let shown = 0;
     items.forEach((r) => {
-      let show = true;
-      if (q) show = (r.dataset.search || r.textContent).toLocaleLowerCase('tr').includes(q);
-      if (show && liquid && r.dataset.liquid === '0') show = false;
-      if (show && xu && r.dataset.xu100 !== '1') show = false;
-      r.style.display = show ? '' : 'none';
+      const show = (!q || (r.dataset.search || r.textContent).toLocaleLowerCase('tr').includes(q))
+        && only.every((k) => r.dataset[k] === '1') && pick.every(([k, v]) => r.dataset[k] === v);
+      r.style.display = show && shown < limit ? '' : 'none';
+      if (show) shown += 1;
     });
+    const more = document.querySelector(`[data-more-rows="${targetId}"]`);
+    if (more) { more.hidden = shown <= limit; more.textContent = `${trNum(Math.min(60, shown - limit), 0)} hisse daha göster`; }
+    box.classList.toggle('searching', !!q); // arama sırasında "devamını göster" sınırı kalkar
+    at('[data-count]').forEach((el) => { el.textContent = `${trNum(shown, 0)} hisse`; });
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('table.sortable th').forEach((th) => th.addEventListener('click', () => sortTable(th)));
-    document.querySelectorAll('.filter, .only-liquid, .only-xu100').forEach((el) => {
+    const targets = new Set();
+    document.querySelectorAll('.filter, [data-only], select[data-pick]').forEach((el) => {
+      if (!el.dataset.target) return;
       el.addEventListener('input', () => applyFilters(el.dataset.target));
-      applyFilters(el.dataset.target);
+      targets.add(el.dataset.target);
     });
+    targets.forEach(applyFilters);
+    // Sade görünüm / bütün sayılar: seçim cihazda hatırlanır
+    document.querySelectorAll('[data-mode-for]').forEach((seg) => {
+      const table = document.getElementById(seg.dataset.modeFor);
+      const set = (full) => {
+        table.classList.toggle('simple', !full);
+        seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.mode === 'full') === full)));
+        seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.mode === 'full') === full));
+      };
+      let saved = null;
+      try { saved = localStorage.getItem('fr-list'); } catch (e) { /* gizli sekme */ }
+      set(saved === 'full');
+      seg.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        set(b.dataset.mode === 'full');
+        try { localStorage.setItem('fr-list', b.dataset.mode); } catch (err) { /* gizli sekme */ }
+      });
+    });
+    // Sunucuda süzülen açılır liste: seçilince form gönderilir
+    document.querySelectorAll('select[data-submit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
+    // Rehberde arama: uymayan kavramlar ve boş kalan bölümler gizlenir
+    const guide = document.querySelector('[data-guide-search]');
+    guide?.addEventListener('input', () => {
+      const q = guide.value.toLocaleLowerCase('tr').trim();
+      let any = false;
+      document.querySelectorAll('.guide article > section').forEach((sec) => {
+        const items = [...sec.querySelectorAll('.term')];
+        const hits = items.filter((el) => { el.hidden = !!q && !el.textContent.toLocaleLowerCase('tr').includes(q); return !el.hidden; });
+        sec.hidden = !!q && !hits.length;
+        any ||= hits.length > 0;
+      });
+      document.querySelector('[data-guide-none]').hidden = any;
+    });
+    document.querySelectorAll('[data-more-rows]').forEach((b) => b.addEventListener('click', () => {
+      const table = document.getElementById(b.dataset.moreRows);
+      table.dataset.limit = Number(table.dataset.limit) + 60;
+      applyFilters(table.id);
+    }));
+    // Uzun akışların devamı
+    document.querySelectorAll('[data-more-for]').forEach((b) => b.addEventListener('click', () => {
+      document.getElementById(b.dataset.moreFor)?.classList.add('all');
+      b.remove();
+    }));
+    openTarget();
     document.querySelectorAll('[data-log][data-chart]').forEach((b) => b.addEventListener('click', () => {
       const c = charts[b.dataset.chart];
       if (!c) return;
@@ -232,7 +288,7 @@
       const option = {
         animation: false,
         textStyle: { fontFamily: font },
-        grid: [{ left: 64, right: 18, top: 16, height: '62%' }, { left: 64, right: 18, top: '74%', height: '15%' }],
+        grid: [{ left: narrow() ? 46 : 64, right: 12, top: 16, height: '62%' }, { left: narrow() ? 46 : 64, right: 12, top: '74%', height: '15%' }],
         tooltip: { trigger: 'axis', axisPointer: { type: 'line', link: [{ xAxisIndex: 'all' }], lineStyle: { color: css('--muted') } }, formatter: tooltipFormatter, ...tip() },
         xAxis: [
           { type: 'time', gridIndex: 0, ...axis(), axisLabel: { show: false }, splitLine: { show: false } },
@@ -273,17 +329,17 @@
       for (let i = i0; i <= i1; i++) { if (!isNum(v[i])) continue; peak = Math.max(peak, v[i]); mdd = Math.min(mdd, v[i] / peak - 1); }
       const cls = (x) => (x > 0 ? 'pos' : x < 0 ? 'neg' : '');
       let html = `<div><span>Seçili dönem</span><b>${trDate(T[i0])} – ${trDate(T[i1])}</b></div>`
-        + `<div><span>${lensMeta[state.lens].label} getirisi</span><b class="${cls(ret)}">${trPct(ret)}</b></div>`;
-      if (yrs >= 1) html += `<div><span>Yıllık bileşik</span><b class="${cls(ret)}">${trPct(Math.pow(1 + ret, 1 / yrs) - 1)}</b></div>`;
-      html += `<div><span>Dönem içi en büyük düşüş</span><b class="neg">${trPct(mdd)}</b></div>`;
+        + `<div><span>Getiri: ${lensMeta[state.lens].label}</span><b class="${cls(ret)}">${trPct(ret)}</b></div>`;
+      if (yrs >= 1) html += `<div><span>Yılda ortalama</span><b class="${cls(ret)}">${trPct(Math.pow(1 + ret, 1 / yrs) - 1)}</b></div>`;
+      html += `<div><span>Dönemdeki en büyük düşüş</span><b class="neg">${trPct(mdd)}</b></div>`;
       const bv = benchValues();
       if (bv) {
         const b0 = firstValid(bv, i0), b1 = i1;
         if (isNum(bv[b0]) && isNum(bv[b1])) {
           const br = bv[b1] / bv[b0] - 1;
-          html += `<div><span>Piyasa aynı dönemde</span><b class="${cls(br)}">${trPct(br)}</b></div>`;
+          html += `<div><span>Borsanın geneli</span><b class="${cls(br)}">${trPct(br)}</b></div>`;
           const rel = (1 + ret) / (1 + br) - 1;
-          html += `<div><span>Piyasaya göre</span><b class="${cls(rel)}">${trPct(rel)}</b></div>`;
+          html += `<div><span>Borsaya göre fark</span><b class="${cls(rel)}">${trPct(rel)}</b></div>`;
         }
       }
       stats.innerHTML = html;
@@ -344,34 +400,6 @@
     const days0 = { '1Y': 365, '3Y': 1096, '5Y': 1826, '10Y': 3653 }[startCode];
     if (days0) state.t0 = Math.max(T[0], T[N - 1] - days0 * DAY);
     draw(true);
-  }
-
-  // ---------------------------------------------------------------- ana sayfa: TÜFE'yi kim yendi
-  function race(id, rows) {
-    const c = base(id);
-    if (!c || !rows.length) return;
-    const data = [...rows].sort((a, b) => (a.real_try ?? -9) - (b.real_try ?? -9));
-    c.setOption({
-      animation: false,
-      textStyle: { fontFamily: font },
-      color: [css('--text-off'), css('--gain')],
-      grid: { left: 210, right: 70, top: 26, bottom: 24 },
-      legend: { top: 0, left: 210, textStyle: { color: css('--muted'), fontFamily: font }, itemWidth: 14, itemHeight: 8,
-        data: [{ name: 'Reel (enflasyondan arındırılmış)', itemStyle: { color: css('--gain') } },
-          { name: 'Nominal TL', itemStyle: { color: css('--text-off') } }] },
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v) => trPct(v), ...tip() },
-      xAxis: { type: 'value', ...axis(), axisLabel: { ...axis().axisLabel, formatter: (v) => '%' + trNum(v * 100, 0) } },
-      yAxis: { type: 'category', data: data.map((r) => r.asset), ...axis(), axisLabel: { color: css('--ink'), fontFamily: font, fontSize: 13 } },
-      series: [
-        { name: 'Nominal TL', type: 'bar', barGap: '-100%', barWidth: 16, z: 1,
-          itemStyle: { color: css('--text-off'), borderRadius: 4 }, data: data.map((r) => r.nominal_try) },
-        { name: 'Reel (enflasyondan arındırılmış)', type: 'bar', barWidth: 8, z: 2,
-          itemStyle: { borderRadius: 4, color: (p) => (p.value >= 0 ? css('--gain') : css('--loss')) },
-          label: { show: true, position: 'right', fontFamily: font, fontWeight: 650, color: css('--ink'), formatter: (p) => trPct(p.value) },
-          data: data.map((r) => r.real_try),
-          markLine: { silent: true, symbol: 'none', lineStyle: { color: css('--ink'), width: 1 }, label: { show: false }, data: [{ xAxis: 0 }] } },
-      ],
-    });
   }
 
   // ---------------------------------------------------------------- değerleme (F/K, PD/DD)
@@ -633,5 +661,140 @@
     box.appendChild(s);
   }
 
-  window.FR = { stock, race, valuation, fundamentals, multiline, lines, bars, tv, scenario, rolling };
+  // Kapalı bir bölümün içindeki grafik, bölüm ilk açıldığında çizilir (gizliyken genişliği sıfırdır)
+  const lazy = (fn) => function run(id, ...rest) {
+    const box = document.getElementById(id)?.closest('details:not([open])');
+    if (!box) return fn(id, ...rest);
+    box.addEventListener('toggle', () => run(id, ...rest), { once: true });
+    return undefined;
+  };
+
+  // Adres çubuğundaki #bölüm kapalı bir ayrıntının içindeyse açılır
+  function openTarget() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    if (!el) return;
+    const inner = el.querySelector(':scope > details.fold');
+    if (inner) inner.open = true;
+    for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+    el.scrollIntoView();
+  }
+  window.addEventListener('hashchange', openTarget);
+
+  // ---------------------------------------------------------------- açıklama kutucuğu
+  // [data-term]: sözlük terimi (/terimler.json); [data-tip]: kendi metni. Farede üzerine gelince,
+  // dokunmatikte ve klavyede basınca açılır; telefonda ekranın altında bir panel olur.
+  const HINT = '[data-term], [data-tip]';
+  let terms = null, box = null, back = null, anchor = null, pinned = false, timer = null;
+  const loadTerms = () => {
+    terms ||= fetch(document.body.dataset.terms).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .catch(() => { terms = null; return null; });
+    return terms;
+  };
+  function buildTip() {
+    back = document.createElement('div');
+    back.className = 'tip-back';
+    back.hidden = true;
+    box = document.createElement('div');
+    box.className = 'tip';
+    box.id = 'tip';
+    box.hidden = true;
+    box.setAttribute('role', 'dialog');
+    box.innerHTML = '<button type="button" class="tip-x" aria-label="Kapat">×</button><h3 id="tip-t"></h3><p class="tip-s"></p>'
+      + '<p class="tip-r"></p><details class="tip-l"><summary>Örnekle anlat</summary><p></p></details><a class="tip-g">Rehberde aç</a>';
+    document.body.append(back, box);
+    box.querySelector('.tip-x').addEventListener('click', () => closeTip(true));
+    back.addEventListener('click', () => closeTip(true));
+    box.addEventListener('pointerenter', () => clearTimeout(timer));
+    box.addEventListener('pointerleave', (e) => { if (!pinned && e.pointerType === 'mouse') closeSoon(); });
+  }
+  const isSheet = () => window.matchMedia('(max-width: 640px)').matches;
+  function place() {
+    box.classList.toggle('sheet', isSheet());
+    back.hidden = !(isSheet() && pinned);
+    if (isSheet()) { box.style.left = box.style.top = ''; return; }
+    const r = anchor.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight, pad = 12;
+    const left = Math.min(Math.max(pad, r.left + r.width / 2 - w / 2), document.documentElement.clientWidth - w - pad);
+    const below = r.bottom + 10 + h < window.innerHeight || r.top < h + 10;
+    box.style.left = `${left + window.scrollX}px`;
+    box.style.top = `${(below ? r.bottom + 10 : r.top - h - 10) + window.scrollY}px`;
+  }
+  async function openTip(el, pin) {
+    if (!box) buildTip();
+    clearTimeout(timer);
+    anchor?.setAttribute('aria-expanded', 'false');
+    anchor = el;
+    pinned = pin;
+    const key = el.dataset.term;
+    const t = key ? (await loadTerms())?.[key] : { t: '', s: el.dataset.tip, r: '', l: '' };
+    if (anchor !== el) return; // bu arada başka bir terime geçildi
+    if (!t) { if (pin && el.href) location.href = el.href; return; } // sözlük gelmedi: rehbere git
+    const set = (sel, text) => { const n = box.querySelector(sel); n.textContent = text; n.hidden = !text; };
+    set('h3', t.t); set('.tip-s', t.s); set('.tip-r', t.r);
+    const more = box.querySelector('.tip-l');
+    more.open = false; more.hidden = !t.l; more.querySelector('p').textContent = t.l;
+    const link = box.querySelector('.tip-g');
+    link.hidden = !key; if (key) link.href = `/rehber#t-${key}`;
+    box.setAttribute(t.t ? 'aria-labelledby' : 'aria-label', t.t ? 'tip-t' : 'Açıklama');
+    box.hidden = false;
+    el.setAttribute('aria-expanded', 'true');
+    place();
+    if (pin && isSheet()) box.querySelector('.tip-x').focus({ preventScroll: true });
+  }
+  function closeTip(restore) {
+    clearTimeout(timer);
+    if (!box || box.hidden) { anchor = null; return; }
+    box.hidden = true; back.hidden = true;
+    anchor?.setAttribute('aria-expanded', 'false');
+    if (restore) anchor?.focus({ preventScroll: true });
+    anchor = null; pinned = false;
+  }
+  const closeSoon = () => { clearTimeout(timer); timer = setTimeout(() => closeTip(false), 220); };
+
+  // Yakalama aşamasında: sütun sıralama ve bölüm açma tıklamayı görmesin
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest?.(HINT);
+    if (!el) { if (box && !box.hidden && !box.contains(e.target)) closeTip(false); return; }
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (!el.matches('[data-term]') && e.target.closest('a, button')) return; // ipucu taşıyan hücredeki gerçek bağlantı
+    e.preventDefault();
+    e.stopPropagation();
+    if (anchor === el && pinned) closeTip(false); else openTip(el, true);
+  }, true);
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse' || pinned) return;
+    const el = e.target.closest?.(HINT);
+    if (!el || el === anchor) { if (el) clearTimeout(timer); return; }
+    clearTimeout(timer);
+    timer = setTimeout(() => openTip(el, false), 160);
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (e.pointerType !== 'mouse' || pinned) return;
+    const el = e.target.closest?.(HINT);
+    if (el && !el.contains(e.relatedTarget)) closeSoon();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeTip(true);
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-tip]')) { e.preventDefault(); openTip(e.target, true); }
+  });
+  window.addEventListener('resize', () => closeTip(false));
+  // Kaydırılan bir kutunun içindeki terimin yeri değişir: açık kutucuk kapanır (açılmak üzere olan değil)
+  document.addEventListener('scroll', (e) => {
+    if (box && !box.hidden && e.target !== document && !box.contains(e.target)) closeTip(false);
+  }, true);
+
+  document.addEventListener('DOMContentLoaded', () => {
+    // Tarayıcının title ipucu telefonda hiç görünmez: içerikteki açıklamalar da kutucukta açılır
+    document.querySelectorAll('main :is(abbr, th, td, small, span, li, div)[title]').forEach((el) => {
+      if (!el.title) return;
+      el.dataset.tip = el.title;
+      el.removeAttribute('title');
+      el.tabIndex = 0;
+    });
+    document.querySelectorAll('[data-term]').forEach((el) => { el.setAttribute('role', 'button'); el.setAttribute('aria-haspopup', 'dialog'); });
+    if (document.querySelector('[data-term]')) (window.requestIdleCallback || setTimeout)(loadTerms);
+  });
+
+  window.FR = Object.fromEntries(Object.entries({ stock, valuation, fundamentals, multiline, lines, bars, tv, scenario, rolling })
+    .map(([name, fn]) => [name, lazy(fn)]));
 })();

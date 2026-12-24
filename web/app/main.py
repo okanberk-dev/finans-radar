@@ -42,9 +42,11 @@ from . import (
     moves,
     notify,
     pfhistory,
+    plain,
     portfolio,
     realtime,
     scenario,
+    sectors,
     sync,
     turkce,
 )
@@ -220,9 +222,15 @@ templates.env.filters.update(
 STATIC_VER = hashlib.sha256(
     b"".join(p.read_bytes() for p in sorted((HERE / "static").glob("*.[jc]s*")))
 ).hexdigest()[:10]
+# Açıklama kutucuğunun sözlüğü ayrı, uzun süre önbellekte kalan bir dosya: sürüm içeriğin özetidir
+TERMS_JSON = json.dumps(glossary.as_json(), ensure_ascii=False, separators=(",", ":"))
+TERMS_VER = hashlib.sha256(TERMS_JSON.encode()).hexdigest()[:10]
 templates.env.globals.update(
     DISCLAIMER=config.DISCLAIMER,
     TERMS=glossary.TERMS,
+    READ=glossary.READ,
+    TERM_GROUPS=glossary.GROUPS,
+    TERMS_VER=TERMS_VER,
     term=glossary.short,
     STATIC_VER=STATIC_VER,
     MODEL_NAMES=ai_signals.MODEL_NAMES,
@@ -412,6 +420,16 @@ def robots() -> str:
     return "User-agent: *\nDisallow: /\n"
 
 
+@app.get("/terimler.json")
+def terms_json() -> Response:
+    """Açıklama kutucuğunun okuduğu sözlük (app.js); adresindeki sürüm içerikle değişir."""
+    return Response(
+        TERMS_JSON,
+        media_type="application/json",
+        headers={"Cache-Control": "private, max-age=31536000, immutable"},
+    )
+
+
 # ------------------------------------------------------------------ yardımcılar
 def _need(*tables: str) -> bool:
     return db.has(*tables)
@@ -421,14 +439,14 @@ def _need(*tables: str) -> bool:
 # (anahtar, etiket, renk, sözlük terimi)
 LENSES = {
     "bist": [
-        ("n", "Nominal TL", "nom", "nominal"),
-        ("r", "Reel TL", "real", "reel"),
+        ("n", "TL", "nom", "nominal"),
+        ("r", "Enflasyon sonrası", "real", "reel"),
         ("u", "Dolar", "usd", "usd"),
     ],
     "abd": [
         ("n", "Dolar", "usd", "nominal"),
         ("t", "TL", "nom", "nominal"),
-        ("r", "Reel TL", "real", "reel"),
+        ("r", "Enflasyon sonrası", "real", "reel"),
     ],
 }
 BENCH = {"bist": "bist_ew", "abd": "us_ew"}
@@ -552,6 +570,7 @@ def stock_analysis(series: list[dict], market: str) -> dict[str, Any]:
         ),
         "crisis_second": second,
         "perf": {k: perf_summary(series, k) for k in keys},
+        "bench_perf": perf_summary(series, "b") if has_bench else {},
         "day_change": day_change(series),
     }
 
@@ -574,12 +593,86 @@ def index_series(name: str, market: str) -> dict[str, Any] | None:
 
 
 # ------------------------------------------------------------------ sayfalar
+# Varlık adlarının günlük dildeki karşılığı (ana sayfa); listede olmayan kendi adıyla görünür
+ASSET_NAMES = {
+    "USD/TRY": "Dolar",
+    "EUR/TRY": "Euro",
+    "Altın (gram, TL)": "Gram altın",
+    "BIST 100 getiri endeksi": "Borsa İstanbul (BIST 100)",
+    "TLREF (para piyasası)": "TL faizi (para piyasası)",
+    "S&P 500 (TL)": "ABD borsası (S&P 500)",
+    "Nasdaq Composite (TL)": "ABD teknoloji (Nasdaq)",
+    "Konut (KFE)": "Ev",
+    "Otomobil (kasko değer endeksi)": "Otomobil",
+}
+
+
+def inflation_12m() -> dict[str, Any] | None:
+    """Son açıklanan ayın yıllık enflasyonu: {date, yoy}."""
+    if not _need("cpi"):
+        return None
+    return db.one(
+        "SELECT date, index_level / lag(index_level, 12) OVER (ORDER BY date) - 1 AS yoy "
+        "FROM cpi QUALIFY row_number() OVER (ORDER BY date DESC) = 1"
+    )
+
+
+def asset_race(rows: list[dict]) -> dict[str, Any] | None:
+    """'100 TL'n ne oldu?' çubukları: sıfır çizgisinin yeri ve her çubuğun genişliği (yüzde)."""
+    rows = [r for r in rows if _ok(r["real_try"]) and _ok(r["nominal_try"])]
+    if not rows:
+        return None
+    low = min(0.0, *(r["real_try"] for r in rows))
+    high = max(0.0, *(r["real_try"] for r in rows))
+    span = (high - low) or 1.0
+    return {
+        "zero": round(-low / span * 100, 2),
+        "month": max(r["month"] for r in rows),
+        "beat": sum(1 for r in rows if r["real_try"] > 0),
+        "rows": [
+            {
+                **r,
+                "name": ASSET_NAMES.get(r["asset"], r["asset"]),
+                "now": 100 * (1 + r["nominal_try"]),
+                "width": round(abs(r["real_try"]) / span * 100, 2),
+            }
+            for r in rows
+        ],
+    }
+
+
+def highlights(limit: int = 4) -> list[dict[str, Any]]:
+    """Çıkarımlar sayfasından ana sayfaya: veri uyarıları önce, sonra konu başına bir bulgu."""
+    built = insights.build()
+    groups = {g["key"]: g["items"] for g in built}
+    labels = {g["key"]: g["label"] for g in built}
+    picked = list(groups.get("veri", []))[:1]
+    for key in ("para", "varlik", "bist", "abd", "konut", "otomobil"):
+        items = groups.get(key) or []
+        if items:
+            strong = [i for i in items if i["tone"] in ("pos", "neg", "warn")]
+            picked.append((strong or items)[0])
+    # "Son 12 ay" gibi başlıklar grubun içinde anlamlı; tek başına görünürken grup adı yazılır
+    return [
+        {**i, "title": labels[i["group"]] if i["title"].startswith("Son ") else i["title"]}
+        for i in picked[:limit]
+    ]
+
+
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request) -> HTMLResponse:
-    ctx: dict[str, Any] = {"bist": [], "us": [], "assets": [], "stats": {}, "news": []}
+    ctx: dict[str, Any] = {"bist": [], "us": [], "race": None, "stats": {}, "news": []}
+    infl = inflation_12m()
+    ctx["cpi12"] = infl
     if _need("opportunities"):
-        ctx["bist"] = db.rows("SELECT * FROM opportunities WHERE market = 'BIST' ORDER BY rank")
-        ctx["us"] = db.rows("SELECT * FROM opportunities WHERE market = 'ABD' ORDER BY rank")
+        for key, market in (("bist", "BIST"), ("us", "ABD")):
+            rows = db.rows(
+                "SELECT * FROM opportunities WHERE market = ? ORDER BY rank LIMIT 5", [market]
+            )
+            side = "bist" if key == "bist" else "abd"
+            for r in rows:
+                r["chips"] = plain.chips(r, side, infl["yoy"] if infl else None)
+            ctx[key] = rows
         ctx["us_live"] = live_quotes([r["symbol"] for r in ctx["us"]])
     if _need("bist_screen"):
         ctx["stats"] = db.one(
@@ -587,72 +680,83 @@ def home(request: Request) -> HTMLResponse:
             "max(trade_date) AS last_day FROM bist_screen"
         )
     if _need("asset_returns"):
-        ctx["assets"] = db.rows(
-            """
+        ctx["race"] = asset_race(
+            db.rows(
+                """
             SELECT asset, nominal_try, real_try, usd, month FROM (
               SELECT *, row_number() OVER (PARTITION BY asset ORDER BY month DESC) rn
               FROM asset_returns WHERE horizon = 12 AND real_try IS NOT NULL)
             WHERE rn = 1 ORDER BY real_try DESC
             """
+            )
         )
-    if _need("cpi"):
-        ctx["cpi12"] = db.one(
-            "SELECT date, index_level / lag(index_level, 12) OVER (ORDER BY date) - 1 AS yoy "
-            "FROM cpi QUALIFY row_number() OVER (ORDER BY date DESC) = 1"
-        )
+    try:  # özet kartları: bir hata ana sayfayı düşürmesin
+        ctx["facts"] = highlights()
+    except Exception:
+        log.exception("ana sayfa özetleri kurulamadı")
+        ctx["facts"] = []
     ctx["mkt"] = index_series("bist_ew", "bist")
     ctx["crisis_list"] = crises.for_market("bist")
     try:  # portföy özeti: bir hata ana sayfayı düşürmesin
         pf = portfolio.view()
         ctx["pf"] = pf if pf["held"] else None
     except Exception:
-        logging.getLogger(__name__).exception("portföy özeti kurulamadı")
+        log.exception("portföy özeti kurulamadı")
         ctx["pf"] = None
     ctx["money"], ctx["spct"] = portfolio.money, portfolio.pct
     if _need("kap_news"):
         ctx["news"] = db.rows(
-            "SELECT * FROM kap_news WHERE disclosure_class = 'ODA' "
-            "ORDER BY publish_ts DESC LIMIT 12"
+            "SELECT * FROM kap_news WHERE disclosure_class = 'ODA' ORDER BY publish_ts DESC LIMIT 6"
         )
     return render(request, "index.html", **ctx)
 
 
 COL_TERMS = {
-    "composite_score": "scores",
-    "value_score": "scores",
-    "quality_score": "scores",
-    "growth_score": "scores",
+    "composite_score": "note",
+    "value_score": "score_value",
+    "quality_score": "score_quality",
+    "growth_score": "score_growth",
     "momentum_score": "momentum",
-    "risk_score": "scores",
+    "risk_score": "score_risk",
+    "market_cap": "market_cap",
     "pe": "pe",
     "pb": "pb",
     "roe": "roe",
     "op_margin": "op_margin",
     "vol_3m": "vol",
-    "revenue_growth_real": "reel",
+    "revenue_growth_real": "sales_growth",
+    "revenue_growth": "sales_growth",
+    "dividend_yield": "dividend",
+    "avg_value_3m": "volume",
+    "sector": "sector",
     "f_score": "fscore",
 }
-templates.env.globals.update(COL_TERMS=COL_TERMS, MISSING_NOTES=sync.MISSING_NOTES)
+# Sade listede görünen sütunlar; ötekiler "Bütün sayılar" seçilince açılır
+SIMPLE_COLS = {"symbol", "ticker", "close", "composite_score", "ret_12m"}
+templates.env.globals.update(
+    COL_TERMS=COL_TERMS, SIMPLE_COLS=SIMPLE_COLS, MISSING_NOTES=sync.MISSING_NOTES
+)
 
 BIST_COLS = [
     ("rank", "Sıra", "int"),
     ("symbol", "Sembol", "sym"),
     ("name", "Şirket", "text"),
-    ("close", "Kapanış", "num"),
-    ("composite_score", "Skor", "score"),
-    ("value_score", "Değer", "score"),
-    ("quality_score", "Kalite", "score"),
+    ("sector", "Sektör", "text"),
+    ("close", "Fiyat", "num"),
+    ("composite_score", "Not", "score"),
+    ("value_score", "Ucuzluk", "score"),
+    ("quality_score", "Sağlamlık", "score"),
     ("growth_score", "Büyüme", "score"),
-    ("momentum_score", "Momentum", "score"),
-    ("risk_score", "Risk", "score"),
+    ("momentum_score", "Gidişat", "score"),
+    ("risk_score", "Sakinlik", "score"),
     ("market_cap", "Piyasa değeri", "big"),
     ("pe", "F/K", "num1"),
     ("pb", "PD/DD", "num2"),
-    ("roe", "ROE", "pct"),
-    ("revenue_growth_real", "Reel büyüme", "pct"),
+    ("roe", "Kârlılık (ROE)", "pct"),
+    ("revenue_growth_real", "Satış artışı", "pct"),
     ("f_score", "F-skoru", "int"),
     ("ret_1m", "1 ay", "pct"),
-    ("ret_12m", "12 ay", "pct"),
+    ("ret_12m", "1 yıl", "pct"),
     ("vol_3m", "Oynaklık", "pct"),
     ("avg_value_3m", "Günlük hacim", "big"),
 ]
@@ -669,22 +773,43 @@ def visible_cols(cols: list[tuple], rows: list[dict], needs: dict[str, str] | No
     return [c for c in cols if needs.get(c[0], c[0]) in rows[0]]
 
 
+def add_labels(rows: list[dict], market: str) -> None:
+    """Liste satırlarına sade etiketler (plain.chips) ve Türkçe sektör adı."""
+    infl = inflation_12m() if market == "bist" else None
+    names = plain.sector_map("bist") if market == "bist" else {}
+    profiles = sectors.bist_profiles() if market == "bist" else {}
+    for r in rows:
+        r["chips"] = plain.chips(r, market, infl["yoy"] if infl else None)
+        if market == "abd":
+            r["sector"] = sectors.us_label(r.get("sector"))
+        elif names:
+            p = profiles.get(r["symbol"], sectors.EMPTY)
+            r["sector"], r["dividend"], r["katilim"] = (
+                p.sector,
+                bool(p.dividend_years),
+                bool(p.participation),
+            )
+
+
 @app.get("/bist", response_class=HTMLResponse)
-def bist_list(request: Request) -> HTMLResponse:
+def bist_list(request: Request, sektor: str = "") -> HTMLResponse:
     rows = []
     if _need("bist_screen"):
         rows = db.rows(
             "SELECT *, coalesce(in_bist100, 0) = 1 AS xu100 FROM bist_screen "
             "ORDER BY liquid DESC, rank NULLS LAST, avg_value_3m DESC NULLS LAST"
         )
+        add_labels(rows, "bist")
     return render(
         request,
         "list.html",
         rows=rows,
         cols=visible_cols(BIST_COLS, rows),
         market="bist",
-        title="BIST tarama",
+        title="Borsa İstanbul hisseleri",
         link_prefix="/bist/",
+        sectors=plain.sector_options("bist"),
+        sector=sektor,
     )
 
 
@@ -731,6 +856,7 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
     )
     valuation = analytics.valuation_history(fundamentals, series)
     name = (screen or {}).get("name") or symbol
+    analysis = stock_analysis(series, "bist")
     return render(
         request,
         "detail.html",
@@ -743,7 +869,8 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         s=screen,
         series_last=series[-1] if series else None,
         first_date=series[0]["date"] if series else None,
-        a=stock_analysis(series, "bist"),
+        a=analysis,
+        **simple_view("bist", symbol, screen, analysis),
         fundamentals=fundamentals,
         has_fscore=any(f.get("f_score") is not None for f in fundamentals),
         valuation=valuation,
@@ -756,6 +883,24 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
         currency="TL",
         strat_card=strategy_view.card("bist", symbol),
     )
+
+
+def simple_view(
+    market: str, symbol: str, screen: dict | None, analysis: dict[str, Any]
+) -> dict[str, Any]:
+    """Hisse sayfasının sade bölümleri: karne ve aynı iş kolundaki şirketler."""
+    profile = sectors.profile(market, symbol, screen)
+    infl = inflation_12m() if market == "bist" else None
+    same = plain.peers(market, symbol, profile.sector)
+    for r in same:
+        r["chips"] = plain.chips(r, market, infl["yoy"] if infl else None, limit=3)
+    yearly = [y["r"] for y in analysis["yearly"] if _ok(y.get("r"))]
+    return {
+        "card": plain.scorecard(market, screen, analysis, profile),
+        "peers": same,
+        "sector": profile.sector,
+        "beat_years": (sum(1 for v in yearly if v > 0), len(yearly)),
+    }
 
 
 def news_loader(market: str, symbol: str):  # type: ignore[no-untyped-def]
@@ -796,22 +941,22 @@ US_COLS = [
     ("ticker", "Sembol", "sym"),
     ("name", "Şirket", "text"),
     ("sector", "Sektör", "text"),
-    ("close", "Kapanış $", "num"),
-    ("composite_score", "Skor", "score"),
-    ("value_score", "Değer", "score"),
-    ("quality_score", "Kalite", "score"),
+    ("close", "Fiyat $", "num"),
+    ("composite_score", "Not", "score"),
+    ("value_score", "Ucuzluk", "score"),
+    ("quality_score", "Sağlamlık", "score"),
     ("growth_score", "Büyüme", "score"),
-    ("momentum_score", "Momentum", "score"),
-    ("risk_score", "Risk", "score"),
+    ("momentum_score", "Gidişat", "score"),
+    ("risk_score", "Sakinlik", "score"),
     ("market_cap", "Piyasa değeri $", "big"),
     ("pe", "F/K", "num1"),
     ("pb", "PD/DD", "num2"),
-    ("roe", "ROE", "pct"),
+    ("roe", "Kârlılık (ROE)", "pct"),
     ("op_margin", "Faaliyet marjı", "pct"),
     ("revenue_growth", "Satış büyümesi", "pct"),
     ("dividend_yield", "Temettü verimi", "pct"),
     ("ret_1m", "1 ay", "pct"),
-    ("ret_12m", "12 ay", "pct"),
+    ("ret_12m", "1 yıl", "pct"),
     ("vol_3m", "Oynaklık", "pct"),
 ]
 
@@ -824,19 +969,27 @@ US_LIST_LIMIT = 1000
 
 
 @app.get("/abd", response_class=HTMLResponse)
-def us_list(request: Request, q: str = "") -> HTMLResponse:
+def us_list(request: Request, q: str = "", sektor: str = "") -> HTMLResponse:
     rows: list[dict] = []
     total = 0
     q = q.strip()[:40]
     if _need("us_screen"):
         total = db.one("SELECT count(*) AS n FROM us_screen")["n"]
-        where, params = "", []
+        conds, params = [], []
         if q:
-            where, params = "WHERE ticker ILIKE ? OR name ILIKE ?", [f"%{q}%"] * 2
+            conds.append("(ticker ILIKE ? OR name ILIKE ?)")
+            params += [f"%{q}%"] * 2
+        # Türkçe sektör adı birden çok İngilizce ada karşılık gelebilir (GICS ve ICB)
+        raw = [k for k, v in sectors.US_SECTORS.items() if v == sektor]
+        if raw and "sector" in db.columns("us_screen"):
+            conds.append(f"sector IN ({', '.join('?' for _ in raw)})")
+            params += raw
+        where = f"WHERE {' AND '.join(conds)}" if conds else ""
         rows = db.rows(
             f"SELECT * FROM us_screen {where} ORDER BY rank NULLS LAST, ticker LIMIT {US_LIST_LIMIT}",
             params,
         )
+        add_labels(rows, "abd")
     return render(
         request,
         "list.html",
@@ -846,8 +999,10 @@ def us_list(request: Request, q: str = "") -> HTMLResponse:
         live=live_quotes([r["ticker"] for r in rows]),
         cols=visible_cols(US_COLS, rows, US_NEEDS),
         market="abd",
-        title="ABD tarama (tüm adi hisseler)",
+        title="ABD hisseleri",
         link_prefix="/abd/",
+        sectors=plain.sector_options("abd"),
+        sector=sektor,
     )
 
 
@@ -1019,6 +1174,7 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         else None
     )
     us_name = (screen or {}).get("name") or ticker
+    analysis = stock_analysis(series, "abd")
     return render(
         request,
         "detail.html",
@@ -1031,7 +1187,8 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
         s=screen,
         series_last=series[-1] if series else None,
         first_date=series[0]["date"] if series else None,
-        a=stock_analysis(series, "abd"),
+        a=analysis,
+        **simple_view("abd", ticker, screen, analysis),
         fundamentals=sec_history(sec),
         valuation=[],
         val_median={},

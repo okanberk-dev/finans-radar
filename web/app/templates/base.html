@@ -3,7 +3,7 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}Finans Radarı{% endblock %} | Finans Radarı</title>
   <link rel="preconnect" href="https://api.fontshare.com">
@@ -22,7 +22,7 @@
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js" defer></script>
   <script src="/static/app.js?v={{ STATIC_VER }}" defer></script>
 </head>
-<body>
+<body data-terms="/terimler.json?v={{ TERMS_VER }}">
 <header class="top">
   <div class="top-inner">
     <a class="brand" href="/" aria-label="Finans Radarı ana sayfa">
@@ -35,35 +35,40 @@
       Finans Radarı
     </a>
     {% set more_pages = ('senaryo', 'strateji', 'sinyaller', 'hareketler', 'krizler', 'assets', 'konut', 'otomobil', 'rehber', 'veri') %}
+    {% set menu = [
+      ('Araçlar', [
+        ('/senaryo', 'senaryo', 'Ya alsaydım?', 'Geçmişte alsaydın bugün kaç para olurdu?'),
+        ('/hareketler', 'hareketler', 'Sert hareketler', 'En çok yükselen ve düşenler, nedenleriyle'),
+        ('/krizler', 'krizler', 'Krizler', 'Geçmiş krizlerde borsada ne oldu?'),
+        ('/sinyaller', 'sinyaller', 'Strateji sinyalleri', 'Basit kurallar bugün ne diyor?'),
+        ('/strateji', 'strateji', 'Strateji testi', 'Bu kurallar geçmişte işe yaradı mı?')]),
+      ('Piyasalar', [
+        ('/varliklar', 'assets', 'Varlıklar', 'Altın, dolar, faiz ve borsa yan yana'),
+        ('/konut', 'konut', 'Konut', 'İl il ev fiyatı ve kira'),
+        ('/otomobil', 'otomobil', 'Otomobil', 'Araç değerleri nasıl değişti?')]),
+      ('Bilgi', [
+        ('/cikarimlar', 'cikarimlar', 'Çıkarımlar', 'Verinin söyledikleri, cümle cümle'),
+        ('/haberler', 'haberler', 'Haberler', 'Şirketlerin resmî açıklamaları'),
+        ('/rehber', 'rehber', 'Kavramlar rehberi', 'Bütün terimler günlük dille'),
+        ('/veri', 'veri', 'Veri durumu', 'Veriler en son ne zaman güncellendi?')])] %}
+    {# Geniş ekranda üst menü, telefonda alt çubuk: aynı bağlantılar #}
     <nav class="main" aria-label="Bölümler">
-      <a href="/portfoy" class="{{ 'on' if active in ('portfoy', 'portfoy_duzenle') }}">{{ icon('wallet') }}Portföyüm</a>
-      <a href="/" class="{{ 'on' if active == 'index' }}">{{ icon('grid') }}Radar</a>
-      <a href="/cikarimlar" class="{{ 'on' if active == 'cikarimlar' }}">{{ icon('sparkle') }}Çıkarımlar</a>
-      <a href="/bist" class="{{ 'on' if market == 'bist' and active in ('list', 'detail') }}">{{ icon('columns') }}BIST</a>
-      <a href="/abd" class="{{ 'on' if market == 'abd' and active in ('list', 'detail') }}">{{ icon('trend') }}ABD</a>
-      <a href="/haberler" class="{{ 'on' if active == 'haberler' }}">{{ icon('news') }}Haberler</a>
+      <a href="/" class="{{ 'on' if active == 'index' }}">{{ icon('home') }}<span>Ana sayfa</span></a>
+      <a href="/portfoy" class="{{ 'on' if active in ('portfoy', 'portfoy_duzenle') }}">{{ icon('wallet') }}<span>Portföyüm</span></a>
+      <a href="/bist" class="{{ 'on' if market == 'bist' and active in ('list', 'detail') }}">{{ icon('columns') }}<span>BIST</span></a>
+      <a href="/abd" class="{{ 'on' if market == 'abd' and active in ('list', 'detail') }}">{{ icon('trend') }}<span>ABD</span></a>
+      <a href="/cikarimlar" class="{{ 'on' if active == 'cikarimlar' }}" data-wide>{{ icon('sparkle') }}<span>Çıkarımlar</span></a>
+      <a href="/haberler" class="{{ 'on' if active == 'haberler' }}" data-wide>{{ icon('news') }}<span>Haberler</span></a>
       <details class="more">
-        <summary class="{{ 'on' if active in more_pages }}">{{ icon('layers') }}Diğer</summary>
+        <summary class="{{ 'on' if active in more_pages }}">{{ icon('menu') }}<span>Menü</span></summary>
         <div class="more-menu">
+          {% for group, links in menu %}
           <div>
-            <p>Araçlar</p>
-            <a href="/senaryo" class="{{ 'on' if active == 'senaryo' }}">Ya alsaydım?</a>
-            <a href="/strateji" class="{{ 'on' if active == 'strateji' }}">Strateji testi</a>
-            <a href="/sinyaller" class="{{ 'on' if active == 'sinyaller' }}">Strateji sinyalleri</a>
-            <a href="/hareketler" class="{{ 'on' if active == 'hareketler' }}">Sert hareketler</a>
-            <a href="/krizler" class="{{ 'on' if active == 'krizler' }}">Krizler</a>
+            <p>{{ group }}</p>
+            {% for href, key, label, hint in links %}<a href="{{ href }}" class="{{ 'on' if active == key }}"><b>{{ label }}</b><small>{{ hint }}</small></a>
+            {% endfor %}
           </div>
-          <div>
-            <p>Piyasalar</p>
-            <a href="/varliklar" class="{{ 'on' if active == 'assets' }}">Varlıklar</a>
-            <a href="/konut" class="{{ 'on' if active == 'konut' }}">Konut</a>
-            <a href="/otomobil" class="{{ 'on' if active == 'otomobil' }}">Otomobil</a>
-          </div>
-          <div>
-            <p>Bilgi</p>
-            <a href="/rehber" class="{{ 'on' if active == 'rehber' }}">Kavramlar rehberi</a>
-            <a href="/veri" class="{{ 'on' if active == 'veri' }}">Veri durumu</a>
-          </div>
+          {% endfor %}
         </div>
       </details>
     </nav>
