@@ -34,7 +34,7 @@
           {% else %}istek tamamlanamadı{% if meta.error %} (HTTP {{ meta.error }}){% endif %}.{% endif %}
         {% else %}Henüz denenmedi.{% endif %}</li>
       {% if check.status == 'ok' and check.source %}<li>Sembol doğrulandı: {{ check.source }}{% if check.exchange %} ({{ check.exchange }}){% endif %}.</li>{% endif %}
-      <li>SEC temel verileri (F/K, PD/DD, bilanço) yalnızca endeks üyeleri ve WATCHLIST_US için indirilir: kalıcı takip için sembolü ingest'teki WATCHLIST_US'e ekleyin.</li>
+      <li>Bilançolar SEC'ten haftada bir, pazar sabahı gelir. ABD borsalarındaki bütün adi hisseler kapsanır; borsa fonları (ETF), tercihli hisseler ve varantlar kapsanmaz.</li>
     </ul>
   </div>
   <p style="margin-top:24px"><a href="/portfoy">Portföye dön</a> · <a href="/abd">ABD listesi</a> · <a href="/veri">Veri sağlığı</a></p>

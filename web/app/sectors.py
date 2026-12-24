@@ -67,7 +67,11 @@ US_SECTORS: dict[str, str] = {
     "Real Estate": "Gayrimenkul",
     "Materials": "Hammadde",
     "Basic Materials": "Hammadde",
+    "Blank Check": "Birleşme şirketi (SPAC)",
+    "Fund": "Yatırım fonu",
 }
+# Kendi işi olmayanlar: "aynı işi yapan şirketler" kıyası bunlarda anlamsızdır
+NOT_COMPANIES = (US_SECTORS["Blank Check"], US_SECTORS["Fund"])
 
 # Borsa İstanbul tanımı: BIST Temettü 10 Yıl, 5 Yıl ve BIST Temettü endeksleri sırasıyla son 10, 5 ve
 # 3 yılda nakit temettü dağıtan şirketlerin paylarından oluşur

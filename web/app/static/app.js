@@ -78,25 +78,36 @@
     if (table.dataset.limit) applyFilters(table.id); // ilk N satır yeni sıraya göre
   }
 
+  // Aramada iki taraf da düz küçük harfe iner, boşluk ve noktalama sayılmaz: "coca cola" Coca-Cola'yı,
+  // "TURK HAVA" Türk Hava'yı bulur (sunucudaki search.py ile aynı kural)
+  const fold = (s) => s.toLocaleLowerCase('tr').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/ı/g, 'i').replace(/[^a-z0-9]+/g, '');
+
   // Süzgeçler: .filter (yazı), [data-only="xu100"] (satırda data-xu100="1"), [data-pick="sector"] (açılır liste)
+  const moreStep = (box) => Math.max(60, Number(box.dataset.step ||= box.dataset.limit));
   function applyFilters(targetId) {
     const box = document.getElementById(targetId);
     if (!box) return;
     const at = (sel) => [...document.querySelectorAll(`${sel}[data-target="${targetId}"]`)];
-    const q = (at('.filter')[0]?.value || '').toLocaleLowerCase('tr').trim();
-    const only = at('[data-only]').filter((el) => el.checked).map((el) => el.dataset.only);
+    const q = fold(at('.filter')[0]?.value || '');
+    // Adıyla aranan hisse az işlem görse de bulunmalı: arama sürerken bu süzgeç beklemeye geçer
+    at('[data-only="liquid"]').forEach((el) => { el.disabled = !!q; });
+    const only = at('[data-only]').filter((el) => el.checked && !el.disabled).map((el) => el.dataset.only);
     const pick = at('select[data-pick]').filter((el) => el.value).map((el) => [el.dataset.pick, el.value]);
     const items = box.tBodies ? [...box.tBodies[0].rows] : [...box.children];
     const limit = Number(box.dataset.limit) || Infinity; // uzun listede ilk N satır, devamı düğmeyle
     let shown = 0;
     items.forEach((r) => {
-      const show = (!q || (r.dataset.search || r.textContent).toLocaleLowerCase('tr').includes(q))
+      const show = (!q || (r.foldedText ??= fold(r.dataset.search || r.textContent)).includes(q))
         && only.every((k) => r.dataset[k] === '1') && pick.every(([k, v]) => r.dataset[k] === v);
       r.style.display = show && shown < limit ? '' : 'none';
       if (show) shown += 1;
     });
     const more = document.querySelector(`[data-more-rows="${targetId}"]`);
-    if (more) { more.hidden = shown <= limit; more.textContent = `${trNum(Math.min(60, shown - limit), 0)} hisse daha göster`; }
+    if (more) { more.hidden = shown <= limit; more.textContent = `${trNum(Math.min(moreStep(box), shown - limit), 0)} hisse daha göster`; }
+    // Sayfada listenin başı varsa yazılan söz sunucuda bütün listede aranabilir
+    const all = document.querySelector(`[data-search-all="${targetId}"]`);
+    if (all) all.hidden = !q || q === fold(all.dataset.asked);
     box.classList.toggle('searching', !!q); // arama sırasında "devamını göster" sınırı kalkar
     at('[data-count]').forEach((el) => { el.textContent = `${trNum(shown, 0)} hisse`; });
   }
@@ -133,11 +144,11 @@
     // Rehberde arama: uymayan kavramlar ve boş kalan bölümler gizlenir
     const guide = document.querySelector('[data-guide-search]');
     guide?.addEventListener('input', () => {
-      const q = guide.value.toLocaleLowerCase('tr').trim();
+      const q = fold(guide.value);
       let any = false;
       document.querySelectorAll('.guide article > section').forEach((sec) => {
         const items = [...sec.querySelectorAll('.term')];
-        const hits = items.filter((el) => { el.hidden = !!q && !el.textContent.toLocaleLowerCase('tr').includes(q); return !el.hidden; });
+        const hits = items.filter((el) => { el.hidden = !!q && !fold(el.textContent).includes(q); return !el.hidden; });
         sec.hidden = !!q && !hits.length;
         const box = sec.querySelector(':scope > details');
         if (box) box.open = q ? hits.length > 0 : box === document.querySelector('.guide details');
@@ -147,7 +158,7 @@
     });
     document.querySelectorAll('[data-more-rows]').forEach((b) => b.addEventListener('click', () => {
       const table = document.getElementById(b.dataset.moreRows);
-      table.dataset.limit = Number(table.dataset.limit) + 60;
+      table.dataset.limit = Number(table.dataset.limit) + moreStep(table);
       applyFilters(table.id);
     }));
     // Uzun akışların devamı

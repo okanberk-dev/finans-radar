@@ -561,7 +561,8 @@ def test_us_list_shows_head_and_searches_whole_list(client, site, monkeypatch):
     tickers = webdata.us_tickers()
     monkeypatch.setattr(main, "US_LIST_LIMIT", 3)
     page = client.get("/abd").text
-    assert f"{len(tickers)} hissenin sıralamadaki ilk 3 tanesi" in page
+    assert f"{len(tickers)} ABD hissesi" in page and "Aşağıda ilk 3 tanesi var" in page
+    assert f"Bütün {len(tickers)} hissede ara</button>" in page
     assert f'href="/abd/{tickers[0]}"' in page and f'href="/abd/{tickers[5]}"' not in page
     # arama sınırın dışındaki hisseyi de bulur
     found = client.get("/abd", params={"q": tickers[5].lower()}).text

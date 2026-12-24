@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import bisect
 import math
+import re
 from datetime import date
 from statistics import median
 from typing import Any
@@ -37,12 +38,42 @@ FINANCE_SECTORS = {
     "Diğer finans",
 }
 
+# ABD taramasının uyarı sütunundaki notlar (pipeline `US_*_NOTE`), sade karşılıklarıyla
+SPAC_NOTE, FUND_NOTE = "birleşme şirketi (SPAC)", "yatırım fonu"
+ADR_NOTE, SHARES_NOTE = "(ADR)", "hisse sayısı bilinmiyor"
+CURRENCY_NOTE = re.compile(r"dolar dışında raporluyor \((\w+)\)")
+CURRENCIES = {
+    "EUR": "avro",
+    "GBP": "İngiliz sterlini",
+    "CHF": "İsviçre frangı",
+    "CAD": "Kanada doları",
+    "AUD": "Avustralya doları",
+    "CNY": "Çin yuanı",
+    "HKD": "Hong Kong doları",
+    "TWD": "Tayvan doları",
+    "SGD": "Singapur doları",
+    "JPY": "Japon yeni",
+    "KRW": "Kore wonu",
+    "INR": "Hindistan rupisi",
+    "BRL": "Brezilya reali",
+    "MXN": "Meksika pesosu",
+    "ARS": "Arjantin pesosu",
+    "ILS": "İsrail şekeli",
+    "DKK": "Danimarka kronu",
+    "SEK": "İsveç kronu",
+    "NOK": "Norveç kronu",
+    "ZAR": "Güney Afrika randı",
+}
+
 # (etiket, ton, özet cümlesindeki kısa hali)
 Verdict = tuple[str, str, str]
 
 
-def _ok(x: Any) -> bool:
+def known(x: Any) -> bool:
     return x is not None and not (isinstance(x, float) and (math.isnan(x) or math.isinf(x)))
+
+
+_ok = known
 
 
 def _num(x: float, digits: int = 0) -> str:
@@ -162,6 +193,7 @@ _cache: dict[str, Any] = {}
 _FIELDS = (
     *("name", "sector", "warnings", "liquid", "market_cap", "pe", "pb", "roe", "op_margin"),
     *("composite_score", "value_score", "risk_score", "revenue_growth", "revenue_growth_real"),
+    "rank",
     *("ret_12m", "vol_3m", *VALUE_INPUTS),
 )
 
@@ -188,21 +220,30 @@ def _universe(market: str) -> dict[str, Any]:
         )
         if r["sector"]:
             groups.setdefault(r["sector"], []).append(r)
+        if r.get("liquid") is False:
+            r["composite_score"] = None
     med: dict[str, dict[str, Any]] = {}
     for name, items in groups.items():
         med[name] = {"n": len(items)}
+        # ABD'de iş kollarının yarısı zor alınıp satılan çok küçük şirketler: ortancaya katılmaz
+        usual = [r for r in items if market == "bist" or r.get("liquid")]
         for f in ("pe", "pb", "roe", "op_margin"):
-            vals = [r[f] for r in items if _ok(r.get(f))]
+            vals = [r[f] for r in usual if _ok(r.get(f))]
             med[name][f] = median(vals) if len(vals) >= MIN_PEERS else None
     out = {
         "gen": gen,
-        "roe": sorted(r["roe"] for r in rows if r.get("liquid") and _ok(r.get("roe"))),
+        "roe": sorted(r["roe"] for r in rows if _ok(r.get("rank")) and _ok(r.get("roe"))),
         "sectors": med,
         "rows": rows,
-        "ranked": sum(1 for r in rows if r.get("liquid")),
+        "ranked": sum(1 for r in rows if _ok(r.get("rank"))),
     }
     _cache[market] = out
     return out
+
+
+def rows(market: str) -> list[dict[str, Any]]:
+    """Taramadaki bütün hisseler (sembol, ad, sektör ve karnenin kullandığı ölçüler)."""
+    return _universe(market)["rows"]
 
 
 def roe_rank(market: str, roe: float | None) -> float | None:
@@ -217,6 +258,12 @@ def is_loss(row: dict[str, Any]) -> bool:
     return LOSS_NOTE in str(row.get("warnings") or "")
 
 
+def no_business(row: dict[str, Any]) -> str | None:
+    """Kendi işi olmayan kayıt: "fund" ya da "spac"; şirket soruları bunlara sorulmaz."""
+    warnings = str(row.get("warnings") or "")
+    return "spac" if SPAC_NOTE in warnings else "fund" if FUND_NOTE in warnings else None
+
+
 def value_score(row: dict[str, Any]) -> float | None:
     """Değer skoru; üç girdisinden en az ikisi biliniyorsa (bankada serbest nakit hep boştur)."""
     known = sum(1 for c in VALUE_INPUTS if _ok(row.get(c)))
@@ -228,9 +275,12 @@ def has_accounts(row: dict[str, Any]) -> bool:
 
 
 def drop_filler(row: dict[str, Any]) -> dict[str, Any]:
-    """Bilançosu olmayan hissenin bilanço notları da dolgudur: sayı yerine boş gösterilir."""
+    """Karşılığı olmayan notlar sayı yerine boş gösterilir: bilançosu olmayan hissenin bilanço
+    notları dolgudur; az işlem görenin genel notu yalnızca kendi benzerleri arasındaki sıradır."""
     if not has_accounts(row):
         row.update({c: None for c in ("value_score", "quality_score", "growth_score") if c in row})
+    if row.get("liquid") is False:
+        row["composite_score"] = None
     return row
 
 
@@ -247,6 +297,15 @@ def chips(
     row: dict[str, Any], market: str, inflation: float | None = None, limit: int = 4
 ) -> list[dict[str, str]]:
     """Liste satırı için kısa etiketler; karneyle aynı eşikler, yalnızca dikkat çeken sonuçlar."""
+    kind = no_business(row)
+    out = []
+    if kind:
+        label = "Henüz işi yok (SPAC)" if kind == "spac" else "Yatırım fonu"
+        out.append({"label": label, "tone": "none"})
+    if row.get("liquid") is False:
+        out.append({"label": "Az işlem görüyor", "tone": "none"})
+    if kind == "spac":
+        return out
     ret = row.get("ret_12m")
     if market == "bist" and _ok(ret) and _ok(inflation):
         ret = (1 + ret) / (1 + inflation) - 1
@@ -267,9 +326,9 @@ def chips(
             {"pos": "Sakin", "warn": "Çok oynak"},
         ),
     )
-    out = [
+    out += [
         {"label": labels[v[1]], "tone": v[1]}
-        for v, labels in found
+        for v, labels in (found[3:] if kind else found)
         if v is not None and v[1] in labels
     ]
     return out[:limit]
@@ -477,8 +536,27 @@ def _dividend(s: dict, market: str, profile: sectors.Profile) -> dict | None:
 
 def data_gaps(s: dict[str, Any]) -> list[str]:
     """Karneyi okurken bilinmesi gereken veri boşlukları; kapalı bölümde değil, cevapların altında."""
-    warnings, out = str(s.get("warnings") or ""), []
-    if s and not has_accounts(s):
+    warnings, out, kind = str(s.get("warnings") or ""), [], no_business(s)
+    if kind == "fund":
+        return [
+            "Bu bir şirket değil, borsada alınıp satılan bir yatırım fonu: parasıyla başka hisseler "
+            "ya da tahviller alır. Ucuzluk, kârlılık ve büyüme soruları fona sorulmaz, genel not da "
+            "verilmez."
+        ]
+    if kind == "spac":
+        return [
+            "Bu şirketin henüz bir işi yok (SPAC): topladığı parayı, birleşeceği bir şirket bulana "
+            "kadar bekletiyor. Bu yüzden ucuzluk ve kârlılık soruları sorulmaz, genel not da "
+            "verilmez."
+        ]
+    money = CURRENCY_NOTE.search(warnings)
+    if money and not has_accounts(s):
+        name = CURRENCIES.get(money[1], money[1])
+        out.append(
+            f"Şirket hesaplarını dolarla değil {name} ile yayımlıyor. Dolar fiyatıyla kıyaslamak "
+            "yanıltacağı için ucuzluk, kârlılık, büyüme ve borç soruları cevapsız."
+        )
+    elif s and not has_accounts(s):
         text = (
             "Bu şirketin bilançosu sitede yok. Ucuzluk, kârlılık, büyüme ve borç soruları bu yüzden "
             "cevapsız"
@@ -487,6 +565,16 @@ def data_gaps(s: dict[str, Any]) -> list[str]:
             text + "; genel not yalnızca fiyat hareketine dayanıyor."
             if s.get("liquid", True)
             else text + "."
+        )
+    if ADR_NOTE in warnings:
+        out.append(
+            "Bu, yabancı bir şirketin ABD'de alınıp satılan sertifikası (ADR). Bir sertifikanın kaç "
+            "hisseye karşılık geldiğini bilmediğimiz için ucuz mu pahalı mı olduğu hesaplanamıyor."
+        )
+    if SHARES_NOTE in warnings:
+        out.append(
+            "Şirketin toplam hisse sayısı resmî verisinde yok; bu yüzden piyasa değeri ve ucuzluk "
+            "hesaplanamıyor."
         )
     if "tutarsız" in warnings:
         out.append(
@@ -514,17 +602,24 @@ def scorecard(
     s, a = dict(screen or {}), analysis or {}
     uni = _universe(market)
     med = uni["sectors"].get(profile.sector or "", {})
-    dd = s.get("max_dd_1y")
-    checks = [
-        c
-        for c in (
+    dd, kind = s.get("max_dd_1y"), no_business(s)
+    company = (
+        ()
+        if kind
+        else (
             _value(s, market, med, profile.sector),
             _profit(s, market, med, profile.sector),
             _growth(s, market),
             _debt(s, market, profile.sector),
             _fscore(s) if market == "bist" else None,
+        )
+    )
+    checks = [
+        c
+        for c in (
+            *company,
             _trend(market, a.get("perf") or {}, (a.get("bench_perf") or {}).get("1y")),
-            _calm(s, dd),
+            _calm(s, dd) if kind != "spac" else None,
             _dividend(s, market, profile),
         )
         if c is not None
@@ -567,7 +662,7 @@ def _by_size(rows: list[dict]) -> list[dict]:
 
 def peers(market: str, symbol: str, sector: str | None, limit: int = 6) -> list[dict[str, Any]]:
     """Aynı iş kolundaki en büyük şirketler ve hissenin kendisi (piyasa değerine göre sıralı)."""
-    if not sector:
+    if not sector or sector in sectors.NOT_COMPANIES:
         return []
     same = [r for r in _universe(market)["rows"] if r["sector"] == sector]
     others = [r for r in _by_size(same) if r["symbol"] != symbol and r.get("liquid")][:limit]

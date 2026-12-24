@@ -154,8 +154,8 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "100'e benzer bir sepet), ABD'de 500 hissesi eşit tutarlarla alınmış gibi hesaplanır ve "
         "ay sonunda sepet yenilenir. Bir hissenin 'genel piyasadan' iyi mi kötü mü gittiğini "
         "görmek için kullanılır. Resmî BIST 100 endeks verisi lisanslı olduğu için kendi vekil "
-        "endeksimizi hesaplıyoruz. ABD'de evren bugünkü S&P 500 ve Nasdaq-100 üyeleridir; batan "
-        "şirketler dahil olmadığı için geçmiş getiriyi olduğundan iyi gösterebilir.",
+        "endeksimizi hesaplıyoruz. ABD'de sepet bugün işlem gören şirketlerden kurulur; batanlar ve "
+        "borsadan çıkanlar dahil olmadığı için geçmiş getiriyi olduğundan iyi gösterebilir.",
     ),
     "relative": (
         "Piyasaya karşı",
@@ -390,7 +390,23 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Şirketin asıl işi; kıyaslama yalnızca aynı işi yapanlar arasında anlamlıdır.",
         "Bankanın ucuzluğu ile teknoloji şirketinin ucuzluğu aynı sayılarla ölçülmez: bankalar "
         "genelde kârının birkaç katına, yazılım şirketleri çok daha yükseğe satılır. BIST'te sektörü "
-        "Borsa İstanbul'un sektör endekslerinden, ABD'de S&P 500 ve Nasdaq-100 listelerinden okuyoruz.",
+        "Borsa İstanbul'un sektör endekslerinden okuyoruz. ABD'de büyük şirketlerinki endeks "
+        "listelerinden, ötekilerinki şirketin resmî kuruma (SEC) bildirdiği iş kolu kodundan gelir.",
+    ),
+    "adr": (
+        "ADR (yabancı hisse sertifikası)",
+        "Yabancı bir şirketin ABD borsasında dolarla alınıp satılan temsilcisi.",
+        "Alibaba ya da Toyota gibi şirketlerin asıl hissesi kendi ülkesindedir; ABD'de onu temsil "
+        "eden bir sertifika satılır. Bir sertifika bazen bir, bazen sekiz ya da yüz hisseye denk "
+        "gelir. Bu oranı bilmediğimiz sertifikalarda fiyatı kârla kıyaslamak yanlış sonuç verir, "
+        "bu yüzden F/K ve piyasa değeri boş bırakılır.",
+    ),
+    "spac": (
+        "Birleşme şirketi (SPAC)",
+        "Kendi işi olmayan, başka bir şirketle birleşmek için para toplayan şirket.",
+        "Halka açılırken topladığı parayı, genelde iki yıl içinde birleşeceği bir şirket bulana "
+        "kadar bankada tutar. O güne kadar fiyatı çoğunlukla 10 dolar civarında kalır; ucuzluk, "
+        "kârlılık ve büyüme gibi ölçüler bir şey söylemez. Birleşme bulunamazsa para geri ödenir.",
     ),
     "participation": (
         "Katılım esaslarına uygun",
@@ -573,6 +589,8 @@ GROUPS: list[tuple[str, str, list[str]]] = [
         "Şirketi tanımak",
         [
             "sector",
+            "adr",
+            "spac",
             "market_cap",
             "volume",
             "pb",

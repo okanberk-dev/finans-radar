@@ -48,6 +48,7 @@ from . import (
     portfolio,
     realtime,
     scenario,
+    search,
     sectors,
     sync,
     turkce,
@@ -957,30 +958,44 @@ US_COLS = [
 US_NEEDS = {"growth_score": "revenue_growth"}
 
 
-# ABD evreni ~5.600 hisse (ADR-040): sayfa sıralamanın başını gösterir, arama tüm listede yapılır
+# ABD evreni ~5.600 hisse (ADR-040): sayfa sıralamanın başını gösterir; harf ve arama bütün listeyi
+# açar (en kalabalık harf ~560 şirket, ADR-047)
 US_LIST_LIMIT = 1000
 
 
 @app.get("/abd", response_class=HTMLResponse)
-def us_list(request: Request, q: str = "", sektor: str = "") -> HTMLResponse:
+def us_list(request: Request, q: str = "", sektor: str = "", harf: str = "") -> HTMLResponse:
     rows: list[dict] = []
-    total = 0
+    letters: list[tuple[str, int]] = []
+    total = matched = 0
     q = q.strip()[:40]
+    harf = harf.strip().upper()[:1]
+    if q or harf not in search.LETTERS:
+        harf = ""  # arama bütün harflerde yapılır
     if _need("us_screen"):
         total = db.one("SELECT count(*) AS n FROM us_screen")["n"]
         conds, params = [], []
-        if q:
-            conds.append("(ticker ILIKE ? OR name ILIKE ?)")
-            params += [f"%{q}%"] * 2
         # Türkçe sektör adı birden çok İngilizce ada karşılık gelebilir (GICS ve ICB)
         raw = [k for k, v in sectors.US_SECTORS.items() if v == sektor]
         if raw and "sector" in db.columns("us_screen"):
             conds.append(f"sector IN ({', '.join('?' for _ in raw)})")
             params += raw
+        letters = search.letter_counts(f"WHERE {conds[0]}" if conds else "", params)
+        order, by = "rank NULLS LAST, ticker", []
+        if q:
+            found = [r["symbol"] for r in search.find("abd", q)]
+            conds.append("list_contains(?::VARCHAR[], ticker)")
+            params.append(found)
+            order, by = "list_position(?::VARCHAR[], ticker)", [found]
+        elif harf:
+            conds.append(f"{search.LETTER_SQL} = ?")
+            params.append(harf)
+            order = f"{search.SORT_NAME}, ticker"
         where = f"WHERE {' AND '.join(conds)}" if conds else ""
+        matched = db.one(f"SELECT count(*) AS n FROM us_screen {where}", params)["n"]
         rows = db.rows(
-            f"SELECT * FROM us_screen {where} ORDER BY rank NULLS LAST, ticker LIMIT {US_LIST_LIMIT}",
-            params,
+            f"SELECT * FROM us_screen {where} ORDER BY {order} LIMIT {US_LIST_LIMIT}",
+            [*params, *by],
         )
         add_labels(rows, "abd")
     return render(
@@ -988,6 +1003,9 @@ def us_list(request: Request, q: str = "", sektor: str = "") -> HTMLResponse:
         "list.html",
         rows=rows,
         total=total,
+        matched=matched,
+        letters=letters,
+        letter=harf,
         query=q,
         live=live_quotes([r["ticker"] for r in rows]),
         cols=visible_cols(US_COLS, rows, US_NEEDS),
@@ -1039,12 +1057,25 @@ def live_quotes(symbols: list[str]) -> dict[str, dict[str, Any]]:
     return realtime.fresh(symbols, day)
 
 
+# Sözleşme geliri ve faiz/yatırım geliri: bankada ilki yalnızca komisyondur (pipeline ile aynı kural)
+SEC_CONTRACT = (
+    "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "RevenueFromContractWithCustomerIncludingAssessedTax",
+)
+SEC_LENDING = (
+    "InterestAndDividendIncomeOperating",
+    "InterestIncomeOperating",
+    "GrossInvestmentIncomeOperating",
+)
 # Öncelik sırasıyla: us-gaap, ardından 20-F veren IFRS şirketlerinin ifrs-full karşılığı (ADR-041)
 SEC_LABELS = {
     "revenue": (
         "Revenues",
-        "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "RevenuesNetOfInterestExpense",
+        "RegulatedAndUnregulatedOperatingRevenue",
+        *SEC_CONTRACT,
         "SalesRevenueNet",
+        *SEC_LENDING,
         "Revenue",
         "RevenueFromContractsWithCustomers",
     ),
@@ -1055,7 +1086,12 @@ SEC_LABELS = {
         "PaymentsToAcquirePropertyPlantAndEquipment",
         "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
     ),
-    "equity": ("StockholdersEquity", "EquityAttributableToOwnersOfParent", "Equity"),
+    "equity": (
+        "StockholdersEquity",
+        "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+        "EquityAttributableToOwnersOfParent",
+        "Equity",
+    ),
     "assets": ("Assets",),
     "lt_debt": ("LongTermDebtNoncurrent", "NoncurrentPortionOfNoncurrentBorrowings"),
     "cash": ("CashAndCashEquivalentsAtCarryingValue", "CashAndCashEquivalents"),
@@ -1082,6 +1118,14 @@ def sec_history(ticker: str) -> list[FactRow]:
         "WHERE ticker = ?",
         [ticker],
     )
+
+    def newest(names: tuple[str, ...]) -> float | None:
+        seen = [(f["year"], f["value"]) for f in facts if f["concept"] in names and _ok(f["value"])]
+        return max(seen)[1] if seen else None
+
+    lending, contract = newest(SEC_LENDING), newest(SEC_CONTRACT)
+    if lending is not None and contract is not None and lending > contract:
+        facts = [f for f in facts if f["concept"] not in SEC_CONTRACT]
     by_year: dict[int, FactRow] = {}
     for key, concepts in SEC_LABELS.items():
         for concept in concepts:  # öncelik sırası: ilk bulunan kavram
@@ -1199,9 +1243,13 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
     )
 
 
+def held_us() -> set[str]:
+    return {realtime.norm(h.symbol) for h in portfolio.load().holdings if h.market == "abd"}
+
+
 def tracked_empty(request: Request, ticker: str) -> HTMLResponse | None:
     """Portföy ya da WATCHLIST_US'teki hisse için veri yokken 404 yerine açıklamalı boş sayfa."""
-    held = {realtime.norm(h.symbol) for h in portfolio.load().holdings if h.market == "abd"}
+    held = held_us()
     if ticker not in held and ticker not in realtime.watchlist():
         return None
     return render(
@@ -1758,15 +1806,64 @@ def trigger_sync() -> RedirectResponse:
     return RedirectResponse("/veri?senkron=basladi", status_code=303)
 
 
-@app.get("/ara")
-def search(q: str = "") -> RedirectResponse:
-    s = q.strip().upper()
-    if not s:
+MARKETS = {"bist": ("bist_prices", "symbol"), "abd": ("us_prices", "ticker")}
+SEARCH_SHOWN = 12
+
+
+def exact_symbols(q: str) -> list[tuple[str, str]]:
+    """Yazılan söz bir sembolse (piyasa, sembol); aynı sembol iki piyasada da olabilir."""
+    sym = search.fold(q).upper()
+    names = [sym, sym.replace("-", ".")]  # BRK-B, fiyat tablosunda BRK.B
+    out = []
+    for market, (table, key) in MARKETS.items():
+        row = (
+            db.one(f"SELECT {key} AS s FROM {table} WHERE {key} IN (?, ?) LIMIT 1", names)
+            if _need(table)
+            else None
+        )
+        if row:
+            out.append((market, row["s"]))
+    if not out and (sym in held_us() or sym in realtime.watchlist()):
+        out.append(("abd", sym))  # verisi henüz gelmemiş takipteki hisse: açıklamalı sayfası var
+    return out
+
+
+@app.get("/ara", response_class=HTMLResponse)
+def search_page(request: Request, q: str = "") -> Response:
+    """Üstteki arama: tek karşılığı olan söz doğrudan hisseyi açar, ötekiler iki piyasada listelenir.
+
+    "ford" yazan Ford Motor'u arıyor olabilir, FORD sembolü ise başka bir şirkettir: sembol
+    tutsa da adında o kelime geçen başka hisse varsa liste gösterilir.
+    """
+    q = q.strip()[:40]
+    if not q:
         return RedirectResponse("/", status_code=303)
-    if _need("bist_prices") and db.one(
-        "SELECT 1 AS x FROM bist_prices WHERE symbol = ? LIMIT 1", [s]
-    ):
-        return RedirectResponse(f"/bist/{s}", status_code=303)
-    if _need("us_prices") and db.one("SELECT 1 AS x FROM us_prices WHERE ticker = ? LIMIT 1", [s]):
-        return RedirectResponse(f"/abd/{s}", status_code=303)
-    return RedirectResponse(f"/bist?q={s}", status_code=303)
+    exact = exact_symbols(q)
+    found = {market: search.find(market, q) for market in MARKETS}
+    hits = [(m, r["symbol"]) for m, rows in found.items() for r in rows]
+    alike = [
+        1
+        for m, rows in found.items()
+        for r in rows
+        if r["near"] <= 2 and (m, r["symbol"]) not in exact
+    ]
+    if len(exact) == 1 and (len(q) == 1 or not alike):
+        return RedirectResponse(f"/{exact[0][0]}/{exact[0][1]}", status_code=303)
+    if not exact and len(hits) == 1:
+        return RedirectResponse(f"/{hits[0][0]}/{hits[0][1]}", status_code=303)
+    infl = inflation_12m()
+    groups = []
+    for market, rows in found.items():
+        shown = [
+            {**r, "chips": plain.chips(r, market, infl["yoy"] if infl else None, limit=3)}
+            for r in rows[:SEARCH_SHOWN]
+        ]
+        if shown:
+            groups.append({"market": market, "rows": shown, "n": len(rows)})
+    groups.sort(key=lambda g: g["rows"][0]["near"])  # eşitlikte Borsa İstanbul önce
+    other = None  # sembol gerçek ama sitede yok: borsa fonu (SPY), tercihli hisse, varant
+    listed = bool(exact) or any(r["near"] == 0 for g in groups for r in g["rows"])
+    if not listed and _need("us_exchange"):
+        sym = search.fold(q).upper()
+        other = db.one("SELECT symbol, name FROM us_exchange WHERE symbol = ?", [sym])
+    return render(request, "ara.html", query=q, groups=groups, other=other)

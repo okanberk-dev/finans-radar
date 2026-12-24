@@ -5,16 +5,33 @@
 <section class="hero">
   <div>
     <h1>{{ title }}</h1>
-    {% if total and total > rows|length %}
-    <p class="muted">{{ total|num(0) }} hissenin {% if query %}"{{ query }}" aramasına uyan {{ rows|length }} tanesi{% elif sector %}{{ sector }} alanındaki {{ rows|length }} tanesi{% else %}sıralamadaki ilk {{ rows|length }} tanesi{% endif %} gösteriliyor. Arama kutusuna yazıp Enter'a basınca bütün listede aranır.</p>
+    {% if total %}
+    {% set what = (sector ~ ' alanında ') if sector else '' %}
+    <p class="muted">
+      {%- if query -%}
+      {{ what }}“{{ query }}” aramasına uyan {{ matched|num(0) }} hisse. <a href="/abd">Bütün listeye dön</a>
+      {%- elif letter -%}
+      {{ what }}{{ 'Rakamla' if letter == '#' else letter ~ ' harfiyle' }} başlayan {{ matched|num(0) }} şirket, adına göre sıralı. <a href="/abd{{ '?sektor=' ~ (sector|urlencode) if sector }}">Nota göre sırala</a>
+      {%- elif sector -%}
+      {{ what }}{{ matched|num(0) }} hisse, genel notu en yüksek olandan başlayarak.
+      {%- else -%}
+      {{ total|num(0) }} ABD hissesi, genel notu en yüksek olandan başlayarak. Bir harfe dokununca o harfle başlayan bütün şirketler açılır.
+      {%- endif %}
+      {%- if matched > rows|length %} Aşağıda ilk {{ rows|length|num(0) }} tanesi var.{% endif %}
+    </p>
     {% else %}
     <p class="muted">{{ rows|length }} hisse, genel notu en yüksek olandan başlayarak. Sütun başlığına dokununca sıralama değişir.</p>
     {% endif %}
   </div>
 </section>
 <section class="card">
+  {% if letters %}
+  <nav class="az" aria-label="Şirket adının ilk harfi">
+    {% for c, n in letters %}{% if n %}<a href="/abd?harf={{ c|urlencode }}{{ '&sektor=' ~ (sector|urlencode) if sector }}"{% if c == letter %} aria-current="true"{% endif %} aria-label="{{ 'Rakamla' if c == '#' else c ~ ' harfiyle' }} başlayan {{ n }} şirket">{{ c }}</a>{% else %}<span aria-hidden="true">{{ c }}</span>{% endif %}{% endfor %}
+  </nav>
+  {% endif %}
   <div class="toolbar">
-    {% if total is defined %}<form method="get" class="inline-search">{% endif %}
+    {% if total is defined %}<form method="get" class="inline-search">{% if letter %}<input type="hidden" name="harf" value="{{ letter }}">{% endif %}{% endif %}
     <input class="filter" data-target="screen" name="q" placeholder="Ara: sembol ya da şirket" aria-label="Sembol ya da şirket ara" value="{{ request.query_params.get('q', '') }}">
     {% if sectors %}
     <select {% if total is defined %}name="sektor" data-submit{% else %}data-pick="sector" data-target="screen"{% endif %} aria-label="Sektöre göre süz">
@@ -22,9 +39,9 @@
       {% for name, n in sectors %}<option value="{{ name }}"{% if name == sector %} selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}
     </select>
     {% endif %}
-    {% if total is defined %}</form>{% endif %}
+    {% if total is defined %}{% if total > rows|length %}<button class="btn sm" data-search-all="screen" data-asked="{{ query }}" hidden>Bütün {{ total|num(0) }} hissede ara</button>{% endif %}</form>{% endif %}
     <span class="checks">
-      <span><label><input type="checkbox" data-only="liquid" data-target="screen" checked> Kolay alınıp satılanlar</label>{{ q('liquid') }}</span>
+      <span><label><input type="checkbox" data-only="liquid" data-target="screen"{{ ' checked' if not letter }}> Kolay alınıp satılanlar</label>{{ q('liquid') }}</span>
       {% if market == 'bist' %}<span><label><input type="checkbox" data-only="xu100" data-target="screen"> BIST 100</label></span>
       {% if rows and rows[0].dividend is defined %}
       <span><label><input type="checkbox" data-only="dividend" data-target="screen"> Temettü dağıtanlar</label>{{ q('dividend') }}</span>
@@ -40,9 +57,9 @@
     </span>
   </div>
   <div class="table-wrap tall">
-  <table class="data sortable simple" id="screen" data-limit="40">
+  <table class="data sortable simple" id="screen" data-limit="{{ 120 if letter else 40 }}">
     <thead><tr>
-      {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}" class="{{ 'l' if kind in ('text', 'sym') }}{{ ' x' if key not in SIMPLE_COLS }}{{ ' p' if key == 'close' }}">{{ label }}{% if COL_TERMS.get(key) %}{{ q(COL_TERMS[key]) }}{% endif %}</th>{% endfor %}
+      {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}" class="{{ 'l' if kind in ('text', 'sym') }}{{ ' x' if key not in SIMPLE_COLS }}{{ ' p' if key == 'close' }}">{% if letter and kind == 'sym' %}<span class="only-simple">Şirket</span><span class="only-full">{{ label }}</span>{% else %}{{ label }}{% endif %}{% if COL_TERMS.get(key) %}{{ q(COL_TERMS[key]) }}{% endif %}</th>{% endfor %}
     </tr></thead>
     <tbody>
     {% for r in rows -%}
@@ -52,7 +69,7 @@
         {%- set v = r[key] -%}
         {%- set x = ' x' if key not in SIMPLE_COLS else ' p' if key == 'close' else '' -%}
         {%- set dv = v if v is not none else '' -%}
-        {%- if kind == 'sym' -%}<td class="who"><a class="sym" href="{{ link_prefix }}{{ sym }}">{{ sym }}</a><span class="only-simple"><span class="co">{{ r.name or '' }}<span class="only-phone"> · {{ r.close|num(2) }} {{ 'TL' if market == 'bist' else '$' }}</span></span>{{ chips(r.chips) }}</span></td>
+        {%- if kind == 'sym' -%}<td class="who"><a class="sym" href="{{ link_prefix }}{{ sym }}">{% if letter %}<span class="only-simple">{{ r.name or sym }}</span><span class="only-full">{{ sym }}</span>{% else %}{{ sym }}{% endif %}</a><span class="only-simple"><span class="co">{{ sym if letter else r.name or '' }}<span class="only-phone"> · {{ r.close|num(2) }}&nbsp;{{ 'TL' if market == 'bist' else '$' }}</span></span>{{ chips(r.chips) }}</span></td>
         {%- elif kind == 'text' -%}<td class="name{{ x }}">{{ v or '' }}</td>
         {%- elif kind == 'int' -%}<td data-v="{{ dv }}" class="{{ x }}">{{ v if v is not none else '–' }}</td>
         {%- elif kind == 'score' -%}<td data-v="{{ dv }}" class="{{ x }}">{{ note(v) }}</td>

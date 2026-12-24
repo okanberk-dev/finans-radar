@@ -62,6 +62,11 @@ TABLES: dict[str, str] = {
         "WHERE unit = 'USD' AND (frame RLIKE '^CY[0-9]{4}$' OR frame RLIKE '^CY[0-9]{4}Q4I$') "
         "AND concept IN ('Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', "
         "'SalesRevenueNet', 'NetIncomeLoss', 'OperatingIncomeLoss', "
+        # Satışını başka adla bildirenler: aracı kurum, elektrik şirketi, banka ve fonlar (ADR-047)
+        "'RevenueFromContractWithCustomerIncludingAssessedTax', 'RevenuesNetOfInterestExpense', "
+        "'RegulatedAndUnregulatedOperatingRevenue', 'InterestAndDividendIncomeOperating', "
+        "'InterestIncomeOperating', 'GrossInvestmentIncomeOperating', "
+        "'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest', "
         "'NetCashProvidedByUsedInOperatingActivities', 'PaymentsToAcquirePropertyPlantAndEquipment', "
         "'StockholdersEquity', 'Assets', 'LongTermDebtNoncurrent', "
         "'CashAndCashEquivalentsAtCarryingValue', "
@@ -76,7 +81,8 @@ TABLES: dict[str, str] = {
     # SEC: her değer verildiği başvurunun `filed` günüyle (point-in-time). Aynı dönemin sonradan
     # düzeltilmiş değeri ayrı satırdır; strateji testi bir günde yalnızca o güne kadar verilmiş
     # değerleri kullanır (ADR-042 Değişiklik 2, `karlilik` ABD). Yıllık akışlar (340-390 gün) ve
-    # dönem sonu varlıklar.
+    # dönem sonu varlıklar. Brüt kârı da satış maliyeti de bilinmeyen şirkete sinyal çıkmaz; öteki
+    # ~5.000 ABD şirketinde bu kalemler bilerek indirilmez, stratejinin kapsamı aynı kalır (ADR-047).
     "sec_pit": (
         f"SELECT ticker, concept, `start`, `end`, max(value) AS value, filed, "
         f"max(form) AS form FROM {C}.silver.sec_facts "
@@ -84,6 +90,8 @@ TABLES: dict[str, str] = {
         "(concept = 'Assets' AND `start` IS NULL) OR (duration_days BETWEEN 340 AND 390 AND "
         "concept IN ('GrossProfit', 'Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', "
         "'SalesRevenueNet', 'CostOfRevenue', 'Revenue', 'RevenueFromContractsWithCustomers'))) "
+        f"AND cik IN (SELECT cik FROM {C}.silver.sec_facts "
+        "WHERE concept IN ('GrossProfit', 'CostOfRevenue')) "
         "GROUP BY ticker, concept, `start`, `end`, filed"
     ),
     "cpi": f"SELECT date, index_level FROM {C}.silver.cpi_monthly WHERE index_type = 'tufe'",

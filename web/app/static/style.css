@@ -230,6 +230,12 @@ button[disabled], .btn[aria-disabled=true] { cursor: not-allowed; color: var(--t
 input.field, .toolbar input[type=text], .toolbar input:not([type]) {
   border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: var(--r-item);
   padding: 0 14px; height: 40px; min-width: 240px; font: inherit; font-size: 13px; }
+.az { display: grid; grid-template-columns: repeat(27, minmax(0, 1fr)); gap: 4px; margin-bottom: 16px; }
+.az > * { display: grid; place-items: center; height: 36px; border-radius: var(--r-item); font-size: 14px; font-weight: 600; text-decoration: none; }
+.az a { background: var(--surface-2); color: var(--text-2); }
+.az a:hover { background: var(--surface-3); color: var(--text); }
+.az a[aria-current] { background: var(--text); color: var(--canvas); }
+.az span { color: var(--text-3); opacity: 0.45; }
 .toolbar { display: flex; gap: 12px 16px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar label { color: var(--text-2); display: flex; gap: 8px; align-items: center; font-size: 13px; }
 input:focus-visible, select:focus-visible { outline: none; border-color: var(--growth) !important; }
@@ -429,14 +435,15 @@ main > section.fold-sec { padding: 0; }
 .picks li.me a { background: color-mix(in srgb, var(--growth) 7%, transparent); border-radius: var(--r-item); padding-inline: 12px; }
 .feed.cut:not(.all):not(.searching) > li:nth-child(n + 7) { display: none; }
 .more-btn { margin-top: 12px; }
-.more-btn[hidden] { display: none; }
+.btn[hidden] { display: none; }
 .card .table-wrap:not(:last-child) { margin-bottom: 0; }
 
 /* Sade liste: sembolün altında şirket adı ve hükümler; bütün sayılar isteyince */
 table.simple :is(th, td).x { display: none; }
-table:not(.simple) .only-simple { display: none; }
+table:not(.simple) .only-simple, table.simple .only-full { display: none; }
 table.simple td { padding-top: 14px; padding-bottom: 14px; vertical-align: top; }
-table.simple td.who { white-space: normal; text-align: left; }
+table.simple td.who { position: relative; white-space: normal; text-align: left; }
+table.simple td.who a.sym::after { content: ""; position: absolute; inset: 0; } /* adın kendisi de açar */
 table.simple td.who .co { display: block; color: var(--text-3); font-size: 12px; font-weight: 500; margin: 2px 0 6px; }
 .only-phone { display: none; }
 .table-wrap.tall:has(> table.simple) { max-height: none; } /* sade listede sayfa kayar, kutunun içi değil */
@@ -445,6 +452,7 @@ table.simple td.who .co { display: block; color: var(--text-3); font-size: 12px;
 .toolbar .checks > span { display: inline-flex; align-items: center; white-space: nowrap; }
 .toolbar .toolbar-end { margin-left: auto; gap: 14px; }
 .toolbar form { display: flex; flex-wrap: wrap; gap: 12px; }
+.toolbar label:has(input:disabled) { color: var(--text-off); }
 .toolbar select { height: 40px; max-width: 100%; border: 1px solid var(--border); border-radius: var(--r-btn); padding: 0 14px;
   background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; }
 details.opts > summary { cursor: pointer; font-size: 12px; color: var(--text-2); }
@@ -925,7 +933,8 @@ table.pf-edit { border-collapse: collapse; width: 100%; font-variant-numeric: ta
   .ranges { width: 100%; justify-content: space-between; }
   .ranges button { padding: 6px 5px; }
   .controls .seg { width: 100%; } .controls .seg button { flex: 1; justify-content: center; padding: 8px 6px; }
-  .toolbar { gap: 12px; } .toolbar input.filter, .toolbar .inline-search { width: 100%; min-width: 0; }
+  .az { grid-template-columns: repeat(9, minmax(0, 1fr)); } .az > * { height: 40px; }
+  .toolbar { gap: 12px; } .toolbar form .btn { width: 100%; } .toolbar input.filter, .toolbar .inline-search { width: 100%; min-width: 0; }
   .toolbar label { font-size: 13px; }
   table.data:not(.simple) th { white-space: normal; letter-spacing: 0.4px; line-height: 1.35; vertical-align: bottom; }
   /* Hareketler: bildirimler yan sütunda ekranın dışında kalmasın, hissenin altına insin */

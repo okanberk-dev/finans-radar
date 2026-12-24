@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pick %}
+{% block title %}Ara: {{ query }}{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>“{{ query }}” araması</h1>
+    {% if other %}<p class="muted">{{ other.symbol }}{% if other.name %} ({{ other.name }}){% endif %} ABD borsalarında işlem görüyor ama sitede yok: burada yalnızca şirket hisseleri izleniyor, borsa fonları (ETF) izlenmiyor.{% if groups %} Benzer adlı şirketler aşağıda.{% endif %}</p>
+    {% elif groups %}<p class="muted">Aradığın şirkete dokun, sayfası açılsın.</p>
+    {% else %}<p class="muted">Bu ada ya da sembole uyan hisse bulunamadı. Adın bir bölümünü yazmak yeterli: “türk hava”, “apple” ya da sembolün kendisi (THYAO, AAPL).</p>{% endif %}
+  </div>
+</section>
+{% for g in groups %}
+{% set us = g.market == 'abd' %}
+<section aria-labelledby="h-{{ g.market }}">
+  <div class="sec-head"><div><h2 id="h-{{ g.market }}">{{ 'ABD borsaları' if us else 'Borsa İstanbul' }}</h2><p>{{ g.n|num(0) }} hisse bulundu{% if g.n > g.rows|length %}, en yakın {{ g.rows|length }} tanesi burada{% endif %}.</p></div>
+    {% if g.n > g.rows|length %}<a href="/{{ g.market }}?q={{ query|urlencode }}">Hepsini gör</a>{% endif %}</div>
+  <ul class="picks panel">
+    {% for r in g.rows %}<li>{{ pick('/' ~ g.market, r, 'dolar' if us else 'TL') }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+<p class="small muted"><a href="/bist">Bütün Borsa İstanbul hisseleri</a> · <a href="/abd">Bütün ABD hisseleri</a></p>
+{% endblock %}
