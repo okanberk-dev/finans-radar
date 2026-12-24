@@ -123,7 +123,8 @@ def fingerprint(data_dir: Path, step: int) -> str:
 
 
 def ai_key(data_dir: Path) -> str:
-    return _stat_key(data_dir, list(AI_INPUTS))
+    """Açık pazarlar da anahtardadır: pazar kapatılınca önbellekteki eski tablo hemen düşer."""
+    return f"{','.join(config.AI_MARKETS)}|{_stat_key(data_dir, list(AI_INPUTS))}"
 
 
 @contextmanager

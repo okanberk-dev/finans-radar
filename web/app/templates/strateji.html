@@ -127,7 +127,7 @@
 {% set ai = ai_acc %}
 <section id="claude">
   <div class="sec-head"><div><h2>Claude sinyalleri haklı çıktı mı?</h2>
-    <p>Claude'un ABD ve BIST hisseleri için verdiği AL / TUT / SAT tarama sinyalleri geçmişe dönük test edilemez: model geçmişte ne olduğunu biliyor olabilir. Bu yüzden her sinyal üretildiği gün ve fiyatla kaydedilir, sonrası ölçütle karşılaştırılır: ABD'de S&P 500, BIST'te en çok işlem gören 100 hissenin eşit paylı sepeti. AL denen hisse piyasadan iyi, SAT denen hisse piyasadan kötü giderse sinyal haklı çıkmış sayılır.</p></div></div>
+    <p>Claude (yapay zekâ) yalnızca ABD hisselerine bakar, BIST hisselerini incelemez. Verdiği AL / TUT / SAT tarama sinyalleri geçmişe dönük test edilemez: model geçmişte ne olduğunu biliyor olabilir. Bu yüzden her sinyal üretildiği gün ve fiyatla kaydedilir, sonrası piyasayla (S&P 500) karşılaştırılır. AL denen hisse piyasadan iyi, SAT denen hisse piyasadan kötü giderse sinyal haklı çıkmış sayılır.</p></div></div>
   {% if ai.n %}
   {% for g in ai.groups if g.n %}
   <h3 style="margin-top:14px">{{ g.title }} <small class="muted">· ölçüt {{ g.bench }} · {{ g.n }} sinyal</small></h3>
@@ -175,6 +175,6 @@
   {% else %}
   <p class="empty">Henüz kayıtlı Claude sinyali yok. Sinyaller üretilmeye başlayınca haklı çıkıp çıkmadıkları burada izlenir.</p>
   {% endif %}
-  <p class="small muted" style="margin-top:10px">Hisse getirisi temettü ve bölünmeye göre düzeltilmiş kapanıştan. ABD ölçütü S&P 500 fiyat endeksidir (temettüsüz, FRED; senkronlanmadıysa en çok işlem gören 500 ABD hissesinin eşit paylı sepeti). BIST ölçütü en çok işlem gören 100 hissenin eşit paylı sepetidir (sitenin vekili; resmî BIST 100 verisi lisanslı); sepete göre fazla getiri TL, reel TL ve USD bazında aynıdır, hissenin kendi getirisi üç bazda verilir (reel TL o gün açıklanmış son TÜFE ile). Aynı hisse ve gün için birden çok sinyal varsa en sonuncusu sayılır. Seans içi yeniden değerlendirmede başlangıç o günün kapanışıdır. Tarama sinyalidir, yatırım tavsiyesi değildir.</p>
+  <p class="small muted" style="margin-top:10px">Hisse getirisi temettü ve bölünmeye göre düzeltilmiş kapanıştan. Ölçüt S&P 500 fiyat endeksidir (temettüsüz, FRED; senkronlanmadıysa en çok işlem gören 500 ABD hissesinin eşit paylı sepeti). Aynı hisse ve gün için birden çok sinyal varsa en sonuncusu sayılır. Seans içi yeniden değerlendirmede başlangıç o günün kapanışıdır. Tarama sinyalidir, yatırım tavsiyesi değildir.</p>
 </section>
 {% endblock %}

@@ -12,7 +12,8 @@ puanlanır; gönderilen haber, sonucu ne olursa olsun yeniden gönderilmez.
 
 Kapsam (NEWS_LLM_SCOPE) ve sıra: önce portföydeki hisseler, sonra izleme listesi (portföyde
 adedi 0 olanlar ve WATCHLIST_US); `likit` seçiliyse bütçe kalırsa ayrıca likit evren (strateji
-evreni: en likit 100 BIST, 500 ABD hissesi). Pazarlar NEWS_LLM_MARKETS (boşsa AI_MARKETS).
+evreni: en likit 100 BIST, 500 ABD hissesi). Pazarlar NEWS_LLM_MARKETS (boşsa AI_MARKETS);
+BIST kapalıdır (config.AI_ALLOWED_MARKETS, ADR-040), KAP bildirimi Claude'a gitmez.
 
 Bütçe: Claude sinyalleriyle (ADR-040) aynı defter, `ai_jobs.json`. Gönderilen iş en kötü durumla
 (girişin tamamı önbelleğe yazılır, max_tokens dolar) ayrılır, sonuç gelince gerçek maliyetle

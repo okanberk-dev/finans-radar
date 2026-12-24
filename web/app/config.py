@@ -49,13 +49,17 @@ WATCHLIST_US = os.environ.get("WATCHLIST_US", "")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 # İstanbul gününe göre harcama tavanı (USD). 0 ya da boş: Claude'a hiç istek gönderilmez.
 AI_DAILY_BUDGET_USD = float(os.environ.get("AI_DAILY_BUDGET_USD", "0") or 0)
-# Claude'un incelediği pazarlar, virgülle ("abd", "bist"). Varsayılan yalnızca ABD: BIST
-# (portföy ve BIST 100) repo sahibinin kararıyla şimdilik kapalı (ADR-040, 2026-12-21).
-AI_MARKETS = tuple(
-    m
-    for m in (x.strip().lower() for x in os.environ.get("AI_MARKETS", "abd").split(","))
-    if m in ("abd", "bist")
-)
+# Claude yalnızca ABD hisselerine bakar; BIST repo sahibinin kararıyla kapalı (ADR-040, 2026-12-21
+# ve 2026-12-24). Burada olmayan pazar ortam değişkeniyle açılamaz, yanlışlıkla harcama çıkmaz.
+AI_ALLOWED_MARKETS = ("abd",)
+
+
+def _ai_markets(raw: str) -> tuple[str, ...]:
+    asked = {x.strip().lower() for x in raw.split(",")}
+    return tuple(m for m in AI_ALLOWED_MARKETS if m in asked)
+
+
+AI_MARKETS = _ai_markets(os.environ.get("AI_MARKETS", "abd"))
 # ABD adaylarının (portföy dışı) listelendiği borsa, Nasdaq sembol dizinindeki adıyla
 # (NASDAQ, NYSE, ...). Boş: bütün ABD evreni. Portföy ve izleme listesi bundan etkilenmez.
 AI_CANDIDATE_EXCHANGE = os.environ.get("AI_CANDIDATE_EXCHANGE", "NASDAQ").strip().upper()
@@ -64,22 +68,15 @@ AI_MAX_CANDIDATES = int(os.environ.get("AI_MAX_CANDIDATES", "5") or 0)
 # Seans içi tetik seviyesi aşılınca yapılan yeniden değerlendirmenin günlük sınırı
 AI_MAX_RELOOKS = int(os.environ.get("AI_MAX_RELOOKS", "2") or 0)
 
-# Haber puanı (ADR-042 haber_llm): KAP özel durum açıklaması / SEC 8-K, Claude ile -1..+1.
+# Haber puanı (ADR-042 haber_llm): SEC 8-K bildirimi, Claude ile -1..+1 (yalnızca ABD).
 # Varsayılan açık, kapsam yalnızca portföy ve izleme listesi (kullanıcı kararı, 2026-12-21).
 # Harcama AI_DAILY_BUDGET_USD tavanının içindedir (Claude sinyalleriyle ortak defter,
 # ai_jobs.json); tavan 0 ya da boşsa yine istek gitmez. NEWS_LLM_ENABLED=0 kapatır.
 NEWS_LLM_ENABLED = os.environ.get("NEWS_LLM_ENABLED", "1").strip().lower() in ("1", "true", "evet")
 # portfoy: portföy ve izleme listesi (WATCHLIST_US dahil); likit: bütçe kalırsa ayrıca likit evren
 NEWS_LLM_SCOPE = os.environ.get("NEWS_LLM_SCOPE", "portfoy").strip().lower()
-# Puanlanan pazarlar; boşsa AI_MARKETS ile aynı (BIST Claude için şimdilik kapalı, ADR-040)
-NEWS_LLM_MARKETS = tuple(
-    m
-    for m in (
-        x.strip().lower()
-        for x in (os.environ.get("NEWS_LLM_MARKETS", "") or ",".join(AI_MARKETS)).split(",")
-    )
-    if m in ("abd", "bist")
-)
+# Puanlanan pazarlar; boşsa AI_MARKETS ile aynı. BIST burada da açılamaz (AI_ALLOWED_MARKETS)
+NEWS_LLM_MARKETS = _ai_markets(os.environ.get("NEWS_LLM_MARKETS", "") or ",".join(AI_MARKETS))
 # Haberin en fazla bu kadar saat önce yayımlanmış olması gerekir (geçmiş haber puanlanmaz)
 NEWS_LLM_MAX_AGE_HOURS = float(os.environ.get("NEWS_LLM_MAX_AGE_HOURS", "48") or 48)
 # Ortak tavanın içinde haber puanına ayrılan günlük üst sınır (USD); Claude sinyallerine yer kalır

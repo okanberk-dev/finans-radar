@@ -38,8 +38,8 @@ def ai_dir(site, monkeypatch):
     monkeypatch.setattr(config, "AI_MAX_CANDIDATES", 3)
     monkeypatch.setattr(config, "AI_MAX_RELOOKS", 2)
     monkeypatch.setattr(config, "PORTFOLIO_SEED", "")
-    # Testler iki pazarı ve bütün ABD evrenini sınar; varsayılanlar (yalnızca ABD, adaylar
-    # Nasdaq'tan) ayrı testlerde
+    # Kuyruk ve kayıt kodu iki pazarla sınanır; canlıda BIST açılamaz (AI_ALLOWED_MARKETS, ayrı
+    # test). Adaylar burada bütün ABD evreninden; varsayılan (Nasdaq) ayrı testte
     monkeypatch.setattr(config, "AI_MARKETS", ("abd", "bist"))
     monkeypatch.setattr(config, "AI_CANDIDATE_EXCHANGE", "")
 
@@ -205,8 +205,24 @@ def test_request_params_cache_system_prompt_and_pick_models():
     assert "yatırım tavsiyesi değildir" in ai.SYSTEM
     weekly = ai.params("haftalik", "x")
     assert weekly["model"] == "claude-opus-5-5"
-    assert weekly["output_config"]["effort"] == "high"
+    assert weekly["output_config"]["effort"] == "medium"
     assert weekly["system"] == p["system"]  # aynı sistem istemi
+
+
+def test_effort_and_limits_protect_a_small_balance():
+    """Bakiye az: pahalı düşünme düzeyi yok, bir Pazar'ın en kötü hali günlük tavana (2) sığar."""
+    kinds = [*ai.KINDS.values(), ai.SUMMARY]
+    assert {k["effort"] for k in kinds} <= {"low", "medium"}
+    assert ai.SUMMARY["effort"] == "low"  # hazır analizleri toparlar
+    assert max(k["max_tokens"] for k in kinds) <= 24000
+    # Pilotta en uzun Sonnet yanıtı 11.800 token'dı: sınır yanıtı kesecek kadar da kısılmaz
+    assert min(k["max_tokens"] for k in kinds) >= 16000
+    deep = ai.KINDS["haftalik"]
+    one = ai.worst_case(deep["model"], deep["max_tokens"], ai.SYSTEM, "x" * 9000, deep["batch"])
+    note = ai.worst_case(
+        ai.SUMMARY["model"], ai.SUMMARY["max_tokens"], ai.SUMMARY_SYSTEM, "x" * 12000, False
+    )
+    assert 5 * one + note < 2.0  # beş hisselik portföy
 
 
 def test_dossier_is_point_in_time(ai_dir):
@@ -383,7 +399,9 @@ def _bist100() -> list[str]:
     ]
 
 
-def test_daily_batch_submit_collect_and_record(ai_dir):
+def test_daily_batch_submit_collect_and_record(ai_dir, monkeypatch):
+    monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", 2.5)  # BIST 100'ün bir kısmı ilk işe sığmaz
+
     def reply(r):
         cid = r["custom_id"]
         if cid.endswith("U030"):
@@ -458,7 +476,8 @@ def test_daily_batch_submit_collect_and_record(ai_dir):
 
 
 def test_budget_sends_in_priority_order_and_waits(ai_dir, monkeypatch):
-    one = ai.worst_case("claude-sonnet-5-5", 32000, ai.SYSTEM, "x" * 8000, batch=True)
+    daily = ai.KINDS["gunluk"]
+    one = ai.worst_case(daily["model"], daily["max_tokens"], ai.SYSTEM, "x" * 8000, batch=True)
     monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", one * 2.5)
     c = fake_client()
     out = ai.run(c, SAT)
@@ -491,8 +510,11 @@ def test_pick_lets_smaller_jobs_use_leftover_only_when_nothing_pending(ai_dir):
         ],
         "2026-W51",
     )
-    sonnet = ai.worst_case("claude-sonnet-5-5", 32000, ai.BIST_SYSTEM, "x" * 9000, batch=True)
-    opus = ai.worst_case("claude-opus-5-5", 48000, ai.SYSTEM, "", batch=True)
+    small, big = ai.KINDS["bist100"], ai.KINDS["haftalik"]
+    sonnet = ai.worst_case(
+        small["model"], small["max_tokens"], ai.BIST_SYSTEM, "x" * 9000, batch=True
+    )
+    opus = ai.worst_case(big["model"], big["max_tokens"], ai.SYSTEM, "", batch=True)
     budget = (sonnet + opus) / 2
     assert sonnet < budget < opus
     reqs, _, _, rest = ai.pick(queue, budget, waiting=True)
@@ -556,6 +578,39 @@ def test_candidates_come_only_from_the_chosen_exchange(ai_dir, monkeypatch):
         db.reload()
 
 
+def test_bist_cannot_be_opened_from_the_environment():
+    """Kullanıcı kararı (ADR-040): Claude yalnızca ABD hisselerine bakar."""
+    assert config.AI_ALLOWED_MARKETS == ("abd",)
+    assert config._ai_markets("abd") == ("abd",)
+    assert config._ai_markets(" ABD , BIST ") == ("abd",)
+    assert config._ai_markets("bist") == config._ai_markets("") == ()
+
+
+def test_old_bist_signals_are_not_shown_once_closed(ai_dir, client, monkeypatch):
+    ai._append(
+        [
+            _sig("AAA01", "AL", "2025-06-02", market="bist", kind="bist"),
+            _sig("U001", "AL", "2025-06-02"),
+        ]
+    )
+    assert set(ai.cards()) == {"bist:AAA01", "abd:U001"}
+    monkeypatch.setattr(config, "AI_MARKETS", ("abd",))
+    assert set(ai.cards()) == set(ai.latest_by_key()) == {"abd:U001"}
+    assert [g["market"] for g in ai.accuracy()["groups"]] == ["abd"]
+    held = portfolio.view(today=date(2025, 6, 3))["held"]
+    assert {p["symbol"]: p["ai"] is not None for p in held} == {
+        "U001": True,
+        "U010": False,
+        "AAA01": False,
+    }
+    page = client.get("/strateji").text
+    claude = page[page.index('<section id="claude">') :]
+    assert "yalnızca ABD hisselerine bakar" in claude
+    assert "/abd/U001" in claude and "/bist/AAA01" not in claude
+    # kayıt silinmez, yalnızca gösterilmez
+    assert "AAA01" in (ai_dir / ai.SIGNALS).read_text()
+
+
 def test_default_is_us_only_and_drops_queued_bist_work(ai_dir, monkeypatch):
     monkeypatch.setattr(config, "AI_MARKETS", ("abd",))
     # BIST açıkken sıraya girmiş BIST 100 işi, BIST kapatılınca düşer
@@ -578,7 +633,16 @@ def test_default_is_us_only_and_drops_queued_bist_work(ai_dir, monkeypatch):
 
 def test_weekly_deep_batch_then_portfolio_summary(ai_dir, monkeypatch):
     monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", 25.0)
-    ai._write(ai.STATE, {"daily_as_of": "2026-12-18", "bist_as_of": "2026-12-18"})
+    # Cumadan kalan bir günlük aday sırada; Pazar işi portföyden ibaret
+    cand = ai._item({"symbol": "U002", "market": "abd", "role": "aday"}, "aday", date(2026, 12, 18))
+    ai._write(
+        ai.STATE,
+        {
+            "daily_as_of": "2026-12-18",
+            "bist_as_of": "2026-12-18",
+            "queue": [{**cand, "weight": None, "seq": 1}],
+        },
+    )
     c = fake_client(
         lambda r: SimpleNamespace(type="succeeded", message=message(model="claude-opus-5-5")),
         lambda kw: message(
@@ -593,22 +657,26 @@ def test_weekly_deep_batch_then_portfolio_summary(ai_dir, monkeypatch):
     )
     ai.run(c, SUN)
     [(_, reqs)] = c.messages.batches.created
-    # önce portföy; adaylar portföy özetinden sonra
+    # Haftalık derin analiz yalnızca portföy ve izleme; ilk 20 aday Opus'a gitmez
     assert _symbols(reqs) == ["U001", "U010", "U030"]
     assert {r["params"]["model"] for r in reqs} == {"claude-opus-5-5"}
-    assert {r["params"]["output_config"]["effort"] for r in reqs} == {"high"}
+    assert {r["params"]["output_config"]["effort"] for r in reqs} == {"medium"}
     state = ai._read(ai.STATE, {})
-    assert state["weekly_week"] == "2026-W51" and len(state["queue"]) == 18
+    # sıradaki günlük aday portföy özetini bekler
+    assert state["weekly_week"] == "2026-W51"
+    assert [(i["symbol"], i["kind"]) for i in state["queue"]] == [("U002", "aday")]
     assert c.beta.messages.calls == []  # derin analiz bitmeden özet yok
 
     c.messages.batches.finish()
     out = ai.run(c, SUN.replace(hour=12))
     assert out["summary"]["status"] == "ok"
-    # özetten sonra sıradaki 18 aday aynı çalıştırmada gider
-    assert len(_symbols(c.messages.batches.created[1][1])) == 18
+    # özetten sonra sıradaki aday aynı çalıştırmada, Sonnet'le gider
+    [late] = c.messages.batches.created[1][1]
+    assert late["custom_id"].endswith("U002")
+    assert late["params"]["model"] == "claude-sonnet-5-5"
     [call] = c.beta.messages.calls
-    assert call["model"] == "claude-opus-5-5" and call["max_tokens"] == 64000
-    assert call["output_config"]["effort"] == "xhigh"
+    assert call["model"] == "claude-opus-5-5" and call["max_tokens"] == 16000
+    assert call["output_config"]["effort"] == "low"
     assert call["betas"] == [ai.FALLBACK_BETA] and call["fallbacks"] == "default"
     sent = json.loads(call["messages"][0]["content"].split("\n", 1)[1])
     assert [p["symbol"] for p in sent["positions"]] == ["U001", "U010", "U030"]
@@ -696,8 +764,7 @@ def test_dry_run_plans_without_key_or_client(ai_dir, monkeypatch):
     assert 0 < first["worst_case_usd"] <= first["budget_left"] == config.AI_DAILY_BUDGET_USD
     # Pazar: haftalık derin analiz, aynı hisse ve gün için günlüğün yerine geçer
     plans = {p["kind"]: p for p in ai.run(None, SUN, dry=True)["plan"]}
-    assert len(plans["haftalik"]["symbols"]) == 21 and "gunluk" not in plans
-    assert plans["haftalik"]["symbols"][:3] == ["U001", "U010", "U030"]
+    assert plans["haftalik"]["symbols"] == ["U001", "U010", "U030"] and "gunluk" not in plans
     assert not (ai_dir / ai.JOBS).exists() and not (ai_dir / ai.STATE).exists()
 
 

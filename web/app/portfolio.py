@@ -865,7 +865,7 @@ def view(
     fx, fx_now = _fx()
     cpi = curves.cpi()
     rows = [position(h, fx, fx_now, cpi) for h in pf.holdings]
-    ai_cards = ai_signals.cards()  # Claude tarama sinyalleri (ADR-040), ABD ve BIST
+    ai_cards = ai_signals.cards()  # Claude tarama sinyalleri (ADR-040), yalnızca ABD
     for p in rows:
         p["ai"] = ai_cards.get(ai_signals.key(p["market"], p["symbol"]))
     held = [p for p in rows if p["h"].qty > 0]

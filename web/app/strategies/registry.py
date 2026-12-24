@@ -206,14 +206,15 @@ STRATEGIES: dict[str, Strategy] = {
             "haber_llm",
             "Haber puanı (Claude)",
             "Haber puanı",
-            "Yeni KAP bildirimi ya da SEC 8-K başlığı Claude ile -1..+1 puanlanır; +0,5 ve üstü "
-            "5 işlem günü AL, -0,5 ve altı SAT.",
+            "Şirketin ABD sermaye piyasası kurumuna yaptığı yeni bildirim (SEC 8-K) Claude ile "
+            "-1..+1 puanlanır; +0,5 ve üstü 5 işlem günü AL, -0,5 ve altı SAT.",
             "son haberi olumlu puanlandı",
             "son haberi olumsuz puanlandı",
             "haber",
             "Lopez-Lira, Tang; Glasserman, Lin (geleceği görme yanlılığı)",
             "Model geçmişi bildiği için geçmişte test edilemez; yalnızca ileriye dönük kayıt.",
             backtest=False,
+            markets=("abd",),  # Claude yalnızca ABD hisselerine bakar (ADR-040 Değişiklik 3)
         ),
     )
 }

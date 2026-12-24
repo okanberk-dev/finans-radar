@@ -1,7 +1,9 @@
 """Claude ile tarama sinyali: AL / TUT / SAT (ADR-040). Önce portföy, sonra ABD adayları.
 
-Pazarlar AI_MARKETS ile seçilir; varsayılan yalnızca ABD (BIST portföyü ve BIST 100 şimdilik
-kapalı). Portföy dışı ABD adayları AI_CANDIDATE_EXCHANGE borsasından (varsayılan NASDAQ).
+Yalnızca ABD hisseleri incelenir: BIST (portföy ve BIST 100) config.AI_ALLOWED_MARKETS'ta
+kapalıdır, ortam değişkeniyle açılamaz; aşağıdaki BIST işleri bu yüzden çalışmaz ve eski BIST
+sinyalleri sitede gösterilmez. Portföy dışı ABD adayları AI_CANDIDATE_EXCHANGE borsasından
+(varsayılan NASDAQ).
 
 Tarama sinyalidir, yatırım tavsiyesi değildir. Claude'un sinyali geçmişe dönük test edilemez;
 her sinyal veri günü ve fiyatıyla kaydedilir, isabeti ileriye dönük ölçülür (ABD'de S&P 500'e,
@@ -14,9 +16,9 @@ Düzen (karma, ADR-040):
 - günlük BIST: portföydeki BIST hisseleri ve BIST 100 üyeleri (en uzun süredir incelenmeyen
   önce, 7 gün içinde incelenen hariç). Aynı model ve ayarlar; yeni BIST verisi gelince sıraya
   girer.
-- haftalık (Pazar, İstanbul): ABD portföyü ve ilk 20 aday, Claude Opus 5.5, effort high, Batch
-  API. Portföy hisselerinin sonuçları gelince portföy özeti: Claude Opus 5.5, effort xhigh,
-  akışla (streaming).
+- haftalık (Pazar, İstanbul): yalnızca ABD portföyü ve izleme listesi, Claude Opus 5.5, effort
+  medium, Batch API. Sonuçlar gelince portföy özeti: Claude Opus 5.5, effort low (hazır
+  analizleri toparlar), akışla (streaming). Adaylar haftalık işte yoktur (ADR-040 Değişiklik 3).
 - yeniden: seans içinde fiyat son sinyalin tetik seviyesini geçince (günde en fazla
   AI_MAX_RELOOKS, yalnızca ABD) ya da elle. Claude Sonnet 5.5, normal istek, akışla.
 
@@ -74,13 +76,17 @@ DIRECTIONS = ("altına", "üstüne")
 ACTIONS = ("AL", "TUT", "SAT", "YENİDEN BAK")
 HORIZON_DAYS = 63  # sinyalin ufku: yaklaşık üç ay (işlem günü)
 
-# İş türleri. max_tokens düşünmeyi de kapsar: pilotta Sonnet 5.5 medium ~11.800 çıktı token'ı
-# yazdı (ADR-040); kesilen yanıt sinyal üretmez, bu yüzden pay bırakılır.
+# İş türleri. Effort işe göre: karar verilen yerde medium, hazır analizi toparlayan özette low;
+# high ve üstü kullanılmaz (ölçülmüş bir kazanç yok, düşünme token'ı katlanır). max_tokens
+# düşünmeyi de kapsar ve hem bütçe ayırmanın hem de kaçak bir isteğin üst sınırıdır: gerçek
+# veride Sonnet 5.5 medium hisse başına ~0,01 USD tuttu (en çok ~2.100 çıktı token'ı), kurgusal
+# pilotta 11.800'e çıktı. Opus 5.5 medium henüz ölçülmedi, payı daha geniş. Kesilen yanıt sinyal
+# üretmez, bu yüzden sınır daha fazla kısılmaz (ADR-040 Değişiklik 3).
 KINDS: dict[str, dict[str, Any]] = {
     "gunluk": {
         "model": "claude-sonnet-5-5",
         "effort": "medium",
-        "max_tokens": 32000,
+        "max_tokens": 16000,
         "batch": True,
         "market": "abd",
         "label": "Günlük",
@@ -89,7 +95,7 @@ KINDS: dict[str, dict[str, Any]] = {
     "aday": {
         "model": "claude-sonnet-5-5",
         "effort": "medium",
-        "max_tokens": 32000,
+        "max_tokens": 16000,
         "batch": True,
         "market": "abd",
         "label": "Yeni aday",
@@ -97,8 +103,8 @@ KINDS: dict[str, dict[str, Any]] = {
     },
     "haftalik": {
         "model": "claude-opus-5-5",
-        "effort": "high",
-        "max_tokens": 48000,
+        "effort": "medium",
+        "max_tokens": 24000,
         "batch": True,
         "market": "abd",
         "label": "Haftalık",
@@ -107,7 +113,7 @@ KINDS: dict[str, dict[str, Any]] = {
     "yeniden": {
         "model": "claude-sonnet-5-5",
         "effort": "medium",
-        "max_tokens": 32000,
+        "max_tokens": 16000,
         "batch": False,
         "market": "abd",
         "label": "Seans içi",
@@ -117,7 +123,7 @@ KINDS: dict[str, dict[str, Any]] = {
     "bist": {
         "model": "claude-sonnet-5-5",
         "effort": "medium",
-        "max_tokens": 32000,
+        "max_tokens": 16000,
         "batch": True,
         "market": "bist",
         "label": "Günlük",
@@ -126,7 +132,7 @@ KINDS: dict[str, dict[str, Any]] = {
     "bist100": {
         "model": "claude-sonnet-5-5",
         "effort": "medium",
-        "max_tokens": 32000,
+        "max_tokens": 16000,
         "batch": True,
         "market": "bist",
         "label": "BIST 100",
@@ -134,7 +140,7 @@ KINDS: dict[str, dict[str, Any]] = {
     },
 }
 MARKETS = ("abd", "bist")
-SUMMARY = {"model": "claude-opus-5-5", "effort": "xhigh", "max_tokens": 64000}
+SUMMARY = {"model": "claude-opus-5-5", "effort": "low", "max_tokens": 16000}
 TOP_N = 20  # "AL adayı ilk 20": likit hisseler arasında kompozit sıra
 CANDIDATE_COOLDOWN_DAYS = 7  # aynı aday bu süre içinde yeniden incelenmez
 MAX_STALE_SESSIONS = 1  # ABD verisi en fazla bu kadar işlem günü geride olabilir
@@ -1261,9 +1267,12 @@ def _record(
 
 # ------------------------------------------------------------------ sinyal kaydı
 def signals(symbol: str | None = None, ok_only: bool = True) -> list[dict[str, Any]]:
+    """Kayıtlı sinyaller, yalnızca açık pazarlardan: kapatılan pazarın (BIST) eski sinyalleri
+    dosyada kalır ama kartlarda, uyarılarda ve isabet tablosunda görünmez."""
     p = _path(SIGNALS)
     if not p.exists():
         return []
+    open_markets = markets()
     out = []
     try:
         lines = p.read_text().splitlines()
@@ -1276,6 +1285,8 @@ def signals(symbol: str | None = None, ok_only: bool = True) -> list[dict[str, A
         except ValueError:
             continue
         if not isinstance(r, dict) or (ok_only and r.get("status") != "ok"):
+            continue
+        if (r.get("market") or "abd") not in open_markets:
             continue
         if symbol and r.get("symbol") != symbol:
             continue
@@ -1568,19 +1579,22 @@ def _item(base: dict[str, Any], kind: str, as_of: date) -> dict[str, Any]:
 
 
 def plan(kind: str, as_of: date, state: dict[str, Any], today: date) -> list[dict[str, Any]]:
-    """ABD işi (günlük ya da haftalık), öncelik sırasıyla."""
+    """ABD işi (günlük ya da haftalık), öncelik sırasıyla.
+
+    Haftalık iş yalnızca portföy ve izleme listesidir: aday ilk 20'ye girdiği gün zaten incelenir,
+    sonucu da yalnızca isabet tablosunda görünür. Her Pazar 20 adayı Opus'a yeniden sormak
+    haftalık isteklerin en büyük kalemiydi (ADR-040 Değişiklik 3).
+    """
     items = _portfolio_items(as_of)
+    if kind == "haftalik":
+        return [_item(i, "haftalik", as_of) for i in items]
+    # günlük: portföy + ilk 20'ye yeni girenler
     mine = {i["symbol"] for i in items}
     top = top_candidates()
 
     def cand(s: str) -> dict[str, Any]:
         return {"symbol": s, "market": "abd", "role": "aday", "weight": None}
 
-    if kind == "haftalik":
-        return [_item(i, "haftalik", as_of) for i in items] + [
-            _item(cand(s), "haftalik", as_of) for s in top if s not in mine
-        ]
-    # günlük: portföy + ilk 20'ye yeni girenler
     prev = set((state.get("top") or {}).get("symbols") or [])
     recent = {
         r["symbol"]
@@ -2099,7 +2113,7 @@ def weekly() -> list[dict[str, Any]]:
 
 # ------------------------------------------------------------------ çalıştırma
 def markets() -> tuple[str, ...]:
-    """Claude'un incelediği pazarlar (AI_MARKETS); varsayılan yalnızca ABD."""
+    """Claude'un incelediği pazarlar (AI_MARKETS); yalnızca ABD olabilir (AI_ALLOWED_MARKETS)."""
     return tuple(m for m in MARKETS if m in config.AI_MARKETS)
 
 
