@@ -11,7 +11,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import webdata
-from app import config, db, glossary, insights, main
+from app import config, db, glossary, insights, main, plain
 from app.whatif import add_months
 
 TEMPLATES = Path(main.__file__).parent / "templates"
@@ -90,12 +90,31 @@ def test_explanations_are_not_browser_tooltips():
 
 
 # ----------------------------------------------------------------- hisse sayfası
+def test_stock_without_accounts_says_so_first(client, scratch_site):
+    """Bilançosu olmayan hissede "ne ucuz ne pahalı" yazmaz; eksik, cevaplardan önce söylenir."""
+    rows = pq.read_table(scratch_site / "bist_screen.parquet").to_pylist()
+    row = next(r for r in rows if r["symbol"] == "BBB02")
+    row.update(dict.fromkeys((*plain.ACCOUNTS, "f_score", "f_score_n", "report_end")))
+    row.update(value_score=0.4, warnings="bilanço verisi yok", liquid=True)
+    _write(scratch_site, "bist_screen", rows)
+    db.reload()
+    page = client.get("/bist/BBB02").text
+    card = page.split('id="karne"')[1].split("</section>")[0]
+    assert 0 < card.index("bilançosu sitede yok") < card.index('<ul class="kn">')
+    assert "Ucuz mu, pahalı mı?" not in card and "ne pahalı" not in card
+    assert "<b>40</b>" not in page.split('id="sayilar"')[1].split("</details>")[0]
+    assert client.get("/bist").status_code == 200
+
+
 def test_stock_page_opens_with_the_scorecard(client, scratch_site):
     sym = webdata.symbols()[0] if hasattr(webdata, "symbols") else "AAA01"
     rows = pq.read_table(scratch_site / "bist_screen.parquet").to_pylist()
     for i, r in enumerate(rows):
         r.update(
             value_score=0.9 - i / 50,
+            earnings_yield=0.16,
+            book_to_price=0.8,
+            fcf_yield=0.05,
             risk_score=0.2,
             composite_score=0.8 - i / 100,
             rank=i + 1,
@@ -229,6 +248,14 @@ def test_pages_open_without_template_leftovers(client, path):
 def test_search_text_survives_in_the_box(client):
     assert 'name="q" value="TOYOTA"' in client.get("/otomobil", params={"q": "TOYOTA"}).text
     assert 'name="q" value="rapor"' in client.get("/haberler", params={"q": "rapor"}).text
+
+
+def test_sortable_headers_sort_when_their_label_is_tapped():
+    """Terim bağlantısı (t) başlık yazısının kendisi olursa dokunuş sıralamaz, açıklama açar."""
+    for path in TEMPLATES.glob("*.html"):
+        text = path.read_text(encoding="utf-8")
+        for table in re.findall(r'<table class="[^"]*sortable.*?</thead>', text, re.S):
+            assert not re.search(r"<th[^>]*>\s*\{\{\s*t\(", table), path.name
 
 
 def test_navigation_reaches_every_page(client):

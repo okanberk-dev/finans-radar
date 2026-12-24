@@ -93,6 +93,16 @@ def test_history_and_notes_follow_the_data(data):  # type: ignore[no-untyped-def
     assert "Temettüler dahil değil" in curves.stock("bist", "AAA01").note
 
 
+def test_action_without_a_date_is_ignored(data, client):  # type: ignore[no-untyped-def]
+    path = data / "bist_actions.parquet"
+    rows = pq.read_table(path).to_pylist()
+    rows.append({**rows[0], "date": None})
+    pq.write_table(pa.Table.from_pylist(rows), path)
+    db.reload()
+    assert payouts.paid("AAA01").count == 1
+    assert client.get("/bist/AAA01").status_code == 200
+
+
 def test_note_waits_for_the_prices(data):  # type: ignore[no-untyped-def]
     """Günler gelmiş ama fiyatlar eski senkrondan kalmış: getiri notu "dahil" dememeli."""
     path = data / "bist_prices.parquet"

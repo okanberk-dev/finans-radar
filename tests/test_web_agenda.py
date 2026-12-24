@@ -156,6 +156,16 @@ def test_report_days_come_from_the_filings(data):
     assert [(r["market"], r["symbol"]) for r in own] == [("bist", "AAA01"), ("abd", "U000")]
 
 
+def test_filing_without_a_date_is_ignored(data, client):
+    path = data / "sec_filings.parquet"
+    rows = pq.read_table(path).to_pylist()
+    rows.append({**rows[0], "filing_date": None})
+    pq.write_table(pa.Table.from_pylist(rows), path)
+    db.reload()
+    assert agenda.report_for("abd", "U000", date(2026, 12, 24)).day == date(2027, 3, 9)
+    assert client.get("/abd/U000").status_code == 200
+
+
 def test_missing_tables_leave_it_empty(site, tmp_path):
     config.DATA_DIR = tmp_path
     db.reload()

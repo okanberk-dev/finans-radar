@@ -78,11 +78,12 @@ TERMS: dict[str, tuple[str, str, str]] = {
     ),
     "pe": (
         "F/K (Fiyat/Kazanç)",
-        "Piyasa değeri, son 12 aylık net kârın kaç katı?",
+        "Piyasa değeri, bir yıllık net kârın kaç katı?",
         "F/K 8 ise, şirket bugünkü kârıyla piyasa değeri kadar parayı 8 yılda kazanır. Düşük "
         "F/K ucuzluk olabileceği gibi piyasanın kârın düşeceğini beklediğini de gösterebilir. "
         "Yüksek enflasyonda muhasebe kârları (enflasyon düzeltmesi, kur farkları) dalgalandığı "
-        "için F/K'ya tek başına güvenme.",
+        "için F/K'ya tek başına güvenme. Kâr, ABD'de son 12 ayın toplamıdır; BIST'te son rapordaki "
+        "kâr bir yıla oranlanır.",
     ),
     "pb": (
         "PD/DD (Piyasa değeri / Defter değeri)",
@@ -119,8 +120,8 @@ TERMS: dict[str, tuple[str, str, str]] = {
     "scores": (
         "Radar skorları",
         "Hissenin kolay alınıp satılan hisseler arasında 0 (en kötü) ile 100 (en iyi) arasındaki sırası.",
-        "Ucuzluk, sağlamlık (kârlılık, borç), büyüme (BIST'te enflasyon sonrası, ABD'de dolar "
-        "bazında son 12 ay satış artışı), gidişat (momentum) ve sakinlik (düşük oynaklık) için ayrı "
+        "Ucuzluk, sağlamlık (kârlılık, borç), büyüme (satışların bir yıl öncesine göre artışı; BIST'te "
+        "enflasyon sonrası, ABD'de dolar olarak), gidişat (momentum) ve sakinlik (düşük oynaklık) için ayrı "
         "ayrı hesaplanır; genel not bunların ağırlıklı ortalamasıdır. "
         "90, hissenin o ölçüde hisselerin %90'ından iyi olduğu anlamına gelir. Bu bir "
         "tarama sinyalidir, al-sat önerisi değildir.",
@@ -282,14 +283,15 @@ TERMS: dict[str, tuple[str, str, str]] = {
     "score_quality": (
         "Sağlamlık notu",
         "Şirket iyi kâr ediyor mu ve borcu taşınabilir mi?",
-        "Özkaynak kârlılığı, faaliyet marjı ve borç birlikte sıralanır (BIST'te bilanço puanı da "
-        "katılır). Yüksek not, kârlı ve az borçlu şirket demektir.",
+        "Özkaynak kârlılığı, faaliyet marjı ve borç birlikte sıralanır. Yüksek not, kârlı ve az "
+        "borçlu şirket demektir.",
     ),
     "score_growth": (
         "Büyüme notu",
-        "Son 12 ayın satışları bir yıl öncesine göre ne kadar arttı?",
-        "BIST'te enflasyondan arındırılmış, ABD'de dolar olarak ölçülür; sonra bütün hisselerle "
-        "sıralanır. Tek seferlik satışlar ve birleşmeler bu notu geçici olarak şişirebilir.",
+        "Satışlar bir yıl öncesine göre ne kadar arttı?",
+        "BIST'te son raporun dönemi geçen yılın aynı dönemiyle, enflasyondan arındırılarak "
+        "kıyaslanır; ABD'de son 12 ay önceki 12 ayla, dolar olarak. Sonra bütün hisselerle sıralanır. "
+        "Tek seferlik satışlar ve birleşmeler bu notu geçici olarak şişirebilir.",
     ),
     "score_risk": (
         "Sakinlik notu",
@@ -399,10 +401,11 @@ TERMS: dict[str, tuple[str, str, str]] = {
     ),
     "sales_growth": (
         "Satış büyümesi",
-        "Şirketin son 12 aydaki satışı, bir önceki 12 aya göre ne kadar arttı?",
-        "BIST'te enflasyon düşülerek bakılır: satış TL olarak %50 artmış ama enflasyon da %50 ise "
-        "şirket aslında aynı miktarda mal satıyordur. ABD'de dolar olarak ölçülür. Bankalarda satış "
-        "yerine faaliyet geliri kullanılır.",
+        "Şirketin satışı bir yıl öncesine göre ne kadar arttı?",
+        "BIST'te son raporun dönemi (örneğin yılın ilk 9 ayı) geçen yılın aynı dönemiyle, enflasyon "
+        "düşülerek kıyaslanır: satış TL olarak %50 artmış ama enflasyon da %50 ise şirket aslında aynı "
+        "miktarda mal satıyordur. ABD'de son 12 ay önceki 12 ayla, dolar olarak kıyaslanır. Bankalarda "
+        "satış yerine faaliyet geliri kullanılır.",
     ),
     "revenue": (
         "Satış (hasılat)",
@@ -413,7 +416,8 @@ TERMS: dict[str, tuple[str, str, str]] = {
         "Net kâr",
         "Bütün giderler, faiz ve vergi çıktıktan sonra ortaklara kalan.",
         "Tek bir çeyreğin kârı yanıltabilir (bina satışı, kur farkı gibi bir kerelik kalemler). Bu "
-        "yüzden sitede son 12 ayın toplamına bakılır.",
+        "yüzden sitede bir yıllık kâra bakılır: ABD'de son 12 ayın toplamı, BIST'te son raporun bir "
+        "yıla oranlanmış hali.",
     ),
     "op_profit": (
         "Esas faaliyet kârı",

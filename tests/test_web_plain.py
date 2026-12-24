@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 from app import plain, sectors
 
@@ -88,6 +90,10 @@ SCREEN = {
     "composite_score": 0.812,
     "value_score": 0.9,
     "risk_score": 0.1,
+    "earnings_yield": 0.156,
+    "book_to_price": 0.83,
+    "fcf_yield": 0.05,
+    "report_end": date(2026, 9, 30),
     "pe": 6.4,
     "pb": 1.2,
     "roe": 0.31,
@@ -129,8 +135,13 @@ def test_scorecard_speaks_plain_turkish(universe):  # type: ignore[no-untyped-de
     assert c["value"]["verdict"] == "Ucuz tarafta"
     assert "bir yıllık kârının 6,4 katı" in c["value"]["text"]
     assert "Gıda ve içecek şirketlerinde bu sayı genelde 11,0" in c["value"]["text"]
-    assert "her 100 TL'sine karşılık yılda 31 TL kâr" in c["profit"]["text"]
-    assert "enflasyon düşüldükten sonra %14 arttı" in c["growth"]["text"]
+    # KAP raporu yılbaşından bu yanadır: "son 12 ayda" denmez
+    assert "karşılık, son raporundaki hızıyla yılda 31 TL kâr ediyor" in c["profit"]["text"]
+    assert c["growth"]["text"] == (
+        "Son raporunda satışları, enflasyon düşüldükten sonra, geçen yılın aynı dönemine göre "
+        "%14 arttı (dönem sonu 30.09.2026)."
+    )
+    assert not any("12 ay" in c[k]["text"] for k in ("value", "profit", "growth"))
     assert "140 TL borcu var" in c["debt"]["text"]
     assert c["calm"]["text"].startswith("Sıradan bir günde fiyatı yaklaşık %3,5")
     assert "%34 altına" in c["calm"]["text"]
@@ -161,7 +172,8 @@ def test_scorecard_us_is_judged_in_dollars(universe):  # type: ignore[no-untyped
     assert c["trend"]["verdict"] == "Düşüşte"
     assert "dolar olarak %20 azaldı" in c["trend"]["text"]
     assert "2,1 dolar nakit" in c["dividend"]["text"]
-    assert "her 100 dolarına" in c["profit"]["text"]
+    assert "her 100 dolarına karşılık, yılda 31 dolar kâr etti" in c["profit"]["text"]
+    assert c["growth"]["text"] == "Satışları son 12 ayda dolar olarak %4 arttı."
     assert "fscore" not in c
 
 
@@ -176,9 +188,46 @@ def test_debt_is_not_asked_for_banks_or_when_unknown(universe):  # type: ignore[
 def test_loss_making_company_is_not_called_cheap_by_earnings(universe):  # type: ignore[no-untyped-def]
     s = {**SCREEN, "pe": None, "roe": -0.12, "warnings": "zarar ediyor, düşük likidite"}
     c = by_key(plain.scorecard("bist", s, PERF))
-    assert "kârıyla kıyaslanamıyor" in c["value"]["text"]
+    assert "Şirket son raporunda zarar yazdığı için fiyatı kârıyla" in c["value"]["text"]
     assert c["profit"]["verdict"] == "Zarar ediyor"
-    assert "12 TL eridi" in c["profit"]["text"]
+    assert "yılda 12 TL eriyor" in c["profit"]["text"]
+    us = by_key(plain.scorecard("abd", s, PERF))
+    assert "Şirket son 12 ayda zarar ettiği için" in us["value"]["text"]
+    assert us["profit"]["text"].startswith("Son 12 ayda ortakların her 100 dolarından 12 dolar")
+    # Özkaynağı eksi olan zarardaki şirkette oran yoktur, cümle yine de döneme sadıktır
+    c = by_key(plain.scorecard("bist", {**s, "roe": None}, PERF))
+    assert c["profit"]["text"] == "Son raporunda kâr değil zarar yazdı."
+
+
+def test_no_accounts_means_no_comparison(universe):  # type: ignore[no-untyped-def]
+    """Bilançosu olmayan hissede değer skoru pipeline'ın nötr dolgusudur (0,4): hüküm verilmez."""
+    missing = dict.fromkeys((*plain.ACCOUNTS, "f_score", "f_score_n", "report_end"))
+    s = {**SCREEN, **missing, "value_score": 0.4, "warnings": "bilanço verisi yok"}
+    for market in ("bist", "abd"):
+        card = plain.scorecard(market, s, PERF)
+        assert not {"value", "profit", "growth", "debt"} & set(by_key(card))
+        assert len(card["gaps"]) == 1 and "bilançosu sitede yok" in card["gaps"][0]
+        assert "genel not yalnızca fiyat hareketine" in card["gaps"][0]
+        assert {c["label"] for c in plain.chips(s, market)} == {"Çok oynak"}
+    # Az işlem görende genel not zaten verilmez
+    gaps = plain.scorecard("bist", {**s, "liquid": False}, PERF)["gaps"]
+    assert gaps[0].endswith("cevapsız.")
+    # Ham notlar da dolgudur: tabloda "40" yerine boş görünür; olmayan sütun eklenmez
+    row = plain.drop_filler({**s, "quality_score": 0.47, "composite_score": 0.5})
+    assert (row["value_score"], row["quality_score"], row["composite_score"]) == (None, None, 0.5)
+    assert "growth_score" not in row and plain.drop_filler({**SCREEN})["value_score"] == 0.9
+    # Tek girdi kıyas için az; bankada serbest nakit hep boştur, kalan ikisi yeter
+    assert plain.value_score({"value_score": 0.2, "fcf_yield": 0.1}) is None
+    bank = {**SCREEN, "fcf_yield": None, "layout": "bank"}
+    assert by_key(plain.scorecard("bist", bank, PERF))["value"]["verdict"] == "Ucuz tarafta"
+    assert plain.scorecard("bist", SCREEN, PERF)["gaps"] == []
+
+
+def test_odd_accounts_are_explained_under_the_answers(universe):  # type: ignore[no-untyped-def]
+    s = {**SCREEN, "warnings": "negatif özkaynak, SEC kâr verisi tutarsız"}
+    gaps = plain.scorecard("abd", s, PERF)["gaps"]
+    assert ["birbirini tutmuyor" in g for g in gaps] == [True, False]
+    assert "negatif özkaynak" in gaps[1]
 
 
 def test_illiquid_stock_has_no_overall_note(universe):  # type: ignore[no-untyped-def]
@@ -197,6 +246,14 @@ def test_chips_agree_with_the_scorecard(universe):  # type: ignore[no-untyped-de
     assert labels == ["Ucuz", "Kârlı", "Büyüyor", "Düşüşte", "Çok oynak"]
     assert len(plain.chips(row, "bist", 0.4)) == 4
     assert plain.chips({"symbol": "X"}, "bist") == []
+
+
+def test_illiquid_chip_uses_volatility_like_the_card(universe):  # type: ignore[no-untyped-def]
+    """Az işlem görenler kendi aralarında sıralanır: %80 oynak hisse orada "en sakin" çıkabilir."""
+    s = {**SCREEN, "liquid": False, "risk_score": 0.9, "vol_3m": 0.8}
+    assert by_key(plain.scorecard("bist", s, PERF))["calm"]["verdict"] == "Çok oynak"
+    labels = [c["label"] for c in plain.chips(s, "bist", limit=9)]
+    assert "Çok oynak" in labels and "Sakin" not in labels
 
 
 def test_peers_come_from_the_same_sector_and_include_the_stock(universe):  # type: ignore[no-untyped-def]

@@ -45,23 +45,23 @@
       {% for key, label, kind in cols %}<th data-type="{{ 'text' if kind in ('text', 'sym') else 'num' }}" class="{{ 'l' if kind in ('text', 'sym') }}{{ ' x' if key not in SIMPLE_COLS }}{{ ' p' if key == 'close' }}">{{ label }}{% if COL_TERMS.get(key) %}{{ q(COL_TERMS[key]) }}{% endif %}</th>{% endfor %}
     </tr></thead>
     <tbody>
-    {% for r in rows %}
-      {% set sym = r.symbol if market == 'bist' else r.ticker %}
-      <tr data-liquid="{{ 1 if r.liquid else 0 }}" data-xu100="{{ 1 if r.xu100 else 0 }}" data-dividend="{{ 1 if r.dividend else 0 }}" data-katilim="{{ 1 if r.katilim else 0 }}" data-sector="{{ r.sector or '' }}" data-search="{{ sym }} {{ (r.name or '')|lower }}">
-      {% for key, label, kind in cols %}
-        {% set v = r[key] %}
-        {% set x = ' x' if key not in SIMPLE_COLS else ' p' if key == 'close' else '' %}
-        {% set dv = v if v is not none else '' %}
-        {% if kind == 'sym' %}<td class="who"><a class="sym" href="{{ link_prefix }}{{ sym }}">{{ sym }}</a><span class="only-simple"><span class="co">{{ r.name or '' }}<span class="only-phone"> · {{ r.close|num(2) }} {{ 'TL' if market == 'bist' else '$' }}</span></span>{{ chips(r.chips) }}</span></td>
-        {% elif kind == 'text' %}<td class="name{{ x }}">{{ v or '' }}</td>
-        {% elif kind == 'int' %}<td data-v="{{ dv }}" class="{{ x }}">{{ v if v is not none else '–' }}</td>
-        {% elif kind == 'score' %}<td data-v="{{ dv }}" class="{{ x }}">{{ note(v) }}</td>
-        {% elif kind == 'pct' %}<td data-v="{{ dv }}" class="{{ v|sign }}{{ x }}">{{ v|pct }}</td>
-        {% elif kind == 'big' %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|big }}</td>
-        {% elif kind == 'num1' %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(1) }}</td>
-        {% elif key == 'close' and live and live.get(sym) %}{% set lq = live.get(sym) %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(2) }}<small class="live" title="Borsa açıkken alınan fiyat (Tiingo IEX, New York saati). Üstteki sayı son kapanıştır.">{{ lq.last|num(2) }} · {{ lq.time_ny }} NY{% if lq.chg is not none %} <span class="{{ lq.chg|sign }}">{{ lq.chg|pct }}</span>{% endif %}</small></td>
-        {% else %}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(2) }}</td>{% endif %}
-      {% endfor %}
+    {% for r in rows -%}
+      {%- set sym = r.symbol if market == 'bist' else r.ticker -%}
+      <tr data-liquid="{{ 1 if r.liquid else 0 }}"{% if market == 'bist' %} data-xu100="{{ 1 if r.xu100 else 0 }}" data-dividend="{{ 1 if r.dividend else 0 }}" data-katilim="{{ 1 if r.katilim else 0 }}"{% endif %} data-sector="{{ r.sector or '' }}" data-search="{{ sym }} {{ (r.name or '')|lower }}">
+      {%- for key, label, kind in cols -%}
+        {%- set v = r[key] -%}
+        {%- set x = ' x' if key not in SIMPLE_COLS else ' p' if key == 'close' else '' -%}
+        {%- set dv = v if v is not none else '' -%}
+        {%- if kind == 'sym' -%}<td class="who"><a class="sym" href="{{ link_prefix }}{{ sym }}">{{ sym }}</a><span class="only-simple"><span class="co">{{ r.name or '' }}<span class="only-phone"> · {{ r.close|num(2) }} {{ 'TL' if market == 'bist' else '$' }}</span></span>{{ chips(r.chips) }}</span></td>
+        {%- elif kind == 'text' -%}<td class="name{{ x }}">{{ v or '' }}</td>
+        {%- elif kind == 'int' -%}<td data-v="{{ dv }}" class="{{ x }}">{{ v if v is not none else '–' }}</td>
+        {%- elif kind == 'score' -%}<td data-v="{{ dv }}" class="{{ x }}">{{ note(v) }}</td>
+        {%- elif kind == 'pct' -%}<td data-v="{{ dv }}" class="{{ v|sign }}{{ x }}">{{ v|pct }}</td>
+        {%- elif kind == 'big' -%}<td data-v="{{ dv }}" class="{{ x }}">{{ v|big }}</td>
+        {%- elif kind == 'num1' -%}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(1) }}</td>
+        {%- elif key == 'close' and live and live.get(sym) -%}{%- set lq = live.get(sym) -%}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(2) }}<small class="live" title="Borsa açıkken alınan fiyat (Tiingo IEX, New York saati). Üstteki sayı son kapanıştır.">{{ lq.last|num(2) }} · {{ lq.time_ny }} NY{% if lq.chg is not none %} <span class="{{ lq.chg|sign }}">{{ lq.chg|pct }}</span>{% endif %}</small></td>
+        {%- else -%}<td data-v="{{ dv }}" class="{{ x }}">{{ v|num(2) }}</td>{%- endif -%}
+      {%- endfor -%}
       </tr>
     {% endfor %}
     </tbody>

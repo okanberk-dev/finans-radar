@@ -106,6 +106,10 @@ def test_view_values_weights_and_alerts(pf_file):
     titles = [a["title"] for a in v["alerts"]]
     assert f"{us[0]} zarar-kes seviyesinin altında" in titles
     assert f"{us[1]} hedef fiyata ulaştı" in titles
+    # Uyarı, kullanıcının kendi kuralını hatırlatır; sitenin sat önerisi gibi okunmaz (kural 11)
+    texts = [a["text"] for a in v["alerts"] if "senin kuralın" in str(a.values())]
+    assert texts and all("zamanı" not in t for t in texts)
+    assert any("Kendi kuralın" in t for t in texts)
     assert f"{us[2]} alım seviyene indi" in titles
     assert any(t.startswith("YOKBU fiyatı") for t in titles)  # eski elle girilmiş fiyat
     assert any("portföyün" in t for t in titles)  # tek hisse sınırı
@@ -244,7 +248,7 @@ def test_analysis_tiles_and_findings(pf_file):
     a = v["analysis"]
     labels = [t["label"] for t in a["tiles"]]
     assert labels[:2] == ["Paran kaç hisseye yayılmış?", "En büyük iki hissenin payı"]
-    assert "Düşüş eğilimindeki hisseler" in labels and "Fiyatlar ne kadar oynuyor?" in labels
+    assert "Ortalamasının altındaki hisseler" in labels and "Fiyatlar ne kadar oynuyor?" in labels
     assert all(t["term"] in glossary.TERMS for t in a["tiles"] if "term" in t)
     eff = 1 / sum(p["weight"] ** 2 for p in v["held"])
     assert a["tiles"][0]["value"] == portfolio._num(eff, 1)
@@ -265,7 +269,8 @@ def test_analysis_tiles_and_findings(pf_file):
     assert tiles["En büyük iki hissenin payı"]["share"] == pytest.approx(top2)
     trend = [p for p in v["held"] if p.get("dist_ma200") is not None]
     below = [p for p in trend if p["dist_ma200"] < 0]
-    assert tiles["Düşüş eğilimindeki hisseler"]["share"] == pytest.approx(len(below) / len(trend))
+    share = tiles["Ortalamasının altındaki hisseler"]["share"]
+    assert share == pytest.approx(len(below) / len(trend))
     assert "share" not in tiles["Paran kaç hisseye yayılmış?"]
 
 

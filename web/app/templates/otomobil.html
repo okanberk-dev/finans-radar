@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {# "q" bu sayfada arama metnidir #}
-{% from "_macros.html" import t %}
+{# "q" arama kutusunun değişkeni: soru işareti makrosu başka adla alınır #}
+{% from "_macros.html" import t, q as hint %}
 {% block title %}Otomobil{% endblock %}
 {% block content %}
 <section class="hero">
@@ -25,7 +26,7 @@
   {% if brands %}
   <div class="table-wrap">
   <table class="data sortable compact">
-    <thead><tr><th>Marka</th><th data-type="num">{{ t('reel', '1 yılda enflasyon sonrası') }}</th><th data-type="num">1 yılda dolar</th><th data-type="num">Ortadaki değer</th><th data-type="num">Model sayısı</th></tr></thead>
+    <thead><tr><th>Marka</th><th data-type="num">1 yılda enflasyon sonrası{{ hint('reel') }}</th><th data-type="num">1 yılda dolar</th><th data-type="num">Ortadaki değer</th><th data-type="num">Model sayısı</th></tr></thead>
     <tbody>
     {% for b in brands %}
       <tr><td class="name">{{ b.brand }}</td>
@@ -48,7 +49,7 @@
   </form>
   <div class="table-wrap tall">
   <table class="data sortable compact">
-    <thead><tr><th>Marka</th><th>Model</th><th data-type="num">Model yılı</th><th data-type="num">Yaş</th><th data-type="num">Değer (TL)</th><th data-type="num">1 yılda TL</th><th data-type="num">{{ t('reel', '1 yılda enflasyon sonrası') }}</th><th data-type="num">1 yılda dolar</th></tr></thead>
+    <thead><tr><th>Marka</th><th>Model</th><th data-type="num">Model yılı</th><th data-type="num">Yaş</th><th data-type="num">Değer (TL)</th><th data-type="num">1 yılda TL</th><th data-type="num">1 yılda enflasyon sonrası{{ hint('reel') }}</th><th data-type="num">1 yılda dolar</th></tr></thead>
     <tbody>
     {% for m in models %}
       <tr><td>{{ m.brand }}</td><td class="name">{{ m.model }}</td><td>{{ m.model_year }}</td><td>{{ m.age_years }}</td>

@@ -46,6 +46,7 @@
       {% elif card.illiquid %}<p class="kn-foot">Bu hissede az alım satım yapıldığı için genel not verilmiyor; satmak istediğinde alıcı bulmak zor olabilir.</p>{% endif %}
     </div>
   </div>
+  {% for gap in card.gaps %}<p class="kn-gap">{{ gap }}</p>{% endfor %}
   <ul class="kn">
     {% for c in card.checks %}
     <li class="{{ c.tone }}">
@@ -190,19 +191,19 @@
 {% call fold('Şirketin kasası: satış, kâr ve borç', 'KAP raporlarından, dönem dönem' if market == 'bist' else "SEC'e verilen yıllık raporlardan", 'finansallar') %}
   {% if market == 'bist' %}
     <h3 class="sub">Gelir tablosu ve bilanço</h3>
-    <p class="fold-lede">Her satır bir raporun yayımlandığı gün bilinen durumdur. Tutarlar son 12 ayın toplamıdır; çubuklar büyüyorsa şirket büyüyordur (enflasyonu da hesaba kat).</p>
+    <p class="fold-lede">Her satır bir raporun yayımlandığı gün bilinen durumdur. Raporlar 3, 6, 9 ya da 12 aylıktır; kıyaslanabilsin diye satış, kâr ve nakit akışı bir yıla oranlanır. Çubuklar büyüyorsa şirket büyüyordur (enflasyonu da hesaba kat).</p>
     {% if fundamentals and fundamentals[-1].layout == 'bank' %}
       <p class="small muted">Banka: BDDK tablo düzeni. Faaliyet geliri net faiz, net ücret-komisyon ve diğer faaliyet gelirlerinin toplamıdır (faaliyet brüt kârı); işletme nakit akışı mevduat hareketlerini içerdiği için gösterilmez.</p>
       <div class="panel"><div class="chart" id="fund" style="height:320px"></div></div>
       <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'report_end',
-        [['revenue_ann','Faaliyet geliri (12 ay)','bar'],['net_income_parent_ann','Net kâr (12 ay)','bar']]));</script>
+        [['revenue_ann','Faaliyet geliri (yıla oranlı)','bar'],['net_income_parent_ann','Net kâr (yıla oranlı)','bar']]));</script>
       <div class="panel flush table-wrap" style="margin-top:14px">
       <table class="data compact">
         <thead><tr><th class="l">Dönem</th><th class="l">Yayın</th><th>Faaliyet geliri</th><th>Net faaliyet kârı</th><th>{{ t('net_income', 'Net kâr') }}</th><th>{{ t('roe', 'Özkaynak kârlılığı') }}</th><th>{{ t('equity', 'Özkaynak') }}</th><th>Toplam varlık</th><th>Krediler</th><th>Mevduat</th><th>Kredi / mevduat</th></tr></thead>
         <tbody>
         {% for f in fundamentals|reverse %}
           <tr>
-            <td class="l">{{ f.report_end }} <small class="muted">{{ f.period_type }}</small></td>
+            <td class="l">{{ f.report_end }} <small class="muted">{{ f.period_type or '' }}</small></td>
             <td class="l">{{ f.publish_ts.strftime('%d.%m.%Y') if f.publish_ts else '' }}</td>
             <td>{{ f.revenue_ann|big }}</td>
             <td>{{ f.operating_profit_ann|big }}</td>
@@ -221,7 +222,7 @@
     {% elif fundamentals %}
       <div class="panel"><div class="chart" id="fund" style="height:320px"></div></div>
       <script>window.addEventListener('load', () => FR.fundamentals('fund', {{ fundamentals|tojs }}, 'report_end',
-        [['revenue_ann','Satış (12 ay)','bar'],['net_income_parent_ann','Net kâr (12 ay)','bar'],['cfo_ann','Faaliyet nakit akışı (12 ay)','line']]));</script>
+        [['revenue_ann','Satış (yıla oranlı)','bar'],['net_income_parent_ann','Net kâr (yıla oranlı)','bar'],['cfo_ann','Faaliyet nakit akışı (yıla oranlı)','line']]));</script>
       <div class="panel flush table-wrap" style="margin-top:14px">
       <table class="data compact">
         <thead><tr><th class="l">Dönem</th><th class="l">Yayın</th><th>{{ t('revenue', 'Satış') }}</th><th>{{ t('op_profit', 'Esas faaliyet kârı') }}</th><th>{{ t('net_income', 'Net kâr') }}</th><th>Net marj</th><th>{{ t('equity', 'Özkaynak') }}</th><th>Toplam varlık</th><th>Nakit</th><th>Finansal borç</th><th>{{ t('cfo', 'Faaliyet nakit akışı') }}</th>{% if has_fscore %}<th>{{ t('fscore', 'F-skoru') }}</th>{% endif %}</tr></thead>
@@ -229,7 +230,7 @@
         {% for f in fundamentals|reverse %}
           {% set debt = (f.st_debt or 0) + (f.lt_debt or 0) + (f.lt_debt_current or 0) %}
           <tr>
-            <td class="l">{{ f.report_end }} <small class="muted">{{ f.period_type }}</small></td>
+            <td class="l">{{ f.report_end }} <small class="muted">{{ f.period_type or '' }}</small></td>
             <td class="l">{{ f.publish_ts.strftime('%d.%m.%Y') if f.publish_ts else '' }}</td>
             <td>{{ f.revenue_ann|big }}</td>
             <td>{{ f.operating_profit_ann|big }}</td>
@@ -442,7 +443,7 @@
               <p class="ctx"><a href="{{ n.url }}" target="_blank" rel="noopener">{{ n.form }}: {{ labels|join(', ') if labels else SEC_FORMS.get(n.form, n.description or '') }}</a> <small class="muted">{{ n.filing_date.strftime('%d.%m.%Y') if n.filing_date else '' }}</small></p>
               {% endif %}
             {% endfor %}
-            {% if x.news_more %}<p class="ctx muted">+{{ x.news_more }} bildirim daha (aşağıdaki akışta).</p>{% endif %}
+            {% if x.news_more %}<p class="ctx muted">+{{ x.news_more }} bildirim daha (yukarıdaki haber bölümünde).</p>{% endif %}
             {% if not x.news %}<p class="ctx muted">{% if news_since and x.date < news_since %}Bu tarih için bildirim kaydı yok (kayıtlar {{ news_since.strftime('%m.%Y') }} tarihinde başlıyor).{% elif news_since %}{{ 'Bu günlerde' if x.days > 1 else 'O gün' }} ve bir önceki işlem günü bildirim yayımlanmamış.{% else %}Bildirim verisi henüz yüklenmedi.{% endif %}</p>{% endif %}
             {{ move_context(x) }}
           </div>

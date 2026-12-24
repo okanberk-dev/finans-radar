@@ -567,12 +567,12 @@ def analysis(held: list[dict[str, Any]], rules: dict[str, float]) -> dict[str, A
             if not below
             else ("warn", "Karışık")
         )
-        note = "Fiyatı son 200 günün ortalamasının altında olan hisseler"
+        note = "Fiyatı 200 günlük ortalamasının altına inen hisse, çoğu zaman güç kaybediyordur"
         if missing:
             note += f"; {_names([p['symbol'] for p in missing])} için veri yok"
         tiles.append(
             {
-                "label": "Düşüş eğilimindeki hisseler",
+                "label": "Ortalamasının altındaki hisseler",
                 "term": "ma200",
                 "value": f"{len(below)} / {len(trend)}",
                 "share": share,
@@ -1159,8 +1159,8 @@ def alerts(
                     "pos",
                     s,
                     f"{s} hedef fiyata ulaştı",
-                    f"Son fiyat {money(price, m)}, hedefin {money(h.target, m)}. Satıp kârı almayı "
-                    "ya da hedefi yükseltmeyi düşünme zamanı.",
+                    f"Son fiyat {money(price, m)}, hedefin {money(h.target, m)}. Kendi kuralın, bu "
+                    "noktada kârı almayı ya da hedefi yükseltmeyi düşünmekti.",
                     "Hedef fiyat (senin kuralın)",
                 )
             )

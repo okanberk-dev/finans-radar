@@ -162,7 +162,8 @@ def _report_days(market: str, symbols: Iterable[str]) -> dict[str, list[date]]:
         f"WHERE symbol IN ({marks}) AND publish_ts IS NOT NULL GROUP BY symbol, year, period"
         if market == "bist"
         else f"SELECT DISTINCT ticker AS symbol, filing_date::DATE AS day FROM sec_filings "
-        f"WHERE ticker IN ({marks}) AND form = '8-K' AND items LIKE '%2.02%'"
+        f"WHERE ticker IN ({marks}) AND form = '8-K' AND items LIKE '%2.02%' "
+        f"AND filing_date IS NOT NULL"
     )
     out: dict[str, list[date]] = {}
     for r in db.rows(sql, names):

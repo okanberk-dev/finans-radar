@@ -31,7 +31,7 @@
   <div class="toolbar"><input class="filter" data-target="iltab" placeholder="İl ara"></div>
   <div class="table-wrap tall">
   <table class="data sortable" id="iltab">
-    <thead><tr><th>İl</th><th data-type="num">m² fiyatı (TL)</th><th data-type="num">{{ t('reel', '1 yılda enflasyon sonrası') }}</th><th data-type="num">{{ t('rent_yield', 'Yıllık kira getirisi') }}</th><th data-type="num">{{ t('payback', 'Kaç yılda çıkarır') }}</th><th data-type="num">m² kira (TL)</th><th data-type="num">1 yılda TL</th><th data-type="num">1 yılda dolar</th><th data-type="num">m² ($)</th></tr></thead>
+    <thead><tr><th>İl</th><th data-type="num">m² fiyatı (TL)</th><th data-type="num">1 yılda enflasyon sonrası{{ q('reel') }}</th><th data-type="num">Yıllık kira getirisi{{ q('rent_yield') }}</th><th data-type="num">Kaç yılda çıkarır{{ q('payback') }}</th><th data-type="num">m² kira (TL)</th><th data-type="num">1 yılda TL</th><th data-type="num">1 yılda dolar</th><th data-type="num">m² ($)</th></tr></thead>
     <tbody>
     {% for r in il %}
       <tr data-search="{{ (r.il or '')|lower }}">

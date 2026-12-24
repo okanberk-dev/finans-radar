@@ -267,6 +267,8 @@ main > section .panel:not(.flush) table.data th { background: var(--surface-2); 
 table.data.sortable th { cursor: pointer; user-select: none; }
 table.data.sortable th:hover { color: var(--text); }
 table.data th.asc::after { content: " ↑"; } table.data th.desc::after { content: " ↓"; }
+/* Ok, sağa yaslı başlıkta kenar boşluğunda durur: yazı kaymaz, ikinci dokunuş da yazıya düşer */
+table.data.sortable th:not(.l):is(.asc, .desc)::after { position: absolute; right: 1px; bottom: 10px; }
 table.data .l, table.data th.l { text-align: left; }
 table.data td:first-child { color: var(--text); font-weight: 500; }
 table.data td.name { text-align: left; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
@@ -309,6 +311,9 @@ details.explain .body { margin-top: 10px; padding: 14px 16px; border-left: 2px s
   vertical-align: 1px; cursor: help; }
 button.q { border: 0; padding: 0; }
 .q::after { content: ""; position: absolute; inset: -10px; } /* parmakla basılabilir alan */
+/* Sütun başlığında yazıya basmak sıralar: açıklamanın dokunma alanı sola taşmaz, yazıyla arası açıktır */
+th .q { margin-left: 7px; }
+th .q::after { inset: -12px -12px -12px 3px; }
 .q:hover, .q[aria-expanded=true] { background: var(--growth); color: var(--canvas); }
 .tip { position: absolute; z-index: 60; width: min(340px, calc(100vw - 24px)); padding: 16px 18px; border-radius: var(--r-card);
   background: var(--surface-2); border: 1px solid #3a3a3a; box-shadow: 0 24px 48px -12px rgba(0, 0, 0, .8); color: var(--text-2);
@@ -351,6 +356,7 @@ main > section.fold-sec { padding: 0; }
 .kn-note small { color: var(--text-3); font-size: 11px; margin-top: 4px; }
 .kn-sum { font-size: 15px; margin-top: 8px; max-width: 70ch; color: var(--text-2); }
 .kn-sum b { color: var(--text); }
+.kn-gap { margin: -6px 0 14px; padding-left: 12px; border-left: 2px solid var(--behind); font-size: 14px; color: var(--behind); max-width: 70ch; }
 .kn-foot { margin-top: 6px; font-size: 12px; color: var(--text-3); max-width: 78ch; }
 .kn { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .kn li { background: var(--surface-2); border-radius: var(--r-item); padding: 16px 18px; display: grid; align-content: start;

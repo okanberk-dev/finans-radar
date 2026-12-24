@@ -776,7 +776,7 @@ def add_labels(rows: list[dict], market: str) -> None:
     profiles = sectors.bist_profiles() if market == "bist" else {}
     paid = payouts.paid_by_symbol() if market == "bist" else {}
     for r in rows:
-        r["chips"] = plain.chips(r, market, infl["yoy"] if infl else None)
+        r["chips"] = plain.chips(plain.drop_filler(r), market, infl["yoy"] if infl else None)
         if market == "abd":
             r["sector"] = sectors.us_label(r.get("sector"))
         elif names:
@@ -816,7 +816,7 @@ def bist_detail(request: Request, symbol: str) -> HTMLResponse:
     if not _need("bist_prices"):
         raise HTTPException(503, "Veri henüz senkronlanmadı")
     screen = (
-        db.one("SELECT * FROM bist_screen WHERE symbol = ?", [symbol])
+        plain.drop_filler(db.one("SELECT * FROM bist_screen WHERE symbol = ?", [symbol]) or {})
         if _need("bist_screen")
         else None
     )
@@ -1148,7 +1148,9 @@ def us_detail(request: Request, ticker: str) -> HTMLResponse:
     if not _need("us_prices"):
         raise HTTPException(503, "Veri henüz senkronlanmadı")
     screen = (
-        db.one("SELECT * FROM us_screen WHERE ticker = ?", [ticker]) if _need("us_screen") else None
+        plain.drop_filler(db.one("SELECT * FROM us_screen WHERE ticker = ?", [ticker]) or {})
+        if _need("us_screen")
+        else None
     )
     series = price_series("us_prices", "ticker", ticker, bench="us_ew")
     if not series and not screen:

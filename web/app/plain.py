@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import bisect
 import math
+from datetime import date
 from statistics import median
 from typing import Any
 
@@ -19,6 +20,13 @@ LOW, HIGH = 1 / 3, 2 / 3  # yüzdelik sıra üçte birleri
 MIN_PEERS = 5  # sektör ortancası bu sayının altında gösterilmez
 TRADING_DAYS = 252
 LOSS_NOTE = "zarar ediyor"
+# Değer skorunun girdileri. Pipeline eksik olanı nötr (0,4) sayar: bilançosu olmayan hissenin skoru
+# yalnızca bu dolgudur, "ne ucuz ne pahalı" demek hiç yapılmamış bir kıyası yapılmış gösterir.
+VALUE_INPUTS = ("earnings_yield", "book_to_price", "fcf_yield")
+ACCOUNTS = (
+    *VALUE_INPUTS,
+    *("pe", "pb", "roe", "op_margin", "debt_to_equity", "revenue_growth", "revenue_growth_real"),
+)
 # Borç bu iş kollarında işin kendisidir (mevduat, poliçe); borç/özkaynak kıyası yanıltır
 FINANCE_SECTORS = {
     "Banka",
@@ -154,7 +162,7 @@ _cache: dict[str, Any] = {}
 _FIELDS = (
     *("name", "sector", "warnings", "liquid", "market_cap", "pe", "pb", "roe", "op_margin"),
     *("composite_score", "value_score", "risk_score", "revenue_growth", "revenue_growth_real"),
-    *("ret_12m", "vol_3m"),
+    *("ret_12m", "vol_3m", *VALUE_INPUTS),
 )
 
 
@@ -209,6 +217,28 @@ def is_loss(row: dict[str, Any]) -> bool:
     return LOSS_NOTE in str(row.get("warnings") or "")
 
 
+def value_score(row: dict[str, Any]) -> float | None:
+    """Değer skoru; üç girdisinden en az ikisi biliniyorsa (bankada serbest nakit hep boştur)."""
+    known = sum(1 for c in VALUE_INPUTS if _ok(row.get(c)))
+    return row.get("value_score") if known >= 2 else None
+
+
+def has_accounts(row: dict[str, Any]) -> bool:
+    return any(_ok(row.get(c)) for c in ACCOUNTS)
+
+
+def drop_filler(row: dict[str, Any]) -> dict[str, Any]:
+    """Bilançosu olmayan hissenin bilanço notları da dolgudur: sayı yerine boş gösterilir."""
+    if not has_accounts(row):
+        row.update({c: None for c in ("value_score", "quality_score", "growth_score") if c in row})
+    return row
+
+
+def risk_score(row: dict[str, Any]) -> float | None:
+    """Sakinlik sırası; az işlem görenler yalnızca kendi aralarında sıralandığı için onlarda None."""
+    return row.get("risk_score") if row.get("liquid", True) else None
+
+
 def growth_of(row: dict[str, Any], market: str) -> float | None:
     return row.get("revenue_growth_real" if market == "bist" else "revenue_growth")
 
@@ -222,7 +252,7 @@ def chips(
         ret = (1 + ret) / (1 + inflation) - 1
     roe = row.get("roe")
     found = (
-        (value_verdict(row.get("value_score")), {"pos": "Ucuz", "warn": "Pahalı"}),
+        (value_verdict(value_score(row)), {"pos": "Ucuz", "warn": "Pahalı"}),
         (
             profit_verdict(roe, roe_rank(market, roe), is_loss(row)),
             {"pos": "Kârlı", "warn": "Az kârlı", "neg": "Zarar ediyor"},
@@ -233,7 +263,7 @@ def chips(
         ),
         (trend_verdict(ret), {"pos": "Yükselişte", "neg": "Düşüşte"}),
         (
-            calm_verdict(row.get("risk_score"), row.get("vol_3m")),
+            calm_verdict(risk_score(row), row.get("vol_3m")),
             {"pos": "Sakin", "warn": "Çok oynak"},
         ),
     )
@@ -284,35 +314,41 @@ def _value(s: dict, market: str, med: dict, sector: str | None) -> dict | None:
         if _ok(med.get("pe")):
             parts.append(f"{sector} şirketlerinde bu sayı genelde {_num(med['pe'], 1)}.")
     elif loss:
-        parts.append("Şirket son 12 ayda zarar ettiği için fiyatı kârıyla kıyaslanamıyor.")
+        when = "son raporunda zarar yazdığı" if market == "bist" else "son 12 ayda zarar ettiği"
+        parts.append(f"Şirket {when} için fiyatı kârıyla kıyaslanamıyor.")
     if not (_ok(pe) and pe > 0) and _ok(pb) and pb > 0:
         parts.append(f"Fiyatı, şirketin defterdeki net varlığının {_num(pb, 1)} katı.")
     if not parts:
         parts.append("Kârına, özkaynağına ve nakit akışına göre öteki hisselerle kıyaslandı.")
     return _check(
-        "value", "Ucuz mu, pahalı mı?", value_verdict(s.get("value_score")), " ".join(parts), "pe"
+        "value", "Ucuz mu, pahalı mı?", value_verdict(value_score(s)), " ".join(parts), "pe"
     )
 
 
 def _profit(s: dict, market: str, med: dict, sector: str | None) -> dict | None:
+    """ABD'de son 12 ayın kârı; BIST'te son raporun (yılbaşından bu yana) bir yıla oranlanmış kârı."""
     roe, unit = s.get("roe"), "TL" if market == "bist" else "dolar"
+    bist = market == "bist"
     verdict = profit_verdict(roe, roe_rank(market, roe), is_loss(s))
     if verdict is None:
         return None
     if _ok(roe) and roe >= 0:
         text = (
-            f"Ortakların şirketteki her {_per100(market, 'e')} karşılık "
-            f"yılda {_num(roe * 100)} {unit} kâr etti."
+            f"Ortakların şirketteki her {_per100(market, 'e')} karşılık, "
+            f"{'son raporundaki hızıyla ' if bist else ''}yılda {_num(roe * 100)} {unit} kâr "
+            f"{'ediyor' if bist else 'etti'}."
         )
         if _ok(med.get("roe")):
             text += f" {sector} şirketlerinde bu genelde {_num(med['roe'] * 100)} {unit}."
     elif _ok(roe):
+        lost = f"ortakların her {_per100(market, 'den')}"
         text = (
-            f"Son 12 ayda ortakların her {_per100(market, 'den')} "
-            f"{_num(abs(roe) * 100)} {unit} eridi."
+            f"Son raporundaki hızıyla {lost} yılda {_num(abs(roe) * 100)} {unit} eriyor."
+            if bist
+            else f"Son 12 ayda {lost} {_num(abs(roe) * 100)} {unit} eridi."
         )
     else:
-        text = "Son 12 ayın toplamında kâr değil zarar yazdı."
+        text = f"{'Son raporunda' if bist else 'Son 12 ayın toplamında'} kâr değil zarar yazdı."
     return _check("profit", "İyi para kazanıyor mu?", verdict, text, "roe")
 
 
@@ -321,8 +357,13 @@ def _growth(s: dict, market: str) -> dict | None:
     if not _ok(g):
         return None
     if market == "bist":
-        what = "Faaliyet geliri" if s.get("layout") == "bank" else "Satışları"
-        text = f"{what} son 12 ayda, enflasyon düşüldükten sonra {_moved(g)}."
+        # KAP raporu yılbaşından bu yanadır (3, 6, 9 ya da 12 ay) ve geçen yılın aynı dönemini de verir
+        what = "faaliyet geliri" if s.get("layout") == "bank" else "satışları"
+        end = s.get("report_end")
+        text = (
+            f"Son raporunda {what}, enflasyon düşüldükten sonra, geçen yılın aynı dönemine göre "
+            f"{_moved(g)}{f' (dönem sonu {end:%d.%m.%Y})' if isinstance(end, date) else ''}."
+        )
     else:
         text = f"Satışları son 12 ayda dolar olarak {_moved(g)}."
     return _check("growth", "Büyüyor mu?", growth_verdict(g), text, "sales_growth")
@@ -368,7 +409,7 @@ def _trend(market: str, perf: dict[str, dict], bench: float | None) -> dict | No
 
 def _calm(s: dict, dd: float | None) -> dict | None:
     vol = s.get("vol_3m")
-    verdict = calm_verdict(s.get("risk_score") if s.get("liquid", True) else None, vol)
+    verdict = calm_verdict(risk_score(s), vol)
     if verdict is None or not _ok(vol):
         return None
     text = f"Sıradan bir günde fiyatı yaklaşık {_pct(vol / math.sqrt(TRADING_DAYS), 1)} iner ya da çıkar."
@@ -434,6 +475,32 @@ def _dividend(s: dict, market: str, profile: sectors.Profile) -> dict | None:
     )
 
 
+def data_gaps(s: dict[str, Any]) -> list[str]:
+    """Karneyi okurken bilinmesi gereken veri boşlukları; kapalı bölümde değil, cevapların altında."""
+    warnings, out = str(s.get("warnings") or ""), []
+    if s and not has_accounts(s):
+        text = (
+            "Bu şirketin bilançosu sitede yok. Ucuzluk, kârlılık, büyüme ve borç soruları bu yüzden "
+            "cevapsız"
+        )
+        out.append(
+            text + "; genel not yalnızca fiyat hareketine dayanıyor."
+            if s.get("liquid", True)
+            else text + "."
+        )
+    if "tutarsız" in warnings:
+        out.append(
+            "Şirketin resmî rapordaki sayıları birbirini tutmuyor; yanlış sonuç vermesin diye bazı "
+            "oranlar boş bırakıldı."
+        )
+    if "negatif özkaynak" in warnings:
+        out.append(
+            "Şirketin defterdeki borçları varlıklarından fazla (negatif özkaynak). Ucuzluk ve "
+            "kârlılık kıyasları bu şirkette yanıltabilir."
+        )
+    return out
+
+
 def scorecard(
     market: str,
     screen: dict[str, Any] | None,
@@ -483,6 +550,7 @@ def scorecard(
     care = [c["short"] for c in checks if c["tone"] in ("warn", "neg") and c["short"]]
     return {
         "checks": checks,
+        "gaps": data_gaps(s),
         "note": note,
         "good": good,
         "care": care,

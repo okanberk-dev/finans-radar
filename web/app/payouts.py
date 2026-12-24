@@ -110,7 +110,9 @@ def paid_by_symbol() -> dict[str, Paid]:
             else None
         )
         events: dict[str, list[tuple[date, str | None, float | None]]] = {}
-        for r in db.rows("SELECT symbol, date::DATE AS d, code, ratio FROM bist_actions"):
+        for r in db.rows(
+            "SELECT symbol, date::DATE AS d, code, ratio FROM bist_actions WHERE date IS NOT NULL"
+        ):
             events.setdefault(str(r["symbol"]), []).append((r["d"], r["code"], r["ratio"]))
         as_of = (last or {}).get("d") or max(
             (e[0] for v in events.values() for e in v), default=None

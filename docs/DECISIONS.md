@@ -478,6 +478,8 @@ Kurallar, eşikler, ufuklar, evren ve maliyetler **değişmedi**; yalnızca BIST
 
 - **Önce soru ve cevap, sonra sayı.** Hisse sayfası bir karneyle açılır (`web/app/plain.py`): "Ucuz mu, pahalı mı?", "Kâr ediyor mu?", "Borcu çok mu?" gibi sorular, bir hüküm ("Ucuz tarafta") ve bir cümle. Eski sayı tabloları silinmedi, "Bütün sayılar" altında ve kapanabilir bölümlerde durur. Listeler de "Sade" açılır.
 - **Karne yeni bir skor değildir.** Hükümler sitede zaten olan yüzdelik sıra ve ölçülerin üçte birlik dilimlerinden çıkar; karşılığı olmayan soru gösterilmez. Çıktı "tarama sinyali" olarak kalır, al-sat önerisi değildir.
+- **Bilançosu olmayan hisse kıyaslanmış gibi gösterilmez.** Pipeline skorda eksik veriyi nötr (0,4) sayar; karne bu dolgudan "ne ucuz ne pahalı" demez, eksikliği cevaplardan önce yazar, ham notları boş gösterir. Değer hükmü için üç girdiden (kâr, özkaynak, serbest nakit getirisi) en az ikisi gerekir.
+- **Dönem doğru söylenir.** KAP raporu yılbaşından bu yanadır: BIST'te satış "geçen yılın aynı dönemine göre", kâr "son raporundaki hızıyla yılda" diye anlatılır. "Son 12 ay" yalnızca ABD'de (SEC, son dört çeyrek) yazar.
 - **Terim açıklaması tek kaynaktan.** Her terim `web/app/glossary.py` sözlüğündedir; altı noktalı sözcüğe ya da "?" işaretine dokununca (bilgisayarda üstüne gelince) açıklama kutusu açılır. Tarayıcının `title` özelliği kullanılmaz: telefonda hiç görünmez. Şablonda sözlükte olmayan bir terim varsa test kırılır.
 - **Dil:** "sen" dili; üç baz her yerde "TL", "Enflasyon sonrası", "Dolar". Başlıklar mümkünse soru biçiminde.
 - **Tek ölçekli grafik:** iki ayrı dikey eksen kaldırıldı; farklı hızdaki iki artışı aynı gösteriyordu (otomobil grafiği).
