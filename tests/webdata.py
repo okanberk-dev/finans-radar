@@ -73,6 +73,13 @@ def build(folder: Path, *, fundamentals: bool = True) -> Path:
         fx *= 1.0009 * math.exp(rng.gauss(0, 0.004))
     _write(folder, "usdtry", [{"date": d, "mid": v} for d, v in usd.items()])
 
+    # Bültenin işaretlediği günler: AAA01 her yıl temettü öder, BBB02 bir kez bedelsiz vermiştir
+    paid = [date(y, 5, 14) for y in (2020, 2021, 2024, 2025, 2026)] + [date(2022, 5, 16)]
+    actions = [{"symbol": "AAA01", "date": d, "code": "06", "ratio": 0.955} for d in paid]
+    actions.append({"symbol": "AAA01", "date": date(2023, 5, 15), "code": "06", "ratio": 1.0})
+    actions.append({"symbol": "BBB02", "date": date(2024, 7, 2), "code": "03", "ratio": 0.8})
+    flagged = {(a["symbol"], a["date"]) for a in actions}
+
     # BIST: ortak piyasa etkeni + hisseye özgü oynaklık
     market = {d: (-0.07 if d == CRASH_DAY else rng.gauss(0.0012, 0.012)) for d in days}
     bist = []
@@ -92,15 +99,10 @@ def build(folder: Path, *, fundamentals: bool = True) -> Path:
                     "close": px,
                     "adj_close": px,
                     "traded_value": 1e6 * (N_BIST - i) * (1 + rng.random()),
-                    "corporate_action_day": False,
+                    "corporate_action_day": (sym, d) in flagged,
                 }
             )
     _write(folder, "bist_prices", bist)
-    # Bültenin işaretlediği günler: AAA01 her yıl temettü öder, BBB02 bir kez bedelsiz vermiştir
-    paid = [date(y, 5, 14) for y in (2020, 2021, 2024, 2025, 2026)] + [date(2022, 5, 16)]
-    actions = [{"symbol": "AAA01", "date": d, "code": "06", "ratio": 0.955} for d in paid]
-    actions.append({"symbol": "AAA01", "date": date(2023, 5, 15), "code": "06", "ratio": 1.0})
-    actions.append({"symbol": "BBB02", "date": date(2024, 7, 2), "code": "03", "ratio": 0.8})
     _write(folder, "bist_actions", actions)
 
     us_market = {d: rng.gauss(0.0005, 0.009) for d in days}

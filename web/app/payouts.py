@@ -52,13 +52,33 @@ def label(raw: str | None) -> str:
 
 
 def available() -> bool:
-    """Temettü günleri siteye geldi mi? Geldiyse fiyat düzeltmesi de onları kapsar (aynı sürüm)."""
+    """Temettü günleri siteye geldi mi?"""
     return db.has("bist_actions")
 
 
+def adjusted() -> bool:
+    """Sitedeki fiyatlar temettü günlerine göre düzeltilmiş mi?
+
+    Günler (`bist_actions`) pipeline'ın yeni sürümünden sonra bir saat içinde, fiyatlar ise sonraki
+    tam senkronda gelir. Bu yüzden fiyatların kendisine bakılır: düzeltilen gün yeni sürümde
+    `corporate_action_day` olarak işaretlidir.
+    """
+    if not (available() and db.has("bist_prices")):
+        return False
+    gen = db.generation()
+    if _cache.get("adjusted_gen") != gen:
+        r = db.one(
+            "SELECT count(*) AS n, count(*) FILTER (WHERE p.corporate_action_day) AS done "
+            "FROM bist_actions a JOIN bist_prices p "
+            "ON p.symbol = a.symbol AND p.date::DATE = a.date::DATE WHERE a.ratio < 1"
+        )
+        _cache.update(adjusted_gen=gen, adjusted=bool(r and r["n"] and r["done"] >= 0.9 * r["n"]))
+    return _cache["adjusted"]
+
+
 def note() -> str:
-    """BIST getirilerinin yanına yazılan not; veri neyi kapsıyorsa onu söyler."""
-    if available():
+    """BIST getirilerinin yanına yazılan not; fiyatlar neyi kapsıyorsa onu söyler."""
+    if adjusted():
         return "Aralık 2015'ten beri temettüler yaklaşık olarak dahil, daha eskileri dahil değil."
     return "Temettüler dahil değil."
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 import shutil
 from datetime import date
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from app import config, curves, db, payouts, plain, sectors, sync
 
@@ -86,8 +88,20 @@ def test_history_and_notes_follow_the_data(data):  # type: ignore[no-untyped-def
     # İşaretler gelmeden önce: temettü bilgisi "yok" değil "bilinmiyor"dur, getiri notu bunu söyler
     (data / "bist_actions.parquet").unlink()
     db.reload()
-    assert payouts.paid("AAA01") is None and payouts.history("AAA01") == []
+    assert payouts.paid("AAA01") is None
+    assert {r["label"] for r in payouts.history("AAA01")} == {None}  # gün belli, türü bilinmiyor
     assert "Temettüler dahil değil" in curves.stock("bist", "AAA01").note
+
+
+def test_note_waits_for_the_prices(data):  # type: ignore[no-untyped-def]
+    """Günler gelmiş ama fiyatlar eski senkrondan kalmış: getiri notu "dahil" dememeli."""
+    path = data / "bist_prices.parquet"
+    t = pq.read_table(path)
+    i = t.schema.get_field_index("corporate_action_day")
+    pq.write_table(t.set_column(i, "corporate_action_day", pa.array([False] * len(t))), path)
+    db.reload()
+    assert payouts.paid("AAA01").count == 1  # günler yine de gösterilir
+    assert not payouts.adjusted() and "Temettüler dahil değil" in payouts.note()
 
 
 def test_stock_page_names_the_payment_days(client):  # type: ignore[no-untyped-def]
