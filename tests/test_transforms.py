@@ -1188,6 +1188,74 @@ def test_bist_missed_bonus_issue_detected_from_price_jump(spark):
     assert out[date(2024, 3, 1)]["adj_close"] == pytest.approx(9.0)
 
 
+ACTION_COLS = (
+    "trade_date date, code string, symbol string, name string, market string, market_group string, "
+    "instrument_group string, open double, high double, low double, close double, prev_close double, "
+    "vwap double, traded_value double, traded_volume double, num_trades double, in_bist100 long, "
+    "in_bist30 long, in_participation_all long, corporate_action string, _ingested_at timestamp"
+)
+
+
+def _action_row(day, symbol, open_, close, prev_close, code=None):
+    return (
+        day, f"{symbol}.E", symbol, symbol, "Z", None, "EQT", open_, close, close, close, prev_close,
+        close, 1e6, 1e4, 10.0, 0, 0, 0, code, ts(1),
+    )  # fmt: skip
+
+
+def test_bist_flagged_action_days_are_adjusted_from_the_open(spark):
+    """Bülten 2016 sonbaharından beri temettü gününde önceki kapanışı düzeltmiyor (ADR-045)."""
+    d1, d2, d3 = date(2026, 6, 2), date(2026, 6, 3), date(2026, 6, 4)
+    rows = []
+    # Piyasa (işaretsiz paylar) 3 Haziran'da %2 yukarıda açılır
+    for i in range(5):
+        rows += [
+            _action_row(d1, f"M{i}", 10.0, 10.0, 10.0),
+            _action_row(d2, f"M{i}", 10.2, 10.3, 10.0),
+            _action_row(d3, f"M{i}", 10.3, 10.3, 10.3),
+        ]
+    flagged = {
+        "TEM": ("06", 95.0, 96.0),  # nakit temettü: açılış 95, piyasa payı ayıklanınca 95/102
+        "ZAM": ("06", 103.0, 104.0),  # temettüye rağmen yukarı açıldı: düzeltme 1'i aşmaz
+        "BDZ": ("03", 86.0, 87.0),  # küçük bedelsiz: %25 eşiğinin altında kalıyordu
+        "IKI": ("01-03", 60.0, 61.0),  # bedelli ve bedelsiz birlikte
+        "AZL": ("04", 97.0, 98.0),  # fiyatı düşürmeyen işlem: %3 düşüş gerçektir
+        "DUS": (None, 90.0, 91.0),  # işaretsiz düşüş gerçektir
+    }
+    for sym, (code, open_, close) in flagged.items():
+        rows += [
+            _action_row(d1, sym, 100.0, 100.0, 100.0, ""),
+            _action_row(d2, sym, open_, close, 100.0, code),
+            _action_row(d3, sym, close, close, close),
+        ]
+    # Bülten düzeltilmiş baz fiyatı verdiyse (2016 Ağustos'a kadar) o kullanılır
+    rows += [
+        _action_row(d1, "ESK", 100.0, 100.0, 100.0),
+        _action_row(d2, "ESK", 97.0, 97.0, 94.0, "06"),
+        _action_row(d3, "ESK", 97.0, 97.0, 97.0),
+    ]
+    df = spark.createDataFrame(rows, ACTION_COLS)
+    out = {
+        (r["symbol"], r["trade_date"]): r
+        for r in L.bist_equity_daily({"bronze.bist_equity_daily": df}.get).collect()
+    }
+    ratio = {s: out[(s, d2)]["adj_ratio"] for s in (*flagged, "ESK", "M0")}
+    assert ratio["TEM"] == pytest.approx(95.0 / 102.0)
+    assert ratio["ZAM"] == pytest.approx(1.0)
+    assert ratio["BDZ"] == pytest.approx(86.0 / 102.0)
+    assert ratio["IKI"] == pytest.approx(60.0 / 102.0)
+    assert ratio["AZL"] == ratio["DUS"] == ratio["M0"] == pytest.approx(1.0)
+    assert ratio["ESK"] == pytest.approx(0.94)
+    # Geçmiş fiyat düzeltilir, işlem gününün kendisi değişmez
+    assert out[("TEM", d1)]["adj_close"] == pytest.approx(100.0 * 95.0 / 102.0)
+    assert out[("TEM", d2)]["adj_close"] == pytest.approx(96.0)
+    # İşaret, fiyat düşmese de görünür; boş kod işaret sayılmaz
+    assert out[("ZAM", d2)]["corporate_action_day"] and out[("ZAM", d2)]["corporate_action"] == "06"
+    assert not out[("AZL", d2)]["corporate_action_day"]
+    assert out[("TEM", d1)]["corporate_action"] is None
+    assert not out[("DUS", d2)]["corporate_action_day"]
+
+
 def test_rank_columns_matches_pct_rank(spark):
     df = spark.createDataFrame(
         [

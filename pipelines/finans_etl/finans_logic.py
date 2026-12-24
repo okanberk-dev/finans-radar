@@ -126,12 +126,20 @@ def pct_rank(col: str, partition: list[str] | None = None) -> Column:
 
 
 # ---------------------------------------------------------------- BIST
+# Bültenin 'özsermaye hali' kodlarından hisse fiyatını düşürenler: 01 bedelli, 03 bedelsiz,
+# 06 nakit temettü; aynı gün ikisi birden olabilir ("01-03"). 04 (sermaye azaltımı) düşürmez.
+PRICE_ACTIONS = r"(^|\D)0?[136](\D|$)"
+
+
 def bist_equity_daily(read: Reader) -> DataFrame:
     """Günlük hisse fiyatları + kurumsal işlem düzeltmeli kapanış.
 
-    Bültendeki 'önceki kapanış' kurumsal işlem (temettü, bedelsiz, bölünme) gününde
-    düzeltilmiş baz fiyattır. Oran = önceki_kapanış(t) / kapanış(t-1); bu oranların
-    sonraki günlere doğru çarpımı geçmiş fiyatları düzeltir.
+    Aralık 2015 - Ağustos 2016 bültenlerinde 'önceki kapanış' kurumsal işlem (temettü, bedelsiz,
+    bölünme) gününde düzeltilmiş baz fiyattır: oran = önceki_kapanış(t) / kapanış(t-1). Sonraki
+    bültenler düzeltme yapmaz, günü yalnızca 'özsermaye hali' koduyla işaretler; oran o günün
+    açılışından tahmin edilir (ADR-045). Aralık 2015 öncesinde işaret de yok: yalnızca büyük
+    sıçramalar düzeltilir, temettüler dahil değildir. Oranların sonraki günlere doğru çarpımı
+    geçmiş fiyatları düzeltir.
     """
     df = read("bronze.bist_equity_daily").where(F.col("instrument_group") == "EQT")
     # Bültenin günü dosya anahtarındaki gündür (date=YYYY-MM-DD); sütun boş ya da yanlış olabilir
@@ -147,8 +155,17 @@ def bist_equity_daily(read: Reader) -> DataFrame:
         F.col("traded_value").desc_nulls_last(), F.col("num_trades").desc_nulls_last()
     )
     df = df.withColumn("_rn", F.row_number().over(main)).where(F.col("_rn") == 1).drop("_rn")
+    code = F.trim("corporate_action") if "corporate_action" in df.columns else F.lit(None)
+    df = df.withColumn("corporate_action", F.when(code != "", code).cast("string"))
     w = Window.partitionBy("symbol").orderBy("trade_date")
-    prev = F.lag("close").over(w)
+    df = (
+        df.withColumn("_prev", F.lag("close").over(w))
+        .withColumn("_gap", F.datediff(F.col("trade_date"), F.lag("trade_date").over(w)))
+        .withColumn(
+            "_open", F.when((F.col("open") > 0) & (F.col("_gap") <= 10), div("open", "_prev"))
+        )
+    )
+    prev = F.col("_prev")
     ratio = F.when((prev > 0) & (F.col("prev_close") > 0), F.col("prev_close") / prev)
     # Kurumsal işlemler baz fiyatı düşürür (oran < 1); oran > 1 yalnızca ters bölünmede (> 1,5)
     # anlamlı, aradaki değerler askı/referans fiyat gürültüsü sayılır.
@@ -164,10 +181,19 @@ def bist_equity_daily(read: Reader) -> DataFrame:
     # bir sıçrama kurumsal işlemdir. Oran, o günün açılışının önceki kapanışa oranıdır (açılış
     # teorik baz fiyata çok yakın gerçekleşir; ör. %185 bedelsizde 47,90 -> açılış 16,80).
     jump = div(F.col("close"), prev)
-    gap = F.datediff(F.col("trade_date"), F.lag("trade_date").over(w))
-    missed = (ratio == 1.0) & (gap <= 10) & ((jump < 0.75) | (jump > 1.45))
+    missed = (ratio == 1.0) & (F.col("_gap") <= 10) & ((jump < 0.75) | (jump > 1.45))
     from_open = F.when(F.col("open") > 0, div(F.col("open"), prev)).otherwise(jump)
-    ratio = F.when(missed, from_open).otherwise(ratio)
+    # İşaretli gün: temettü ve küçük bedelsiz %25 eşiğinin altında kalır. Açılıştaki düşüşten
+    # piyasanın o günkü açılışı (işaretsiz payların ortancası) ayıklanır; oran 1'i aşamaz.
+    flagged = F.coalesce(F.col("corporate_action").rlike(PRICE_ACTIONS), F.lit(False))
+    market = F.percentile_approx(F.when(F.col("corporate_action").isNull(), F.col("_open")), 0.5)
+    df = df.withColumn("_market", market.over(Window.partitionBy("trade_date")))
+    from_flag = F.least(F.lit(1.0), div("_open", F.coalesce("_market", F.lit(1.0))))
+    ratio = (
+        F.when((ratio == 1.0) & flagged & F.col("_open").isNotNull(), from_flag)
+        .when(missed, from_open)
+        .otherwise(ratio)
+    )
     after = w.rowsBetween(1, Window.unboundedFollowing)
     return (
         df.withColumn("adj_ratio", ratio)
@@ -175,7 +201,7 @@ def bist_equity_daily(read: Reader) -> DataFrame:
             "adj_factor", F.coalesce(F.exp(F.sum(F.log("adj_ratio")).over(after)), F.lit(1.0))
         )
         .withColumn("adj_close", F.col("close") * F.col("adj_factor"))
-        .withColumn("corporate_action_day", F.col("adj_ratio") != 1.0)
+        .withColumn("corporate_action_day", (F.col("adj_ratio") != 1.0) | flagged)
         .select(
             "trade_date",
             "symbol",
@@ -194,6 +220,7 @@ def bist_equity_daily(read: Reader) -> DataFrame:
             "in_bist100",
             "in_bist30",
             "in_participation_all",
+            "corporate_action",
             "adj_ratio",
             "adj_factor",
             "adj_close",
