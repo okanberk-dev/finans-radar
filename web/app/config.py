@@ -45,6 +45,11 @@ REALTIME_LIST_SYMBOLS = int(os.environ.get("REALTIME_LIST_SYMBOLS", "30") or 0)
 # açılır ve fiyat geçmişi eksikse Tiingo'dan tamamlanır.
 WATCHLIST_US = os.environ.get("WATCHLIST_US", "")
 
+# Yapay zekânın ana anahtarı (ADR-048): repo sahibinin kararıyla 2026-12-29'dan beri duraklatıldı.
+# Kapalıyken Claude'a hiç istek gitmez (sinyal, haftalık özet, yeniden bakış, haber puanı) ve
+# sitede yapay zekâ bölümleri görünmez; kayıtlar /data altında durur. Açmak için AI_ENABLED=1.
+AI_ENABLED = os.environ.get("AI_ENABLED", "0").strip().lower() in ("1", "true", "evet")
+
 # Claude ile tarama sinyali (ADR-040). Anahtar yalnızca Coolify ortam değişkenindedir.
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 # İstanbul gününe göre harcama tavanı (USD). 0 ya da boş: Claude'a hiç istek gönderilmez.

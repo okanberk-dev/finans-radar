@@ -1,5 +1,7 @@
 # Claude ile ABD hisse analizi: plan ve devam talimatı
 
+> **Duraklatıldı (2026-12-29, ADR-048).** Repo sahibi isteyene kadar bu planda çalışma yapılmaz ve Claude'a istek gönderilmez (`AI_ENABLED` kapalı).
+
 **Güncel düzen (2026-12-24, ADR-040 "Değişiklik 3"):** yalnızca ABD hisseleri (BIST koddan kapalı), günlük tavan 2 USD. Aşağıdaki tablo günceldir; gerçek veride hisse başına ~0,01 USD ölçüldü.
 
 Durum (2026-12-21 öğleden sonra): **kod yayında, Coolify görevleri eklendi, veri anahtarları eksik.** Kullanıcı kararıyla (ADR-040 "Değişiklik 2") günlük tavan 2 USD, BIST şimdilik kapalı (`AI_MARKETS=abd`), sıra önce portföy sonra Nasdaq'taki ABD adayları (`AI_CANDIDATE_EXCHANGE=NASDAQ`). İlk Batch 21 Aralık'ta 17 Aralık verisiyle gitti (18 sinyal, 0,172 USD). Veri çekme anahtarları (Engeller 1) girilene kadar ABD verisi eskir ve yeni sinyal üretilmez; anahtarlar gelince her işlem günü kendiliğinden sürer. Sitede `TIINGO_API_KEY` yokken seans içi fiyat çekilmez. Plan ve en kötü maliyet için `python -m app.ai_signals --kuru` (ücretsiz).

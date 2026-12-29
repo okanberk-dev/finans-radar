@@ -95,6 +95,11 @@ def _index(name: str, keys: tuple[str, ...]) -> dict[tuple, dict[str, Any]]:
     return idx
 
 
+def _news() -> dict[tuple, dict[str, Any]]:
+    """Haber puanı sinyalleri (Claude); yapay zekâ duraklatıldıysa (AI_ENABLED) gösterilmez."""
+    return _index(B.NEWS, ("strategy", "market", "symbol")) if config.AI_ENABLED else {}
+
+
 def _status() -> dict[tuple[str, str], str]:
     return {(r["strategy"], r["market"]): r["status"] for r in meta().get("status", [])}
 
@@ -276,7 +281,7 @@ def _card(market: str, symbol: str) -> dict[str, Any]:
         return out
     latest = _index("strat_latest", ("strategy", "market", "symbol"))
     karne = _index("strat_karne", ("strategy", "market", "h", "side", "period"))
-    news = _index(B.NEWS, ("strategy", "market", "symbol"))  # haber_llm (app.news_llm)
+    news = _news()  # haber_llm (app.news_llm)
     in_uni = None
     for key, st in R.STRATEGIES.items():
         if market not in st.markets:
@@ -336,7 +341,7 @@ def _portfolio_card(holdings: list[tuple[str, str]]) -> dict[str, Any]:
     if not out["ready"] or not holdings:
         return out
     latest = _index("strat_latest", ("strategy", "market", "symbol"))
-    news = _index(B.NEWS, ("strategy", "market", "symbol"))
+    news = _news()
     for market, symbol in holdings:  # haber puanı geçmişte sınanmaz: tablodan ayrı, yalnızca AL/SAT
         sig = news.get(("haber_llm", market, symbol))
         if sig and sig["signal"] in ("AL", "SAT"):
@@ -441,7 +446,7 @@ def compare(market: str = "bist") -> dict[str, Any]:
             picks[r["strategy"]].append(r)
     rows = []
     for key, st in R.STRATEGIES.items():
-        if market not in st.markets:
+        if market not in st.markets or (key == "haber_llm" and not config.AI_ENABLED):
             continue
         status = status_of(key, market)
         # Bugünkü AL'lar: kesitsel stratejide puan sırasıyla, diğerlerinde sembol sırasıyla
@@ -575,9 +580,12 @@ def _ai_load() -> dict[str, Any] | None:
     return _cached("ai_acc", config.DATA_DIR / B.AI_ACC, load)
 
 
-def ai_accuracy() -> dict[str, Any]:
+def ai_accuracy() -> dict[str, Any] | None:
     """``/strateji`` sayfasındaki Claude isabet tablosu. Önbellek güncelse doğrudan; değilse
-    arka planda tazelenir, istek en çok ``AI_WAIT_SECONDS`` bekler, sonra eski sonuçla döner."""
+    arka planda tazelenir, istek en çok ``AI_WAIT_SECONDS`` bekler, sonra eski sonuçla döner.
+    Yapay zekâ duraklatıldıysa (AI_ENABLED) None: sayfa bölümü hiç göstermez."""
+    if not config.AI_ENABLED:
+        return None
     global _ai_thread
     data = _ai_load()
     if data and data.get("key") == B.ai_key(config.DATA_DIR):

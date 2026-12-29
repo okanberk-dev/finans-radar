@@ -125,6 +125,7 @@
 
 {# ------------------------------------------------------------ Claude sinyalleri (ADR-040) #}
 {% set ai = ai_acc %}
+{% if ai %}{# yapay zekâ duraklatıldıysa bölüm yok (ADR-048) #}
 <section id="claude">
   <div class="sec-head"><div><h2>Claude sinyalleri haklı çıktı mı?</h2>
     <p>Claude (yapay zekâ) yalnızca ABD hisselerine bakar, BIST hisselerini incelemez. Verdiği AL / TUT / SAT tarama sinyalleri geçmişe dönük test edilemez: model geçmişte ne olduğunu biliyor olabilir. Bu yüzden her sinyal üretildiği gün ve fiyatla kaydedilir, sonrası piyasayla (S&P 500) karşılaştırılır. AL denen hisse piyasadan iyi, SAT denen hisse piyasadan kötü giderse sinyal haklı çıkmış sayılır. Son üç ayda yazdığı incelemeler hissenin sayfasındadır; adına dokun.</p></div></div>
@@ -177,4 +178,5 @@
   {% endif %}
   <p class="small muted" style="margin-top:10px">Hisse getirisi temettü ve bölünmeye göre düzeltilmiş kapanıştan. Ölçüt S&P 500 fiyat endeksidir (temettüsüz, FRED; senkronlanmadıysa en çok işlem gören 500 ABD hissesinin eşit paylı sepeti). Aynı hisse ve gün için birden çok sinyal varsa en sonuncusu sayılır. Seans içi yeniden değerlendirmede başlangıç o günün kapanışıdır. Tarama sinyalidir, yatırım tavsiyesi değildir.</p>
 </section>
+{% endif %}
 {% endblock %}

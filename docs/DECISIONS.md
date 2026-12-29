@@ -554,3 +554,17 @@ Yani "ya alsaydım", piyasa sepeti, strateji testleri ve portföydeki geçmiş, 
 - **Yapay zekâ bu hisselere yayılmadı:** 5.000 şirketin tek turu ~50 USD tutar. Portföy ve izleme listesiyle sınırlı kalır (ADR-040 Değişiklik 3).
 - **`sec.filings`** (bildirim akışı) ~517 şirkette kalır; 5.000 şirkete günlük istek SEC'in yükünü ve çalışma süresini on katına çıkarırdı.
 - **Strateji testinin evreni** değişmedi (ADR-042 Değişiklik 5).
+
+## ADR-048: Yapay zekâ duraklatıldı (2026-12-29)
+
+**Durum:** kabul edildi, geçici. Kullanıcı isteği: yapay zekâ şimdilik iptal; repo sahibi söyleyince devam edilir.
+
+**Karar:** Tek ana anahtar, `AI_ENABLED` (varsayılan `0`). Kapalıyken:
+
+- Claude'a hiç istek gitmez: günlük ve haftalık sinyal, portföy özeti, seans içi yeniden bakış (ADR-040) ve haber puanı (ADR-042 `haber_llm`). `ANTHROPIC_API_KEY`, `AI_DAILY_BUDGET_USD` ve `NEWS_LLM_ENABLED` ne olursa olsun geçerlidir; istemci de kurulmaz.
+- Sitede yapay zekâ bölümleri, sinyal kartları ve uyarıları görünmez: güncellenmeyen bir AL/SAT güncelmiş gibi okunmasın.
+- Kod, Coolify görevleri ve `/data` altındaki kayıtlar silinmez. Kurallara dayalı tarama, strateji sinyalleri, anlık fiyat ve portföy uyarıları aynen çalışır.
+
+**Yeniden açmak:** yalnızca repo sahibi isteyince; Coolify `finans-radar-web`'de `AI_ENABLED=1` ve yeniden dağıtım. Diğer ayarlar (2 USD tavan, yalnızca ABD) ADR-040'taki gibi sürer.
+
+**Sonuçlar:** İleriye dönük isabet kaydında duraklama kadar boşluk kalır. Duraklamadan hemen önce gönderilmiş Batch işi varsa ücreti zaten oluşmuştur; sonucu ancak yeniden açılınca toplanır, Anthropic'in sonuç saklama süresi geçtiyse kaybolur. Duraklama sırasında çıkan haberler sonradan puanlanmaz (48 saat sınırı).

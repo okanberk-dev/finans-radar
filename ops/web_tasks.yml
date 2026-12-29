@@ -2,6 +2,10 @@
 # görevlerin kaydıdır, görev eklenince ya da değişince burası da güncellenir (ADR-035, ADR-040).
 # Saatler UTC yazılır (Coolify sunucu saati); TSİ = UTC+3, New York = UTC-5 (yazın UTC-4).
 # Komutlar konteynerde /srv içinde çalışır; veri klasörü /data kalıcı birimdir.
+#
+# YAPAY ZEKÂ DURAKLATILDI (2026-12-29, ADR-048): AI_ENABLED tanımlı değilken ya da 0 iken
+# claude-sinyal ve haber-puani "duraklatıldı" yazıp çıkar, seans-ici-fiyat yalnızca fiyat çeker.
+# Görevler Coolify'da kalır; repo sahibi isteyince sitede AI_ENABLED=1 yapılır.
 tasks:
   - name: portfoy-bildirim
     cron: "10 9,15 * * *"        # 12:10 ve 18:10 TSİ: yeni portföy uyarılarını telefona gönderir

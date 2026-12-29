@@ -672,6 +672,8 @@ def run(
     now = now or _now()
     out: dict[str, Any] = {"note": NOTE, "scope": config.NEWS_LLM_SCOPE, "markets": markets()}
     if not dry:
+        if not config.AI_ENABLED:  # yapay zekânın ana anahtarı (ADR-048)
+            return {**out, "status": "duraklatıldı"}
         if not config.NEWS_LLM_ENABLED:
             return {**out, "status": "kapalı"}
         if not config.ANTHROPIC_API_KEY:
@@ -767,7 +769,7 @@ def status(now: datetime | None = None) -> dict[str, Any]:
     own = _own_jobs(jobs)
     recent = scores()[-20:]
     return {
-        "enabled": config.NEWS_LLM_ENABLED,
+        "enabled": config.AI_ENABLED and config.NEWS_LLM_ENABLED,
         "configured": bool(config.ANTHROPIC_API_KEY),
         "scope": config.NEWS_LLM_SCOPE,
         "markets": list(markets()),

@@ -1375,7 +1375,10 @@ def card(recs: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 def stock_card(symbol: str, last_day: date | None, market: str = "abd") -> dict[str, Any] | None:
     """Hisse sayfasındaki kutu: son sinyal ve yazılı inceleme. Adayların incelemesi yalnızca
-    burada okunur. Beklenti üç ay içindir; hissenin son fiyat gününe göre daha eskisi gösterilmez."""
+    burada okunur. Beklenti üç ay içindir; hissenin son fiyat gününe göre daha eskisi gösterilmez.
+    Yapay zekâ duraklatıldıysa (AI_ENABLED) kutu yok."""
+    if not config.AI_ENABLED:
+        return None
     mine = [r for r in signals(symbol) if (r.get("market") or "abd") == market]
     c = card(sorted(mine, key=_order))
     if c and last_day and c["as_of_date"] and (last_day - c["as_of_date"]).days > STOCK_CARD_DAYS:
@@ -1384,11 +1387,16 @@ def stock_card(symbol: str, last_day: date | None, market: str = "abd") -> dict[
 
 
 def cards() -> dict[str, dict[str, Any]]:
-    """Portföy kartları; anahtar `key(pazar, sembol)`."""
+    """Portföy kartları (uyarılar da bunlardan çıkar); anahtar `key(pazar, sembol)`.
+    Yapay zekâ duraklatıldıysa (AI_ENABLED) boş."""
+    if not config.AI_ENABLED:
+        return {}
     return {k: c for k, recs in by_key().items() if (c := card(recs))}
 
 
 def latest_weekly() -> dict[str, Any] | None:
+    if not config.AI_ENABLED:
+        return None
     ok = [w for w in weekly() if w.get("status") == "ok"]
     return {**ok[-1], "as_of_date": _as_date(ok[-1].get("as_of"))} if ok else None
 
@@ -1772,6 +1780,9 @@ def pick(
 
 # ------------------------------------------------------------------ Batch API
 def _client() -> Any:
+    """Bütün Claude istekleri buradan geçer; duraklatılmışken istemci hiç kurulmaz (ADR-048)."""
+    if not config.AI_ENABLED:
+        raise RuntimeError("yapay zekâ duraklatıldı (AI_ENABLED)")
     import anthropic
 
     return anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY, max_retries=3)
@@ -2147,7 +2158,7 @@ def markets() -> tuple[str, ...]:
 
 
 def _ready() -> bool:
-    return bool(config.ANTHROPIC_API_KEY) and config.AI_DAILY_BUDGET_USD > 0
+    return config.AI_ENABLED and bool(config.ANTHROPIC_API_KEY) and config.AI_DAILY_BUDGET_USD > 0
 
 
 def iso_week(d: date) -> str:
@@ -2179,6 +2190,8 @@ def run(
     kuyruktan bugünkü bütçeye sığanları tek Batch işiyle gönderir."""
     now = now or _now()
     out: dict[str, Any] = {"note": NOTE}
+    if not dry and not config.AI_ENABLED:
+        return {**out, "status": "duraklatıldı"}
     if not dry and not config.ANTHROPIC_API_KEY:
         return {**out, "status": "anahtar yok"}
     with _exclusive() as ok:
@@ -2292,6 +2305,7 @@ def status(now: datetime | None = None) -> dict[str, Any]:
     for i in queue:
         by_kind[i.get("kind", "?")] = by_kind.get(i.get("kind", "?"), 0) + 1
     return {
+        "enabled": config.AI_ENABLED,
         "configured": bool(config.ANTHROPIC_API_KEY),
         "budget_usd": config.AI_DAILY_BUDGET_USD,
         "markets": list(markets()),
@@ -2321,7 +2335,8 @@ def main() -> None:
         return
     if args.yeniden:
         if not _ready():
-            print({"status": "anahtar ya da bütçe yok"})
+            why = "anahtar ya da bütçe yok" if config.AI_ENABLED else "duraklatıldı"
+            print({"status": why})
             raise SystemExit(1)
         with _exclusive() as ok:
             if not ok:

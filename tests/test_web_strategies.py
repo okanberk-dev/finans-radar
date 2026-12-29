@@ -18,6 +18,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 import pytest
+from app import config
 from app.strategies import build as B
 from app.strategies import engine, paper, report, view
 from app.strategies import registry as R
@@ -882,5 +883,8 @@ def test_ai_accuracy_served_from_cache(built, monkeypatch):
         raise AssertionError("önbellek güncelken yeniden hesaplanmamalı")
 
     monkeypatch.setattr(ai_signals, "accuracy", boom)
+    monkeypatch.setattr(config, "AI_ENABLED", False)  # duraklatılmışken sayfa bölümü yok (ADR-048)
+    assert view.ai_accuracy() is None
+    monkeypatch.setattr(config, "AI_ENABLED", True)
     acc = view.ai_accuracy()
     assert "groups" in acc

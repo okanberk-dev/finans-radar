@@ -6,8 +6,12 @@ Ağa çıkmaz: Anthropic istemcisinin yerine sahte istemci kullanılır, ücretl
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
 from datetime import UTC, date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -33,6 +37,7 @@ FILES = (
 
 @pytest.fixture
 def ai_dir(site, monkeypatch):
+    monkeypatch.setattr(config, "AI_ENABLED", True)  # canlıda duraklatılmış (ADR-048)
     monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-anahtar")
     monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", 5.0)
     monkeypatch.setattr(config, "AI_MAX_CANDIDATES", 3)
@@ -366,6 +371,65 @@ def test_cost_from_usage_and_worst_case():
     assert ai.cost_of("bilinmeyen-model", m.usage, False) > opus  # kötümser
     wc = ai.worst_case("claude-sonnet-5-5", 32000, "s" * 250, "t" * 250, batch=True)
     assert wc == pytest.approx((200 * 2.5 + 32000 * 10) / 1e6 / 2)
+
+
+# ----------------------------------------------------------------- duraklatma (ADR-048)
+REAL_CLIENT = ai._client
+
+
+def test_paused_by_default_and_reopened_by_env():
+    """Ortamda ayar yokken kapalı; yalnızca AI_ENABLED=1 açar (ayrı süreçte)."""
+    env = {k: v for k, v in os.environ.items() if k != "AI_ENABLED"}
+    env["PYTHONPATH"] = str(Path(__file__).parents[1] / "web")
+    cmd = [sys.executable, "-c", "from app import config as c; print(c.AI_ENABLED)"]
+    for extra, want in (
+        ({}, "False"),
+        ({"AI_ENABLED": "0"}, "False"),
+        ({"AI_ENABLED": "1"}, "True"),
+    ):
+        out = subprocess.run(cmd, env={**env, **extra}, capture_output=True, text=True, check=True)
+        assert out.stdout.strip() == want
+
+
+def test_paused_ai_sends_no_request(ai_dir, monkeypatch, capsys):
+    """Anahtar ve bütçe tanımlı kalsa da hiçbir yol Claude'a istek göndermez."""
+    ai._append([_sig("U001", "AL", "2026-12-18", trigger=25.0)])
+    _live("U001", 24.0)  # açıkken yeniden bakış isterdi
+    monkeypatch.setattr(config, "AI_ENABLED", False)
+    c = fake_client(stream_reply=lambda kw: message(answer("SAT")))
+    assert ai.run(c, SAT)["status"] == "duraklatıldı"
+    assert ai.relook_due(c, MON_SESSION) == []
+    assert c.messages.batches.created == [] and c.beta.messages.calls == []
+    assert not (ai_dir / ai.JOBS).exists() and not (ai_dir / ai.STATE).exists()
+    assert ai.status(SAT)["enabled"] is False
+    monkeypatch.setattr("sys.argv", ["ai_signals", "--yeniden", "U001"])
+    with pytest.raises(SystemExit):
+        ai.main()
+    assert "duraklatıldı" in capsys.readouterr().out
+    with pytest.raises(RuntimeError, match="duraklatıldı"):
+        REAL_CLIENT()
+
+
+def test_paused_ai_is_hidden_but_records_stay(ai_dir, client, monkeypatch):
+    ai._append(
+        [
+            _sig("U001", "TUT", "2026-12-17"),
+            _sig("U001", "SAT", "2026-12-18", trigger=25.0),
+        ]
+    )
+    ai._write(ai.WEEKLY, [{"week": "2026-W51", "as_of": "2026-12-18", "status": "ok"}])
+    monkeypatch.setattr(config, "AI_ENABLED", False)
+    v = portfolio.view(today=date(2026, 12, 19))
+    assert v["ai_weekly"] is None and not v["ai_any"]
+    assert not [a for a in v["alerts"] if "Claude" in a["rule"]]
+    for url in ("/portfoy", "/abd/U001", "/strateji", "/sinyaller?pazar=abd"):
+        r = client.get(url)
+        assert r.status_code == 200
+        assert "Claude" not in r.text and "Yapay zekâ ne diyor?" not in r.text, url
+    # açılınca kayıtlar olduğu gibi geri gelir
+    monkeypatch.setattr(config, "AI_ENABLED", True)
+    assert ai.stock_card("U001", None)["signal"] == "SAT"
+    assert "Claude tarama sinyali:</span> SAT" in client.get("/abd/U001").text
 
 
 # ----------------------------------------------------------------- çalıştırma

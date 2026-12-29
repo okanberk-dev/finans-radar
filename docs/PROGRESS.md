@@ -1,5 +1,12 @@
 # İlerleme
 
+## 2026-12-29
+
+### Yapay zekâ duraklatıldı (ADR-048)
+
+- Kullanıcı isteğiyle Claude sinyalleri, haftalık özet, yeniden bakış ve haber puanı durdu: `AI_ENABLED` varsayılan kapalı, istek gitmez, harcama yok. Sitede yapay zekâ bölümleri gizli, kayıtlar duruyor.
+- **Devam etmek için:** repo sahibi isteyince Coolify `finans-radar-web`'de `AI_ENABLED=1` ve yeniden dağıtım. O zamana kadar yapay zekâ işlerine dokunulmaz.
+
 ## 2026-12-24 (on birinci tur)
 
 ### Bütün ABD hisseleri adıyla ve bilançosuyla (ADR-047, ADR-042 Değişiklik 5)

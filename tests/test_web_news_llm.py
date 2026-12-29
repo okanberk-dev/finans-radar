@@ -38,6 +38,7 @@ FILES = (
 
 @pytest.fixture
 def news_dir(site, monkeypatch):
+    monkeypatch.setattr(config, "AI_ENABLED", True)  # canlıda duraklatılmış (ADR-048)
     monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "test-anahtar")
     monkeypatch.setattr(config, "AI_DAILY_BUDGET_USD", 5.0)
     monkeypatch.setattr(config, "NEWS_LLM_ENABLED", True)
@@ -222,6 +223,17 @@ def test_cost_uses_haiku_prices_with_batch_discount():
 
 
 # ----------------------------------------------------------------- açma, kapsam, bütçe
+def test_paused_ai_sends_no_news(news_dir, feed, monkeypatch):
+    """Ana anahtar kapalıyken (ADR-048) haber puanı kendi ayarı açık olsa da istek atmaz."""
+    feed["sec"].append(sec(1, "U001", (NOW - timedelta(hours=1)).replace(tzinfo=None)))
+    monkeypatch.setattr(config, "AI_ENABLED", False)
+    c = fake_client()
+    assert news_llm.run(c, NOW)["status"] == "duraklatıldı"
+    assert c.messages.batches.created == [] and ai._jobs() == []
+    assert not (news_dir / news_llm.STATE).exists()
+    assert news_llm.status(NOW)["enabled"] is False
+
+
 def test_disabled_sends_nothing_default_portfolio_scope(news_dir, feed, monkeypatch):
     feed["sec"].append(sec(1, "U001", (NOW - timedelta(hours=1)).replace(tzinfo=None)))
     monkeypatch.setattr(config, "NEWS_LLM_ENABLED", False)
@@ -592,6 +604,9 @@ def test_build_records_news_in_paper_log_and_cards_show_it(tmp_path, monkeypatch
     # kart tablosu: derleme beklemeden yenilenir
     assert B.refresh_news(tmp_path) == 1
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "AI_ENABLED", False)  # duraklatılmışken kartta yok (ADR-048)
+    assert not [r for r in view.card("abd", "U001")["rows"] if r["key"] == "haber_llm"]
+    monkeypatch.setattr(config, "AI_ENABLED", True)
     monkeypatch.setattr(config, "NEWS_LLM_ENABLED", True)
     c = view.card("abd", "U001")
     row = next(r for r in c["rows"] if r["key"] == "haber_llm")
